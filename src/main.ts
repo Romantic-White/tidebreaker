@@ -99,6 +99,17 @@ function main(): void {
 
   let activeDraftChoices: UpgradeId[] = [];
   let autoAim = records.autoAim;
+  let userToggledAutoAim = false;
+  const hasSavedAimPref = (() => {
+    try {
+      const raw = window.localStorage.getItem('tidebreaker_v01_records');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return typeof parsed.autoAim === 'boolean';
+    } catch {
+      return false;
+    }
+  })();
 
   // Input state (single reused object, zero per-frame allocations)
   const keys = new Set<string>();
@@ -159,11 +170,14 @@ function main(): void {
 
   function toggleAutoAim(): void {
     audio.unlock();
+    userToggledAutoAim = true;
     autoAim = !autoAim;
     records = { ...records, autoAim };
     saveRecords(records);
     syncAutoAimLabels();
   }
+
+  let syncTouchLayerVisibility = (): void => {};
 
   function syncOverlays(): void {
     const m = sim.mode;
@@ -172,6 +186,7 @@ function main(): void {
     overlayPause.classList.toggle('hidden', m !== 'paused');
     overlayEnd.classList.toggle('hidden', m !== 'victory' && m !== 'gameover');
     hud.setVisible(m !== 'title');
+    syncTouchLayerVisibility();
   }
 
   let activeRunClaimedShards = 0;
@@ -619,103 +634,161 @@ function main(): void {
     e.preventDefault();
   });
 
-  // Touch Virtual Joystick & Action Buttons
+  // Mobile-Only Floating Virtual Joystick & Right-Bottom Action Pad
+  // Completely hidden on desktop (display: none in CSS) and strictly filtered to touch pointers.
   const touchLayer = document.getElementById('touch-layer')!;
   const stickZone = document.getElementById('touch-stick-zone')!;
+  const stickBase = document.getElementById('touch-stick-base')!;
   const stickKnob = document.getElementById('touch-stick-knob')!;
-  let stickTouchId: number | null = null;
+  const touchDashBtn = document.getElementById('touch-dash')!;
+  const touchOdBtn = document.getElementById('touch-od')!;
+
+  let stickPointerId: number | null = null;
   let stickOriginX = 0;
   let stickOriginY = 0;
 
   const isCoarsePointer =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  let touchModeActive = isCoarsePointer;
   if (isCoarsePointer) {
-    touchLayer.classList.remove('hidden');
+    document.body.classList.add('touch-active');
   }
+
+  function resetFloatingStick(): void {
+    stickPointerId = null;
+    touchMoveX = 0;
+    touchMoveY = 0;
+    stickBase.classList.remove('active');
+    stickKnob.style.transform = 'translate(0px, 0px)';
+  }
+
+  syncTouchLayerVisibility = (): void => {
+    const show = touchModeActive && sim.mode === 'playing';
+    touchLayer.classList.toggle('hidden', !show);
+    if (!show && stickPointerId !== null) {
+      resetFloatingStick();
+    }
+  };
+
+  function activateTouchMode(): void {
+    if (!touchModeActive) {
+      touchModeActive = true;
+      document.body.classList.add('touch-active');
+    }
+    // Mobile-friendly default: enable auto-aim on first touch unless user explicitly toggled it
+    if (!userToggledAutoAim && !hasSavedAimPref && !autoAim) {
+      autoAim = true;
+      syncAutoAimLabels();
+    }
+    syncTouchLayerVisibility();
+  }
+
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'touch') {
+        activateTouchMode();
+      }
+    },
+    { passive: true },
+  );
   window.addEventListener(
     'touchstart',
     () => {
-      touchLayer.classList.remove('hidden');
+      activateTouchMode();
     },
     { passive: true },
   );
   window.addEventListener('keydown', () => {
-    if (!touchLayer.classList.contains('hidden')) {
-      touchLayer.classList.add('hidden');
+    if (!isCoarsePointer && touchModeActive) {
+      touchModeActive = false;
+      document.body.classList.remove('touch-active');
+      syncTouchLayerVisibility();
     }
   });
 
-  stickZone.addEventListener(
-    'touchstart',
-    (e) => {
-      audio.unlock();
-      if (stickTouchId !== null) return;
-      const t = e.changedTouches[0];
-      if (!t) return;
-      stickTouchId = t.identifier;
-      const rect = stickZone.getBoundingClientRect();
-      stickOriginX = rect.left + rect.width * 0.5;
-      stickOriginY = rect.top + rect.height * 0.5;
-      input.useMouseAim = false;
+  stickZone.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    audio.unlock();
+    if (sim.mode !== 'playing' || stickPointerId !== null) return;
+    stickPointerId = e.pointerId;
+    try {
+      stickZone.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on synthetic pointers
+    }
+    const zoneRect = stickZone.getBoundingClientRect();
+    const localX = Math.max(58, Math.min(zoneRect.width - 58, e.clientX - zoneRect.left));
+    const localY = Math.max(58, Math.min(zoneRect.height - 58, e.clientY - zoneRect.top));
+    stickOriginX = zoneRect.left + localX;
+    stickOriginY = zoneRect.top + localY;
+    stickBase.style.left = `${localX.toFixed(1)}px`;
+    stickBase.style.top = `${localY.toFixed(1)}px`;
+    stickBase.classList.add('active');
+    stickKnob.style.transform = 'translate(0px, 0px)';
+    input.useMouseAim = false;
+    e.preventDefault();
+  });
+
+  stickZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== stickPointerId) return;
+    const maxDist = 48;
+    const deadzone = 4;
+    const dx = e.clientX - stickOriginX;
+    const dy = e.clientY - stickOriginY;
+    const len = Math.hypot(dx, dy);
+    if (len < deadzone) {
+      touchMoveX = 0;
+      touchMoveY = 0;
+      stickKnob.style.transform = 'translate(0px, 0px)';
       e.preventDefault();
-    },
-    { passive: false },
-  );
-
-  stickZone.addEventListener(
-    'touchmove',
-    (e) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier !== stickTouchId) continue;
-        const maxDist = 42;
-        const dx = t.clientX - stickOriginX;
-        const dy = t.clientY - stickOriginY;
-        const len = Math.hypot(dx, dy);
-        const clamped = Math.min(maxDist, len);
-        const nx = len > 0.01 ? dx / len : 0;
-        const ny = len > 0.01 ? dy / len : 0;
-        touchMoveX = (nx * clamped) / maxDist;
-        touchMoveY = (ny * clamped) / maxDist;
-        stickKnob.style.transform = `translate(${(nx * clamped).toFixed(1)}px, ${(ny * clamped).toFixed(1)}px)`;
-        e.preventDefault();
-        break;
-      }
-    },
-    { passive: false },
-  );
-
-  const resetStick = (e: TouchEvent): void => {
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === stickTouchId) {
-        stickTouchId = null;
-        touchMoveX = 0;
-        touchMoveY = 0;
-        stickKnob.style.transform = 'translate(0px, 0px)';
-        break;
-      }
+      return;
     }
+    const clamped = Math.min(maxDist, len);
+    const nx = dx / len;
+    const ny = dy / len;
+    const strength = (clamped - deadzone) / (maxDist - deadzone);
+    touchMoveX = nx * strength;
+    touchMoveY = ny * strength;
+    stickKnob.style.transform = `translate(${(nx * clamped).toFixed(1)}px, ${(ny * clamped).toFixed(1)}px)`;
+    e.preventDefault();
+  });
+
+  const handleStickEnd = (e: PointerEvent): void => {
+    if (e.pointerId !== stickPointerId) return;
+    resetFloatingStick();
   };
-  stickZone.addEventListener('touchend', resetStick);
-  stickZone.addEventListener('touchcancel', resetStick);
+  stickZone.addEventListener('pointerup', handleStickEnd);
+  stickZone.addEventListener('pointercancel', handleStickEnd);
+  stickZone.addEventListener('lostpointercapture', handleStickEnd);
 
-  document.getElementById('touch-dash')!.addEventListener('touchstart', (e) => {
+  touchDashBtn.addEventListener('pointerdown', (e) => {
     audio.unlock();
     e.preventDefault();
-    input.dashPressed = true;
+    e.stopPropagation();
+    if (sim.mode === 'playing') {
+      input.dashPressed = true;
+    }
   });
-  document.getElementById('touch-od')!.addEventListener('touchstart', (e) => {
+  touchOdBtn.addEventListener('pointerdown', (e) => {
     audio.unlock();
     e.preventDefault();
-    input.overdrivePressed = true;
+    e.stopPropagation();
+    if (sim.mode === 'playing') {
+      input.overdrivePressed = true;
+    }
   });
 
-  // Resize & DPR
+  // Resize, Orientation & Mobile VisualViewport DPR sync
   function handleResize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.resize(window.innerWidth, window.innerHeight, dpr);
+    const w = window.visualViewport ? Math.round(window.visualViewport.width) : window.innerWidth;
+    const h = window.visualViewport ? Math.round(window.visualViewport.height) : window.innerHeight;
+    renderer.resize(w || window.innerWidth, h || window.innerHeight, dpr);
   }
   window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', handleResize);
+  window.visualViewport?.addEventListener('resize', handleResize);
   handleResize();
 
   // Initial UI render

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="author" content="Romantic-White" />
     <title>棱镜狂潮 · Prism Surge v0.2.0</title>
@@ -173,16 +173,23 @@
           </div>
         </div>
 
-        <!-- Touch Controls (Mobile / Tablet) -->
-        <div id="touch-layer" class="touch-layer hidden">
+        <!-- Mobile Touch Controls (Hidden on Desktop; Shown Only on Coarse/Touch Devices During Combat) -->
+        <div id="touch-layer" class="touch-layer hidden" aria-label="移动端触控操作层">
           <div id="touch-stick-zone" class="touch-stick-zone">
             <div id="touch-stick-base" class="touch-stick-base">
               <div id="touch-stick-knob" class="touch-stick-knob"></div>
             </div>
           </div>
-          <div class="touch-actions">
-            <button id="touch-dash" class="touch-btn" type="button">冲刺</button>
-            <button id="touch-od" class="touch-btn touch-btn-od" type="button">过载</button>
+          <div id="mobile-action-pad" class="touch-actions">
+            <button id="touch-od" class="touch-btn touch-btn-od" type="button" aria-label="棱镜超载">
+              <span class="touch-btn-title">超载</span>
+              <span id="touch-od-pct" class="touch-btn-sub">0%</span>
+            </button>
+            <button id="touch-dash" class="touch-btn touch-btn-dash ready" type="button" aria-label="棱镜冲刺">
+              <span id="touch-dash-cd-mask" class="touch-cd-mask" aria-hidden="true"></span>
+              <span class="touch-btn-title">冲刺</span>
+              <span id="touch-dash-sub" class="touch-btn-sub">就绪</span>
+            </button>
           </div>
         </div>
       </div>

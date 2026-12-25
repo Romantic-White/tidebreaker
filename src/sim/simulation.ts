@@ -195,6 +195,7 @@ interface MutableHudSnapshot {
   overdriveTimer: number;
   dashReady: boolean;
   dashPct: number;
+  dashCooldownSec: number;
   chainCount: number;
   chainMultiplier: number;
   chainPct: number;
@@ -416,6 +417,7 @@ export class GameSimulation {
       overdriveTimer: 0,
       dashReady: true,
       dashPct: 100,
+      dashCooldownSec: 0,
       chainCount: 0,
       chainMultiplier: 1,
       chainPct: 0,
@@ -606,6 +608,7 @@ export class GameSimulation {
     snap.dashReady = p.dashCooldown <= 0;
     snap.dashPct =
       p.dashCooldown <= 0 ? 100 : Math.max(0, Math.min(100, (1 - p.dashCooldown / p.dashMaxCooldown) * 100));
+    snap.dashCooldownSec = Math.max(0, p.dashCooldown);
     snap.chainCount = this.chainCount;
     snap.chainMultiplier = chainMult;
     snap.chainPct =

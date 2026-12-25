@@ -58,6 +58,7 @@ export interface HudSnapshot {
   readonly overdriveTimer?: number;
   readonly dashReady: boolean;
   readonly dashPct: number;
+  readonly dashCooldownSec?: number;
   readonly chainCount: number;
   readonly chainMultiplier?: number;
   readonly chainPct?: number;
@@ -142,6 +143,11 @@ export class HudController {
   private readonly dashFill = document.getElementById('hud-dash-fill')!;
   private readonly odLabel = document.getElementById('hud-od-label')!;
   private readonly odFill = document.getElementById('hud-od-fill')!;
+  private readonly touchDashBtn = document.getElementById('touch-dash');
+  private readonly touchDashSub = document.getElementById('touch-dash-sub');
+  private readonly touchDashCdMask = document.getElementById('touch-dash-cd-mask');
+  private readonly touchOdBtn = document.getElementById('touch-od');
+  private readonly touchOdPct = document.getElementById('touch-od-pct');
 
   // Live Stats Telemetry
   private readonly statDmgEl = document.getElementById('hud-stat-dmg')!;
@@ -186,6 +192,7 @@ export class HudController {
 
   private lastDashReady: boolean | null = null;
   private lastDashPct = -1;
+  private lastDashCdTenths = -1;
   private lastOdPct = -1;
   private lastOdState = '';
   private lastOdLabel = '';
@@ -222,6 +229,7 @@ export class HudController {
     this.hpBlockEl.classList.remove('low');
     this.hpFillEl.classList.remove('low');
     this.lastHpLow = false;
+    this.lastDashCdTenths = -1;
   }
 
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
@@ -521,14 +529,27 @@ export class HudController {
 
     // Dash
     const dashPct = Math.max(0, Math.min(100, Math.round(snapshot.dashPct)));
+    const dashCdTenths = snapshot.dashReady
+      ? 0
+      : Math.max(1, Math.ceil((snapshot.dashCooldownSec ?? 0) * 10));
     if (snapshot.dashReady !== this.lastDashReady) {
       this.lastDashReady = snapshot.dashReady;
       this.dashLabel.textContent = snapshot.dashReady ? '冲刺就绪' : '冲刺充能';
       this.dashLabel.classList.toggle('ready', snapshot.dashReady);
+      this.touchDashBtn?.classList.toggle('ready', snapshot.dashReady);
     }
     if (dashPct !== this.lastDashPct) {
       this.lastDashPct = dashPct;
       this.dashFill.style.width = `${dashPct}%`;
+      if (this.touchDashCdMask) {
+        this.touchDashCdMask.style.height = `${100 - dashPct}%`;
+      }
+    }
+    if (dashCdTenths !== this.lastDashCdTenths) {
+      this.lastDashCdTenths = dashCdTenths;
+      if (this.touchDashSub) {
+        this.touchDashSub.textContent = dashCdTenths <= 0 ? '就绪' : `${(dashCdTenths / 10).toFixed(1)}s`;
+      }
     }
 
     // Overdrive
@@ -545,6 +566,15 @@ export class HudController {
     if (odText !== this.lastOdLabel) {
       this.lastOdLabel = odText;
       this.odLabel.textContent = odText;
+      if (this.touchOdPct) {
+        this.touchOdPct.textContent = snapshot.overdriveActive
+          ? snapshot.overdriveTimer !== undefined
+            ? `${Math.ceil(snapshot.overdriveTimer)}s`
+            : '激活'
+          : odPct >= 100
+            ? '就绪'
+            : `${odPct}%`;
+      }
     }
     if (odPct !== this.lastOdPct) {
       this.lastOdPct = odPct;
@@ -560,6 +590,8 @@ export class HudController {
       this.odFill.classList.toggle('active', isActive);
       this.btnOverdrive.classList.toggle('ready', isReady);
       this.btnOverdrive.classList.toggle('active', isActive);
+      this.touchOdBtn?.classList.toggle('ready', isReady);
+      this.touchOdBtn?.classList.toggle('active', isActive);
     }
   }
 
