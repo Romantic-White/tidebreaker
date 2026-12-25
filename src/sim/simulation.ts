@@ -2894,8 +2894,8 @@ export class GameSimulation {
 
   private updateShake(dt: number): void {
     if (this.shakeTrauma > 0) {
-      this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.6);
-      const mag = this.shakeTrauma * this.shakeTrauma * 14;
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 4.2);
+      const mag = this.shakeTrauma * this.shakeTrauma * 4.5;
       this.shakeOffsetX = (Math.random() * 2 - 1) * mag;
       this.shakeOffsetY = (Math.random() * 2 - 1) * mag;
     } else {

@@ -135,12 +135,12 @@ export function pushVfxInstances(
     const g = isHot ? 0.36 : 0.62;
     const b = isHot ? 0.52 : 0.16;
 
-    // Outer molten glow pool
-    pushInstance(x, y, rad * 2.15, rad * 2.15, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.52);
+    // Tight molten glow pool + crisp outer heat ring (avoid foggy giant orbs)
+    pushInstance(x, y, rad * 1.48, rad * 1.48, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.22);
     // Spinning ember core crystal
     pushInstance(x, y, rad * 0.85, rad * 0.85, wake.spin[i], SHAPE_DIAMOND, 0, 0, 1.0, 0.88, 0.42, t * 0.72);
-    // Sizzling outer heat ring
-    pushInstance(x, y, rad * 1.45, rad * 1.45, 0, SHAPE_RING, 0.12, 0, r, g * 0.85, b, t * 0.38);
+    // Crisp outer heat ring
+    pushInstance(x, y, rad * 1.45, rad * 1.45, 0, SHAPE_RING, 0.06, 0, r, g * 0.85, b, t * 0.45);
 
     // Connect consecutive fresh wake nodes into a glowing plasma ribbon
     if (i > 0) {
@@ -196,8 +196,8 @@ export function pushVfxInstances(
       1.0,
       t * 0.55,
     );
-    // Soft icy center mist
-    pushInstance(x, y, rad * 1.2, rad * 1.2, 0, SHAPE_GLOW, 0, 0, 0.28, 0.88, 1.0, t * 0.22);
+    // Whisper icy center tint (keeps hex rings razor-sharp)
+    pushInstance(x, y, rad * 1.05, rad * 1.05, 0, SHAPE_GLOW, 0, 0, 0.28, 0.88, 1.0, t * 0.08);
   }
 
   const fMarks = vfx.frostMarks;
@@ -232,8 +232,8 @@ export function pushVfxInstances(
     const pulse = 0.88 + 0.12 * Math.sin(simTime * 18.0 + i);
     const collapseWarn = lifeFrac < 0.2 ? 1.0 + (0.2 - lifeFrac) * 2.4 : 1.0;
 
-    // Gravitational lensing outer aura
-    pushInstance(x, y, rad * 1.65, rad * 1.65, 0, SHAPE_GLOW, 0, 0, 0.52, 0.16, 0.96, 0.32 * pulse);
+    // Restrained gravitational outer aura (keeps black hole accretion rings sharp)
+    pushInstance(x, y, rad * 1.32, rad * 1.32, 0, SHAPE_GLOW, 0, 0, 0.52, 0.16, 0.96, 0.14 * pulse);
     // Outer rotating segmented accretion ring
     pushInstance(x, y, rad * 1.12, rad * 1.12, spin, SHAPE_HALO, 0, 0, 0.68, 0.34, 1.0, 0.58);
     // Inner fast counter-rotating plasma accretion disk
@@ -251,7 +251,7 @@ export function pushVfxInstances(
       1.0,
       0.86,
     );
-    // Blazing photon sphere rim (frames the dark void center crisply)
+    // Crisp photon sphere rim (frames the dark void center crisply)
     pushInstance(
       x,
       y,
@@ -259,12 +259,12 @@ export function pushVfxInstances(
       coreR * 2.25 * collapseWarn,
       0,
       SHAPE_RING,
-      0.16,
+      0.075,
       0,
       0.92,
       0.78,
       1.0,
-      0.96,
+      0.92,
     );
     // Harmonic distortion ring
     pushInstance(x, y, coreR * 3.0, coreR * 3.0, spin * 1.4, SHAPE_ORB, 0.35, 0, 0.56, 0.22, 1.0, 0.45);
@@ -541,8 +541,8 @@ export function pushVfxInstances(
       0.86,
       t * 0.9,
     );
-    // Radiant bloom halo
-    pushInstance(x, y, sc * 1.4, sc * 1.4, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.45);
+    // Tight starburst core glow
+    pushInstance(x, y, sc * 1.05, sc * 1.05, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.22);
   }
 }
 

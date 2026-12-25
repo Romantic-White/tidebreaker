@@ -307,16 +307,21 @@ void main() {
   }
 
   if (shape < 3.5) {
-    // 3: Crisp Anti-Aliased Ring / Shockwave
+    // 3: Razor-Sharp Geometric Double-Ring / Shockwave (crisp outer stroke + thin inner echo + whisper fill)
     float r = length(v_uv);
     if (r > 1.0) discard;
-    float thickness = clamp(param, 0.03, 0.45);
+    float thickness = clamp(param, 0.015, 0.12);
     float innerEdge = 1.0 - thickness;
-    float band = smoothstep(innerEdge - 0.06, innerEdge + 0.02, r) * smoothstep(1.0, 0.94, r);
-    float softInner = smoothstep(innerEdge - 0.28, innerEdge, r) * (1.0 - smoothstep(innerEdge, 1.0, r)) * 0.3;
-    float alpha = v_color.a * (band + softInner);
+    float aa = 0.018;
+    float outerBand = smoothstep(innerEdge - aa, innerEdge + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa * 1.1, r);
+    // Crisp hairline inner echo ring for clean geometric depth without milky haze
+    float echoPos = max(0.25, innerEdge - max(0.036, thickness * 0.65));
+    float echoBand = smoothstep(echoPos - 0.016, echoPos - 0.004, r) * (1.0 - smoothstep(echoPos + 0.004, echoPos + 0.016, r)) * 0.42;
+    float tintFill = smoothstep(echoPos - 0.14, innerEdge, r) * (1.0 - smoothstep(innerEdge, 1.0, r)) * 0.045;
+    float alpha = v_color.a * clamp(outerBand + echoBand + tintFill, 0.0, 1.0);
     if (alpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb * (1.1 + band * 0.45), alpha);
+    vec3 coreTint = mix(v_color.rgb, vec3(1.0), outerBand * 0.22);
+    fragColor = vec4(coreTint * (0.98 + outerBand * 0.24), alpha);
     return;
   }
 
@@ -577,15 +582,15 @@ void main() {
   }
 
   if (shape < 13.5) {
-    // 13: Segmented Geometric Build-Identity Halo Ring (6 crisp rotating arcs)
+    // 13: Crisp Thin Segmented Geometric Halo Ring (6 razor-sharp rotating vector arcs)
     float hr = length(v_uv);
-    if (hr > 1.0 || hr < 0.76) discard;
-    float hBand = smoothstep(0.8, 0.87, hr) * smoothstep(1.0, 0.93, hr);
+    if (hr > 1.0 || hr < 0.84) discard;
+    float hBand = smoothstep(0.875, 0.905, hr) * smoothstep(1.0, 0.97, hr);
     float hang = atan(v_uv.y, v_uv.x);
-    float seg = smoothstep(-0.08, 0.16, cos(hang * 6.0));
+    float seg = smoothstep(-0.04, 0.12, cos(hang * 6.0));
     float hAlpha = v_color.a * hBand * seg;
     if (hAlpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb * 1.2, hAlpha);
+    fragColor = vec4(v_color.rgb * 1.08, hAlpha);
     return;
   }
 
@@ -672,25 +677,25 @@ void main() {
   }
 
   if (shape > 19.5) {
-    // 20: Heavy Enemy Hexagonal Energy Shield Ring (param = hpFrac 0.12..1.0, flash = hit flare)
+    // 20: Crisp Heavy Enemy Hexagonal Energy Shield Border (param = hpFrac 0.12..1.0, flash = hit flare)
     vec2 a = abs(v_uv);
     float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
-    if (hex > 1.02 || hex < 0.66) discard;
+    if (hex > 1.01 || hex < 0.82) discard;
     float hpFrac = clamp(param, 0.12, 1.0);
-    float band = smoothstep(0.79, 0.87, hex) * smoothstep(1.0, 0.92, hex);
-    float innerGlow = smoothstep(0.72, 0.84, hex) * (1.0 - smoothstep(0.87, 0.95, hex)) * 0.42;
+    float band = smoothstep(0.885, 0.92, hex) * smoothstep(1.0, 0.965, hex);
+    float innerEcho = smoothstep(0.835, 0.85, hex) * (1.0 - smoothstep(0.86, 0.875, hex)) * 0.22;
     float ang = atan(v_uv.y, v_uv.x);
     // 6-sector arc breaks open progressively as heavy armor is damaged
     float sectorWave = cos(ang * 6.0);
     float gapCutoff = mix(0.32, -0.78, hpFrac);
-    float arcMask = smoothstep(gapCutoff - 0.14, gapCutoff + 0.14, sectorWave);
-    float vertexNode = pow(max(0.0001, sectorWave), 10.0) * band;
-    float scanShimmer = 0.82 + 0.18 * sin(u_time * 9.0 + ang * 3.0);
+    float arcMask = smoothstep(gapCutoff - 0.12, gapCutoff + 0.12, sectorWave);
+    float vertexNode = pow(max(0.0001, sectorWave), 12.0) * band;
+    float scanShimmer = 0.88 + 0.12 * sin(u_time * 8.0 + ang * 3.0);
 
-    float alpha = v_color.a * clamp((band + innerGlow) * arcMask + vertexNode * 0.55, 0.0, 1.0);
+    float alpha = v_color.a * clamp((band + innerEcho) * arcMask + vertexNode * 0.35, 0.0, 1.0);
     if (alpha < 0.012) discard;
-    vec3 shieldCol = mix(v_color.rgb, vec3(0.55, 0.94, 1.0), 0.35 + flash * 0.45);
-    vec3 c = shieldCol * ((1.25 + flash * 0.9) * scanShimmer) + vec3(1.0, 0.96, 1.0) * (vertexNode * 0.95 + flash * 0.85);
+    vec3 shieldCol = mix(v_color.rgb, vec3(0.55, 0.94, 1.0), 0.25 + flash * 0.38);
+    vec3 c = shieldCol * ((1.02 + flash * 0.55) * scanShimmer) + vec3(0.95, 0.98, 1.0) * (vertexNode * 0.42 + flash * 0.45);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -776,11 +781,6 @@ export class WebGL2Renderer implements IRenderer {
   private lastCamY = 0;
   private lastSimTime = 0;
   private hasPrevFrame = false;
-  private lastPlayerHitFlash = 0;
-  private lastOverdriveActive = false;
-  private lastSingularityCount = 0;
-  private lastSingularityX = 0;
-  private lastSingularityY = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -995,29 +995,6 @@ export class WebGL2Renderer implements IRenderer {
     this.lastCamX = camX;
     this.lastCamY = camY;
     this.lastSimTime = sim.simTime;
-
-    // Automatic reactive post-FX triggers for major combat impacts (augmenting explicit hooks)
-    if (sim.player.hitFlash > this.lastPlayerHitFlash + 0.35) {
-      this.triggerChroma(0.011);
-      this.triggerDistortion(sim.player.x, sim.player.y, 260, 0.048);
-    }
-    this.lastPlayerHitFlash = sim.player.hitFlash;
-
-    if (sim.overdriveActive && !this.lastOverdriveActive) {
-      this.triggerChroma(0.012);
-      this.triggerDistortion(sim.player.x, sim.player.y, 460, 0.068);
-    }
-    this.lastOverdriveActive = sim.overdriveActive;
-
-    const sing = sim.vfx.singularities;
-    if (sing.count > 0) {
-      this.lastSingularityX = sing.x[0];
-      this.lastSingularityY = sing.y[0];
-    } else if (this.lastSingularityCount > 0 && dt > 0) {
-      this.triggerChroma(0.01);
-      this.triggerDistortion(this.lastSingularityX, this.lastSingularityY, 340, 0.062);
-    }
-    this.lastSingularityCount = sing.count;
 
     // Begin Scene HDR FBO (Pass 1 Background + Pass 2 Entities)
     this.post.beginScene();
@@ -1356,7 +1333,7 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(x, y, sz, sz, sim.simTime * 2.5 + i, 5.0, 0, 0, r, g, b, isHeal ? 0.86 : 0.56);
     }
 
-    // Heavy Enemy Hexagonal Energy Shield Rings (ENEMY_HEAVY)
+    // Heavy Enemy Crisp Hexagonal Energy Shield Borders (ENEMY_HEAVY)
     for (let i = 0; i < eCount; i++) {
       if (ekind[i] !== ENEMY_HEAVY) continue;
       const x = ex[i];
@@ -1370,8 +1347,8 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(
         x,
         y,
-        sz * 1.5,
-        sz * 1.5,
+        sz * 1.44,
+        sz * 1.44,
         -eang[i] * 0.65 + sim.simTime * 0.9,
         SHAPE_HEX_SHIELD,
         hpRatio,
@@ -1379,21 +1356,20 @@ export class WebGL2Renderer implements IRenderer {
         sc[0],
         sc[1],
         sc[2],
-        0.72 + flash * 0.28,
+        0.58 + flash * 0.3,
       );
     }
 
-    // Player Ghost Trails (crisp swept twin-wing outlines matching the upgraded craft)
+    // Player Ghost Trails (crisp thin dash-only afterimages — zero muddy normal-flight smear)
     const tr = sim.trails;
-    const pg = theme.playerGlow;
     const pTrim = theme.playerTrim;
     const pCore = theme.playerCore;
     for (let i = 0; i < tr.count; i++) {
-      const lifeFrac = tr.life[i] / tr.maxLife[i];
       const isDash = tr.isDash[i] !== 0;
-      const alpha = lifeFrac * (isDash ? 0.66 : 0.28);
-      const scale = (tr.size[i] / 21) * (0.72 + 0.28 * lifeFrac);
-      const tc = isDash ? pCore : pTrim;
+      if (!isDash) continue;
+      const lifeFrac = tr.life[i] / tr.maxLife[i];
+      const alpha = lifeFrac * 0.42;
+      const scale = (tr.size[i] / 21) * (0.78 + 0.22 * lifeFrac);
       this.pushInstance(
         tr.x[i],
         tr.y[i],
@@ -1403,14 +1379,14 @@ export class WebGL2Renderer implements IRenderer {
         11.0,
         -1.0,
         0,
-        tc[0],
-        tc[1],
-        tc[2],
+        pCore[0],
+        pCore[1],
+        pCore[2],
         alpha,
       );
     }
 
-    // Shockwaves (+ automatic space-refraction lens & chroma bursts on freshly spawned major waves)
+    // Shockwaves (razor-sharp geometric expanding double-rings, zero grid warping)
     const sw = sim.shockwaves;
     for (let i = 0; i < sw.count; i++) {
       const x = sw.x[i];
@@ -1419,16 +1395,8 @@ export class WebGL2Renderer implements IRenderer {
       if (x + rad < minX || x - rad > maxX || y + rad < minY || y - rad > maxY) continue;
       const life = sw.life[i];
       const maxLife = sw.maxLife[i];
-      const maxRad = sw.maxRadius[i];
-      if (dt > 0 && maxRad >= 150 && maxLife - life <= dt * 1.45) {
-        const strength = Math.min(0.068, 0.022 + (maxRad / 480) * 0.042);
-        this.triggerDistortion(x, y, maxRad * 1.05, strength);
-        if (maxRad >= 240) {
-          this.triggerChroma(Math.min(0.011, 0.0045 + (maxRad / 520) * 0.0055));
-        }
-      }
-      const alpha = (life / maxLife) * sw.a[i];
-      const thickNorm = Math.min(0.42, Math.max(0.04, sw.thickness[i] / Math.max(rad, 12)));
+      const alpha = (life / maxLife) * sw.a[i] * 0.84;
+      const thickNorm = Math.min(0.085, Math.max(0.018, (sw.thickness[i] * 0.42) / Math.max(rad, 24)));
       this.pushInstance(x, y, rad * 2, rad * 2, 0, 3.0, thickNorm, 0, sw.r[i], sw.g[i], sw.b[i], alpha);
     }
 
@@ -1780,7 +1748,7 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Under-Craft Energy: Ambient Aura, Build-Identity Segmented Halo & Dynamic Twin Thruster Plumes
+    // Player Under-Craft Energy: Crisp Twin Thruster Plumes & Forward Lance Shimmer (zero hazy fog blob)
     const p = sim.player;
     const pc = theme.playerColor;
     const pHull = theme.playerHull;
@@ -1790,59 +1758,20 @@ export class WebGL2Renderer implements IRenderer {
     const isDashing = p.dashTimer > 0;
     const odFrac = sim.overdriveCharge * 0.01;
     const chainNorm = Math.min(1, sim.chainCount / 96);
-    const odGlow = sim.overdriveActive ? theme.overdriveAura : pg;
-
-    // Soft breathing aura (kept restrained so the dark obsidian craft hull stays razor-crisp in HDR bloom)
-    const auraSize = sim.overdriveActive ? 114 + Math.sin(sim.simTime * 12) * 12 : 86 + chainNorm * 14;
-    this.pushInstance(p.x, p.y, auraSize, auraSize, 0, 6.0, 0, 0, odGlow[0], odGlow[1], odGlow[2], 0.14);
-
-    // Subtle rotating geometric build-identity halo ring (reflects overdrive charge & build tier)
-    const haloCol = sim.overdriveActive ? theme.overdriveAura : pTrim;
-    const haloAlpha = sim.overdriveActive ? 0.42 : 0.18 + odFrac * 0.18;
-    this.pushInstance(
-      p.x,
-      p.y,
-      88,
-      88,
-      sim.simTime * 0.65,
-      13.0,
-      0,
-      0,
-      haloCol[0],
-      haloCol[1],
-      haloCol[2],
-      haloAlpha,
-    );
-    if (sim.build.blades >= 2 || sim.overdriveActive) {
-      this.pushInstance(
-        p.x,
-        p.y,
-        104,
-        104,
-        -sim.simTime * 0.45,
-        13.0,
-        0,
-        0,
-        theme.bladeColor[0],
-        theme.bladeColor[1],
-        theme.bladeColor[2],
-        sim.overdriveActive ? 0.34 : 0.18,
-      );
-    }
 
     // Subtle forward lance shimmer when pierce build is upgraded or overdrive is active
     if (sim.build.pierce >= 2 || sim.overdriveActive) {
       const lx = p.x + cosA * 22;
       const ly = p.y + sinA * 22;
       const lanceCol = sim.overdriveActive ? theme.overdriveAura : theme.bulletPierce;
-      this.pushInstance(lx, ly, 30, 8.5, p.angle, 2.0, 0, 0, lanceCol[0], lanceCol[1], lanceCol[2], 0.48);
+      this.pushInstance(lx, ly, 28, 7.2, p.angle, 2.0, 0, 0, lanceCol[0], lanceCol[1], lanceCol[2], 0.44);
     }
 
     // Dynamic Twin Thruster Energy Plumes behind rear wing nacelles
-    const plumeLen = 24 + speedNorm * 26 + (isDashing ? 28 : 0) + (sim.overdriveActive ? 12 : 0);
-    const plumeWid = 11.5 + speedNorm * 3.0 + (isDashing ? 5.0 : 0);
+    const plumeLen = 22 + speedNorm * 24 + (isDashing ? 26 : 0) + (sim.overdriveActive ? 10 : 0);
+    const plumeWid = 10.0 + speedNorm * 2.5 + (isDashing ? 4.2 : 0);
     const thrustCol = isDashing ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
-    const thrustAlpha = 0.72 + speedNorm * 0.24 + (isDashing ? 0.14 : 0);
+    const thrustAlpha = 0.68 + speedNorm * 0.22 + (isDashing ? 0.14 : 0);
     const engLocalX = -19.5 - plumeLen * 0.46;
     const engOffsetY = 12.2;
     this.pushInstance(
@@ -1875,17 +1804,17 @@ export class WebGL2Renderer implements IRenderer {
     );
 
     const corePulse = 0.5 + 0.5 * Math.sin(sim.simTime * (5.2 + chainNorm * 7.5 + (sim.overdriveActive ? 6.0 : 0)));
-    const coreSz = 16.5 + corePulse * 3.4 + chainNorm * 2.8 + (sim.overdriveActive ? 2.4 : 0);
+    const coreSz = 16.5 + corePulse * 3.0 + chainNorm * 2.4 + (sim.overdriveActive ? 2.2 : 0);
     const coreX = p.x - cosA * 3.2;
     const coreY = p.y - sinA * 3.2;
     const activeCoreCol = sim.overdriveActive ? theme.overdriveAura : pCore;
 
-    // Hero Core Specular Bloom (tight controlled glow so craft chassis silhouette never blows out)
+    // Tight Hero Core Accent (keeps chassis razor-crisp with zero milky halo)
     this.pushInstance(
       coreX,
       coreY,
-      19 + corePulse * 5,
-      19 + corePulse * 5,
+      16 + corePulse * 4,
+      16 + corePulse * 4,
       0,
       6.0,
       0,
@@ -1893,12 +1822,12 @@ export class WebGL2Renderer implements IRenderer {
       activeCoreCol[0],
       activeCoreCol[1],
       activeCoreCol[2],
-      0.28 + chainNorm * 0.14 + odFrac * 0.1,
+      0.22 + chainNorm * 0.1 + odFrac * 0.08,
     );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
 
-    // Return to Scene FBO for smear-free Hero Craft & crisp tactical HUD-world indicators
+    // Return to Scene FBO for razor-sharp Hero Craft & crisp geometric rings/indicators
     this.post.resumeScene();
 
     // Pass 4: Alpha-Blended Multi-Layered Hero Icebreaker Craft (razor-sharp silhouette)
@@ -1957,7 +1886,7 @@ export class WebGL2Renderer implements IRenderer {
       p.angle + sim.simTime * (1.4 + chainNorm * 2.8),
       9.0,
       1.0,
-      Math.max(p.hitFlash, corePulse * 0.28 + odFrac * 0.18),
+      Math.max(p.hitFlash, corePulse * 0.24 + odFrac * 0.16),
       activeCoreCol[0],
       activeCoreCol[1],
       activeCoreCol[2],
@@ -1966,14 +1895,45 @@ export class WebGL2Renderer implements IRenderer {
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 
-    // Pass 5: Crisp Non-Trailing Additive Indicators (Invuln Shield, Aim Ticks, Reticle & Core Pointer)
+    // Pass 5: Crisp Geometric Rings & Tactical World Indicators (Build Halo, Invuln Double-Ring, Aim Ticks, Reticle & Core Pointer)
+    const haloCol = sim.overdriveActive ? theme.overdriveAura : pTrim;
+    const haloAlpha = sim.overdriveActive ? 0.5 : 0.22 + odFrac * 0.2;
+    this.pushInstance(
+      p.x,
+      p.y,
+      82,
+      82,
+      sim.simTime * 0.65,
+      13.0,
+      0,
+      0,
+      haloCol[0],
+      haloCol[1],
+      haloCol[2],
+      haloAlpha,
+    );
+    if (sim.build.blades >= 2 || sim.overdriveActive) {
+      this.pushInstance(
+        p.x,
+        p.y,
+        96,
+        96,
+        -sim.simTime * 0.45,
+        13.0,
+        0,
+        0,
+        theme.bladeColor[0],
+        theme.bladeColor[1],
+        theme.bladeColor[2],
+        sim.overdriveActive ? 0.38 : 0.2,
+      );
+    }
+
     if (p.invulnTimer > 0) {
-      const shieldPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 22.0);
+      const shieldPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 18.0);
       const fadeOut = Math.min(1, p.invulnTimer * 3.2);
-      const sDia = 84 + shieldPulse * 8;
-      // Soft protective shield dome aura
-      this.pushInstance(p.x, p.y, sDia + 10, sDia + 10, 0, 6.0, 0, 0, 0.36, 0.94, 1.0, 0.24 * fadeOut);
-      // Bold luminous outer invulnerability barrier ring
+      const sDia = 84 + shieldPulse * 4;
+      // Crisp geometric double-ring invulnerability barrier (zero white fog obscuring the ship)
       this.pushInstance(
         p.x,
         p.y,
@@ -1981,27 +1941,27 @@ export class WebGL2Renderer implements IRenderer {
         sDia,
         0,
         3.0,
-        0.1,
+        0.042,
         0,
-        0.55 + 0.45 * shieldPulse,
-        0.96,
+        0.48 + 0.32 * shieldPulse,
+        0.95,
         1.0,
-        (0.68 + 0.26 * shieldPulse) * fadeOut,
+        (0.66 + 0.2 * shieldPulse) * fadeOut,
       );
-      // Counter-rotating segmented inner energy shield lattice
+      // Counter-rotating thin segmented inner energy shield lattice
       this.pushInstance(
         p.x,
         p.y,
-        72,
-        72,
-        -sim.simTime * 3.4,
+        74,
+        74,
+        -sim.simTime * 3.0,
         13.0,
         0,
         0,
         pc[0],
         pc[1],
         pc[2],
-        0.64 * fadeOut,
+        0.58 * fadeOut,
       );
     }
 
