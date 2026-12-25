@@ -3,10 +3,18 @@ import { SoundSynth } from './audio/synth.ts';
 import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
 import { MetaUpgradeId } from './config/metaUpgrades.ts';
 import { applyThemeCss, THEMES } from './config/themes.ts';
-import { UPGRADE_MAP, UpgradeId } from './config/upgrades.ts';
+import { UPGRADE_DEFS, UPGRADE_MAP, UpgradeId } from './config/upgrades.ts';
 import { APP_VERSION } from './config/version.ts';
 import { createRenderer } from './render/renderer.ts';
+import { renderSharePoster } from './render/sharePoster.ts';
 import { GameSimulation, InputState } from './sim/simulation.ts';
+import {
+  createRunId,
+  getLeaderboardRank,
+  LeaderboardRunEntry,
+  loadLeaderboard,
+  recordLeaderboardRun,
+} from './storage/leaderboard.ts';
 import {
   commitRunToMeta,
   computeMetaBonuses,
@@ -21,6 +29,7 @@ import {
   MetaHubController,
   renderThemeButtons,
 } from './ui/hud.ts';
+import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { setRichText } from './ui/richText.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 
@@ -40,7 +49,27 @@ function main(): void {
 
   const hud = new HudController();
   const metaHub = new MetaHubController();
+  const leaderboardModal = new LeaderboardModalController();
   initGameTooltips();
+
+  const toastNotice = document.getElementById('toast-notice')!;
+  let toastTimer = 0;
+
+  function showToast(message: string): void {
+    toastNotice.textContent = message;
+    toastNotice.classList.remove('hidden');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastNotice.classList.add('hidden');
+      toastTimer = 0;
+    }, 3200);
+  }
+
+  function exportPosterWithToast(entry: LeaderboardRunEntry, rank: number | null): void {
+    audio.unlock();
+    const res = renderSharePoster(entry, rank, true);
+    showToast(`◈ 已生成并下载战报海报 · ${res.filename}`);
+  }
 
   // Overlays & Controls
   const overlayTitle = document.getElementById('overlay-title')!;
@@ -141,6 +170,34 @@ function main(): void {
   }
 
   let activeRunClaimedShards = 0;
+  let activeRunId = createRunId();
+  let lastSettledEntry: LeaderboardRunEntry | null = null;
+  let lastSettledRank: number | null = null;
+
+  function buildCurrentRunEntry(won: boolean): LeaderboardRunEntry {
+    return {
+      id: activeRunId,
+      timestamp: Date.now(),
+      wave: sim.wave,
+      timeSec: sim.runTime,
+      kills: sim.kills,
+      bossesDefeated: sim.bossesDefeated,
+      maxChain: sim.maxChain,
+      level: sim.level,
+      won: won || sim.endless,
+      endless: sim.endless,
+      themeName: currentTheme.zhName,
+      themeId: currentTheme.id,
+      finalStats: {
+        damage: Math.round(sim.getPrimaryDamage() * 10) / 10,
+        fireRate: Math.round((1 / sim.getFireInterval()) * 10) / 10,
+        critPct: Math.round(sim.getCritChance() * 100),
+        speed: Math.round(sim.getMoveSpeed()),
+        maxHp: Math.round(sim.player.maxHp),
+      },
+      build: sim.exportBuildSnapshot(),
+    };
+  }
 
   function settleActiveRun(won = false): number {
     if (sim.mode === 'title') return 0;
@@ -165,23 +222,39 @@ function main(): void {
         timeSec: sim.runTime,
         maxChain: sim.maxChain,
         won,
+        shardGainMult: sim.getShardGainMult(),
       },
       activeRunClaimedShards,
     );
     metaState = settled.state;
     activeRunClaimedShards = settled.totalRunShards;
     metaHub.syncTitleHub(metaState);
+
+    const entry = buildCurrentRunEntry(won);
+    const saved = recordLeaderboardRun(entry);
+    lastSettledEntry = entry;
+    lastSettledRank = saved.rank;
     return settled.shardsEarned;
   }
 
   function startRunWithMeta(): void {
     audio.unlock();
     metaHub.closeMetaModal();
+    leaderboardModal.close();
     activeRunClaimedShards = 0;
+    activeRunId = createRunId();
+    lastSettledEntry = null;
+    lastSettledRank = null;
     hud.reset();
     const bonuses = computeMetaBonuses(metaState);
     sim.startNewRun(bonuses, metaState.shards);
     syncOverlays();
+  }
+
+  function openLeaderboardModal(focusId?: string | null): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.open(exportPosterWithToast, focusId);
   }
 
   function handleMetaPurchase(id: MetaUpgradeId): void {
@@ -211,7 +284,7 @@ function main(): void {
 
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'draft-card';
+      card.className = def.infinite ? 'draft-card draft-card-infinite' : 'draft-card';
       card.style.setProperty('--card-accent', def.accentColor);
 
       const top = document.createElement('div');
@@ -219,7 +292,7 @@ function main(): void {
 
       const tagPill = document.createElement('span');
       tagPill.className = 'draft-tag-pill';
-      tagPill.textContent = def.tag;
+      tagPill.textContent = def.infinite ? `∞ ${def.tag}` : def.tag;
 
       const keyEl = document.createElement('span');
       keyEl.className = 'draft-key';
@@ -237,7 +310,11 @@ function main(): void {
 
       const lvEl = document.createElement('div');
       lvEl.className = 'draft-lv';
-      lvEl.textContent = curLv === 0 ? `新解锁 · LV 1` : `LV ${curLv} → LV ${nextLv}`;
+      lvEl.textContent = def.infinite
+        ? `无限超频 · LV ${curLv} → LV ${nextLv}`
+        : curLv === 0
+          ? `新解锁 · LV 1`
+          : `LV ${curLv} → LV ${nextLv}`;
 
       const descList = document.createElement('ul');
       descList.className = 'draft-bullet-list';
@@ -305,6 +382,17 @@ function main(): void {
   document.getElementById('btn-meta-back')!.addEventListener('click', () => metaHub.closeMetaModal());
   document.getElementById('btn-meta-start')!.addEventListener('click', startRunWithMeta);
 
+  document.getElementById('btn-open-leaderboard')!.addEventListener('click', () => openLeaderboardModal());
+  document.getElementById('btn-end-leaderboard')!.addEventListener('click', () =>
+    openLeaderboardModal(lastSettledEntry?.id ?? null),
+  );
+  document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => leaderboardModal.close());
+  document.getElementById('btn-end-poster')!.addEventListener('click', () => {
+    const entry = lastSettledEntry ?? buildCurrentRunEntry(sim.mode === 'victory');
+    const rank = lastSettledRank ?? getLeaderboardRank(loadLeaderboard(), entry.id);
+    exportPosterWithToast(entry, rank);
+  });
+
   btnTitleMute.addEventListener('click', toggleMute);
   btnPauseMute.addEventListener('click', toggleMute);
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
@@ -369,6 +457,14 @@ function main(): void {
   window.addEventListener('keydown', (e) => {
     audio.unlock();
     const code = e.code;
+
+    if (leaderboardModal.isOpen()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        leaderboardModal.close();
+      }
+      return;
+    }
 
     if (metaHub.isMetaModalOpen()) {
       if (code === 'Escape') {
@@ -566,6 +662,153 @@ function main(): void {
   syncMuteLabels();
   syncAutoAimLabels();
   syncOverlays();
+
+  // Dev-only QA hooks (tree-shaken out of production build)
+  if (import.meta.env.DEV) {
+    (window as unknown as Record<string, unknown>).__PRISM_QA__ = {
+      maxRegularAndTriggerLevelUp: (): void => {
+        if (sim.mode !== 'playing') startRunWithMeta();
+        for (const def of UPGRADE_DEFS) {
+          if (!def.infinite) {
+            sim.build[def.id] = def.maxLevel;
+          }
+        }
+        sim.level = Math.max(sim.level, 35);
+        sim.grantXp(sim.xpToNext + 10);
+      },
+      seedSampleLeaderboard: (): LeaderboardRunEntry[] => {
+        const now = Date.now();
+        const samples: LeaderboardRunEntry[] = [
+          {
+            id: 'qa_run_endless_18',
+            timestamp: now - 1000 * 60 * 18,
+            wave: 18,
+            timeSec: 1142,
+            kills: 14820,
+            bossesDefeated: 6,
+            maxChain: 428,
+            level: 44,
+            won: true,
+            endless: true,
+            themeName: '弦面',
+            themeId: 'fibre',
+            finalStats: { damage: 286.4, fireRate: 16.4, critPct: 68, speed: 412, maxHp: 340 },
+            build: {
+              infFirepower: 4,
+              infCrit: 3,
+              infHaste: 2,
+              infResonance: 2,
+              chainLightning: 5,
+              orbitalLaser: 5,
+              singularity: 4,
+              homingMissiles: 5,
+              supernovaSlash: 5,
+              critStarburst: 5,
+              contagion: 5,
+              pierce: 5,
+              armorBreaker: 4,
+              vampCore: 3,
+            },
+          },
+          {
+            id: 'qa_run_victory_15',
+            timestamp: now - 1000 * 60 * 95,
+            wave: 15,
+            timeSec: 865,
+            kills: 9640,
+            bossesDefeated: 5,
+            maxChain: 310,
+            level: 32,
+            won: true,
+            endless: false,
+            themeName: '光晕',
+            themeId: 'bloom',
+            finalStats: { damage: 194.2, fireRate: 13.8, critPct: 52, speed: 374, maxHp: 250 },
+            build: {
+              infFirepower: 1,
+              frostNova: 5,
+              splitPrism: 5,
+              wingmanDrones: 5,
+              plasmaWake: 4,
+              blades: 5,
+              multishot: 4,
+              phaseShield: 3,
+            },
+          },
+          {
+            id: 'qa_run_wave_9',
+            timestamp: now - 1000 * 60 * 240,
+            wave: 9,
+            timeSec: 492,
+            kills: 4120,
+            bossesDefeated: 2,
+            maxChain: 164,
+            level: 19,
+            won: false,
+            endless: false,
+            themeName: '日冕',
+            themeId: 'corona',
+            finalStats: { damage: 112.5, fireRate: 9.6, critPct: 31, speed: 335, maxHp: 175 },
+            build: {
+              chainLightning: 4,
+              homingMissiles: 3,
+              contagion: 4,
+              fireRate: 3,
+              vampCore: 2,
+              hull: 2,
+            },
+          },
+        ];
+        for (const s of samples) recordLeaderboardRun(s);
+        return loadLeaderboard();
+      },
+      renderPosterDataUrl: (entryId?: string): { dataUrl: string; filename: string } | null => {
+        const list = loadLeaderboard();
+        const target = (entryId ? list.find((e) => e.id === entryId) : list[0]) ?? null;
+        if (!target) return null;
+        const rank = getLeaderboardRank(list, target.id);
+        return renderSharePoster(target, rank, false);
+      },
+      getSimSnapshot: () => ({
+        mode: sim.mode,
+        level: sim.level,
+        damage: Math.round(sim.getPrimaryDamage() * 10) / 10,
+        fireRate: Math.round((1 / sim.getFireInterval()) * 10) / 10,
+        critPct: Math.round(sim.getCritChance() * 100),
+        speed: Math.round(sim.getMoveSpeed()),
+        maxHp: sim.player.maxHp,
+        build: sim.exportBuildSnapshot(),
+      }),
+    };
+
+    const qaMode = new URLSearchParams(window.location.search).get('qa');
+    if (qaMode === 'leaderboard' || qaMode === 'poster') {
+      const qaApi = (window as unknown as Record<string, {
+        seedSampleLeaderboard: () => LeaderboardRunEntry[];
+        renderPosterDataUrl: (id?: string) => { dataUrl: string; filename: string } | null;
+      }>).__PRISM_QA__;
+      qaApi.seedSampleLeaderboard();
+      if (qaMode === 'leaderboard') {
+        openLeaderboardModal('qa_run_endless_18');
+      } else {
+        const res = qaApi.renderPosterDataUrl('qa_run_endless_18');
+        if (res) {
+          const img = document.createElement('img');
+          img.id = 'qa-poster-preview';
+          img.alt = res.filename;
+          img.src = res.dataUrl;
+          img.style.cssText =
+            'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#02060c;z-index:99999;';
+          document.body.appendChild(img);
+        }
+      }
+    } else if (qaMode === 'infinite') {
+      const qaApi = (window as unknown as Record<string, {
+        maxRegularAndTriggerLevelUp: () => void;
+      }>).__PRISM_QA__;
+      window.setTimeout(() => qaApi.maxRegularAndTriggerLevelUp(), 180);
+    }
+  }
 
   // Main Animation Loop (zero allocations per frame)
   let lastTime = performance.now();

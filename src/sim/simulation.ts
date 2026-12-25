@@ -118,8 +118,9 @@ const MAX_PULSE_DEATHS_PER_FRAME = 32;
 
 const DEFAULT_META_BONUSES: MetaBonuses = computeMetaBonusesFromLevels(createDefaultMetaLevels());
 
-// Ordered upgrade list for bottom HUD badge strip (blazing VFX skills displayed first)
+// Ordered upgrade list for bottom HUD badge strip (infinite overclocks & active skills displayed first)
 const ORDERED_HUD_UPGRADES = [
+  ...UPGRADE_DEFS.filter((u) => u.track === 'infinite'),
   ...UPGRADE_DEFS.filter((u) => u.track === 'vfx'),
   ...UPGRADE_DEFS.filter((u) => u.track === 'core'),
   ...UPGRADE_DEFS.filter((u) => u.track === 'support'),
@@ -259,9 +260,10 @@ export class GameSimulation {
   overdriveTimer = 0;
   overdriveDuration = 10;
 
-  // Spawning accumulators
+  // Spawning & build accumulators
   private spawnAccum = 0;
   private wallTimer = 3.0;
+  private vampKillAccum = 0;
   private demoDashTimer = 3.2;
   private demoAimAngle = 0;
   private pendingBossAttack = false;
@@ -454,35 +456,73 @@ export class GameSimulation {
     return 1 + Math.min(2.6, (mult - 1) * perTier);
   }
 
+  getGlobalDamageMult(): number {
+    return this.metaBonuses.damageMult * (1 + this.build.infFirepower * 0.14);
+  }
+
+  getSkillRadiusMult(): number {
+    return this.metaBonuses.vfxRadiusMult * (1 + this.build.infResonance * 0.08);
+  }
+
+  getShardGainMult(): number {
+    return this.metaBonuses.shardGainMult * (1 + this.build.infResonance * 0.15);
+  }
+
+  exportBuildSnapshot(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (let i = 0; i < UPGRADE_DEFS.length; i++) {
+      const id = UPGRADE_DEFS[i].id;
+      const lv = this.build[id];
+      if (lv > 0) out[id] = lv;
+    }
+    return out;
+  }
+
+  grantXp(amount: number): void {
+    if (this.mode !== 'playing' || amount <= 0) return;
+    this.addXp(amount);
+  }
+
   getCritChance(): number {
     const buildBonus = getCritBonusFromBuild(this.build);
-    return Math.min(0.95, 0.05 + this.metaBonuses.critChanceBonus + buildBonus.critChanceBonus);
+    return Math.min(
+      0.98,
+      0.05 + this.metaBonuses.critChanceBonus + buildBonus.critChanceBonus + this.build.infCrit * 0.05,
+    );
   }
 
   getCritMult(): number {
     const buildBonus = getCritBonusFromBuild(this.build);
-    return 1.65 + this.metaBonuses.critDamageBonus + buildBonus.critMultBonus;
+    return (
+      1.65 +
+      this.metaBonuses.critDamageBonus +
+      buildBonus.critMultBonus +
+      this.build.armorBreaker * 0.14 +
+      this.build.infFirepower * 0.15 +
+      this.build.infCrit * 0.3
+    );
   }
 
   getFireInterval(): number {
     const rateMult =
       this.metaBonuses.fireRateMult *
       Math.pow(1.2, this.build.fireRate) *
+      (1 + this.build.infHaste * 0.1) *
       (this.overdriveActive ? 1.6 + this.build.overdrive * 0.08 : 1.0);
-    return Math.max(0.05, 0.21 / rateMult);
+    return Math.max(0.032, 0.21 / rateMult);
   }
 
   getPrimaryDamage(): number {
     return (
       (18 + this.build.pierce * 5 + this.level * 1.4) *
-      this.metaBonuses.damageMult *
+      this.getGlobalDamageMult() *
       this.getChainDamageBonus()
     );
   }
 
   getMoveSpeed(): number {
     return (
-      (305 + this.build.hull * 10) *
+      (305 + this.build.hull * 10 + this.build.infHaste * 12) *
       this.metaBonuses.moveSpeedMult *
       (this.overdriveActive ? 1.18 : 1.0)
     );
@@ -550,7 +590,7 @@ export class GameSimulation {
             bossesDefeated: this.bossesDefeated,
             kills: this.kills,
             maxChain: this.maxChain,
-            shardGainMult: this.metaBonuses.shardGainMult,
+            shardGainMult: this.getShardGainMult(),
           });
     snap.shards = this.walletShards + liveRunShards;
     snap.overdriveCharge = this.overdriveCharge;
@@ -669,6 +709,7 @@ export class GameSimulation {
 
     this.spawnAccum = 0;
     this.wallTimer = 4.5;
+    this.vampKillAccum = 0;
     this.pendingBossAttack = false;
     this.pendingBossVolley = false;
 
@@ -721,6 +762,9 @@ export class GameSimulation {
     if (id === 'hull') {
       this.player.maxHp += 25;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
+    } else if (id === 'infHull') {
+      this.player.maxHp += 30;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 60);
     } else if (id === 'dashWave') {
       this.player.dashMaxCooldown = Math.max(
         0.75,
@@ -764,8 +808,8 @@ export class GameSimulation {
     this.carveShockwave(
       this.player.x,
       this.player.y,
-      340 * this.metaBonuses.vfxRadiusMult,
-      (42 + this.level * 5) * this.metaBonuses.damageMult * this.metaBonuses.vfxPowerMult,
+      340 * this.getSkillRadiusMult(),
+      (42 + this.level * 5) * this.getGlobalDamageMult() * this.metaBonuses.vfxPowerMult,
       580,
       true,
     );
@@ -778,10 +822,10 @@ export class GameSimulation {
 
   private syncVfxContext(isDemo: boolean): void {
     const ctx = this.vfxCtx;
-    ctx.damageMult = this.metaBonuses.damageMult * this.metaBonuses.vfxPowerMult * this.getChainDamageBonus();
+    ctx.damageMult = this.getGlobalDamageMult() * this.metaBonuses.vfxPowerMult * this.getChainDamageBonus();
     ctx.critChance = this.getCritChance();
     ctx.critMult = this.getCritMult();
-    ctx.vfxAmp = (this.metaBonuses.vfxPowerMult + this.metaBonuses.vfxRadiusMult) * 0.5;
+    ctx.vfxAmp = (this.metaBonuses.vfxPowerMult + this.getSkillRadiusMult()) * 0.5;
     ctx.theme = this.theme;
     ctx.simTime = this.simTime;
     ctx.overdriveActive = this.overdriveActive;
@@ -879,7 +923,7 @@ export class GameSimulation {
       const pCol = this.theme.enemyPulse;
       const pvCfg = ENEMY_BEHAVIOR_CONFIG.pulseVortex;
       const pulseDmg =
-        calcPulseFriendlyBlastDamage(this.wave) * this.metaBonuses.damageMult * this.getChainDamageBonus();
+        calcPulseFriendlyBlastDamage(this.wave) * this.getGlobalDamageMult() * this.getChainDamageBonus();
       for (let p = 0; p < this.pulseDeathCount; p++) {
         const px = this.pulseDeathX[p];
         const py = this.pulseDeathY[p];
@@ -1050,7 +1094,7 @@ export class GameSimulation {
       this.audio.playDash();
       this.addTrauma(0.2);
       const sw = this.theme.playerGlow;
-      const waveR = (135 + this.build.dashWave * 36) * this.metaBonuses.vfxRadiusMult;
+      const waveR = (135 + this.build.dashWave * 36) * this.getSkillRadiusMult();
       this.shockwaves.spawn(p.x, p.y, 14, waveR, 14, 0.28, sw[0], sw[1], sw[2], 0.92);
       this.vfx.onPlayerDash(p.x, p.y, Math.atan2(p.dashDirY, p.dashDirX), this.vfxCtx);
       // Prism Dash shatters nearby enemy sniper & boss projectiles into glowing sparks!
@@ -1067,7 +1111,7 @@ export class GameSimulation {
         p.x,
         p.y,
         waveR,
-        (28 + this.build.dashWave * 18) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
+        (28 + this.build.dashWave * 18) * this.getGlobalDamageMult() * this.getChainDamageBonus(),
         520,
         this.build.dashWave >= 1,
       );
@@ -1083,22 +1127,22 @@ export class GameSimulation {
       this.carveShockwave(
         p.x,
         p.y,
-        (74 + this.build.dashWave * 14) * this.metaBonuses.vfxRadiusMult,
-        (22 + this.build.dashWave * 14) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
+        (74 + this.build.dashWave * 14) * this.getSkillRadiusMult(),
+        (22 + this.build.dashWave * 14) * this.getGlobalDamageMult() * this.getChainDamageBonus(),
         460,
         this.build.dashWave >= 2,
       );
 
       // Dash exit shockwave
       if (p.dashTimer <= 0) {
-        const endR = (165 + this.build.dashWave * 42) * this.metaBonuses.vfxRadiusMult;
+        const endR = (165 + this.build.dashWave * 42) * this.getSkillRadiusMult();
         const c = this.theme.shockwaveColor;
         this.shockwaves.spawn(p.x, p.y, 16, endR, 16, 0.32, c[0], c[1], c[2], 0.95);
         this.carveShockwave(
           p.x,
           p.y,
           endR,
-          (32 + this.build.dashWave * 22) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
+          (32 + this.build.dashWave * 22) * this.getGlobalDamageMult() * this.getChainDamageBonus(),
           600,
           true,
         );
@@ -1682,9 +1726,9 @@ export class GameSimulation {
       const rotSpeed = (3.4 + blades * 0.34) * (this.overdriveActive ? 1.35 : 1.0);
       p.bladeAngle += rotSpeed * dt;
 
-      const bladeHitR = (28 + blades * 1.5) * this.metaBonuses.vfxRadiusMult;
+      const bladeHitR = (28 + blades * 1.5) * this.getSkillRadiusMult();
       const bladeDmg =
-        (34 + blades * 15) * this.metaBonuses.damageMult * this.getChainDamageBonus() * dt * 11;
+        (34 + blades * 15) * this.getGlobalDamageMult() * this.getChainDamageBonus() * dt * 11;
 
       for (let b = 0; b < this.bladeCountActive; b++) {
         const a = p.bladeAngle + (b / this.bladeCountActive) * Math.PI * 2;
@@ -1706,7 +1750,7 @@ export class GameSimulation {
     const isHeavyBeam = pierceLv >= 3 || this.overdriveActive;
     const pierceCount = 1 + pierceLv * 2 + (pierceLv >= 4 ? (pierceLv - 3) : 0) + (this.overdriveActive ? 3 : 0);
     const baseDmg = this.getPrimaryDamage();
-    const coreBonus = 1 + pierceLv * 0.22;
+    const coreBonus = (1 + pierceLv * 0.22) * (1 + this.build.armorBreaker * 0.18);
     const length = isHeavyBeam ? 64 + pierceLv * 5 : 44 + pierceLv * 3.5;
     const width = isHeavyBeam ? 12.5 + pierceLv * 0.9 : 9.2 + pierceLv * 0.6;
 
@@ -1944,7 +1988,7 @@ export class GameSimulation {
     e.infectedGen[idx] = generation;
     const baseBlast =
       (26 + this.build.contagion * 16 + this.level * 2.2) *
-      this.metaBonuses.damageMult *
+      this.getGlobalDamageMult() *
       this.metaBonuses.vfxPowerMult *
       this.getChainDamageBonus();
     e.infectedDamage[idx] = baseBlast;
@@ -1968,7 +2012,7 @@ export class GameSimulation {
 
     const blastR =
       (64 + this.build.contagion * 12) *
-      this.metaBonuses.vfxRadiusMult *
+      this.getSkillRadiusMult() *
       (this.overdriveActive ? 1.38 : 1.0);
     const infCol = this.theme.enemyInfected;
 
@@ -2018,7 +2062,7 @@ export class GameSimulation {
     const n = e.count;
     const spreadR =
       (58 + this.build.contagion * 11) *
-      this.metaBonuses.vfxRadiusMult *
+      this.getSkillRadiusMult() *
       (this.overdriveActive ? 1.38 : 1.0);
     const spreadR2 = spreadR * spreadR;
     const spreadLimit = Math.min(6, 1 + this.build.contagion);
@@ -2219,6 +2263,14 @@ export class GameSimulation {
       this.chainTimer = this.chainMaxTimer;
 
       if (!isDemo) {
+        if (this.build.vampCore > 0) {
+          this.vampKillAccum += killsThisFrame;
+          const vampHeal = 3 + this.build.vampCore;
+          while (this.vampKillAccum >= 28) {
+            this.vampKillAccum -= 28;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + vampHeal);
+          }
+        }
         this.audio.playChainPop(this.chainCount);
         if (!this.overdriveActive) {
           const chargeRate =
@@ -2257,7 +2309,7 @@ export class GameSimulation {
     this.vfx.starbursts.spawn(cx, cy, 145, Math.PI * 0.25, 0.44, 1.0, 0.96, 0.8);
 
     // Push & damage surrounding swarm on boss explosion (direct linear scan post-compaction)
-    this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.metaBonuses.damageMult, 680, true);
+    this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.getGlobalDamageMult(), 680, true);
 
     // Generous shower of rich XP + twin repair crystals on Boss kill
     for (let k = 0; k < 16; k++) {
@@ -2710,8 +2762,11 @@ export class GameSimulation {
 
   private damagePlayer(amount: number): void {
     const p = this.player;
-    p.hp = Math.max(0, p.hp - amount);
-    p.invulnTimer = 1.15;
+    const shieldLv = this.build.phaseShield;
+    const dmgReduction = Math.max(0.55, 1 - shieldLv * 0.08);
+    const finalDmg = Math.max(1, Math.round(amount * dmgReduction));
+    p.hp = Math.max(0, p.hp - finalDmg);
+    p.invulnTimer = 1.15 + shieldLv * 0.18;
     p.hitFlash = 1.0;
     this.addTrauma(0.38);
     this.audio.playPlayerHit();
@@ -2721,10 +2776,11 @@ export class GameSimulation {
 
     // Strong defensive knockback wave so player always gets clean breathing room after a hit
     const sw = this.theme.overdriveAura;
-    this.shockwaves.spawn(p.x, p.y, 16, 250, 16, 0.34, sw[0], sw[1], sw[2], 0.94);
-    this.carveShockwave(p.x, p.y, 240, 22, 860, false);
-    this.enemyBullets.clearRadius(p.x, p.y, 180);
-    this.onDistortion?.(p.x, p.y, 260, 0.046);
+    const shieldRadius = 240 * (1 + shieldLv * 0.15);
+    this.shockwaves.spawn(p.x, p.y, 16, shieldRadius + 14, 16, 0.34, sw[0], sw[1], sw[2], 0.94);
+    this.carveShockwave(p.x, p.y, shieldRadius, 22 + shieldLv * 8, 860, false);
+    this.enemyBullets.clearRadius(p.x, p.y, 180 + shieldLv * 25);
+    this.onDistortion?.(p.x, p.y, shieldRadius + 20, 0.046);
     this.onChroma?.(0.011);
 
     if (p.hp <= 0) {
@@ -2755,7 +2811,8 @@ export class GameSimulation {
 
       if (d2 < 24 * 24) {
         if (pk.kind[i] === 2) {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + pk.value[i]);
+          const healVal = pk.value[i] * (1 + this.build.vampCore * 0.18);
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + healVal);
         } else {
           this.addXp(pk.value[i] * xpMult);
         }
@@ -2800,28 +2857,45 @@ export class GameSimulation {
   }
 
   private rollUpgradeChoices(): UpgradeId[] {
-    const eligible = UPGRADE_DEFS.filter((u) => this.build[u.id] < u.maxLevel);
-    if (eligible.length <= 3) {
-      return eligible.map((u) => u.id);
-    }
-
-    const vfxEligible = eligible.filter((u) => u.track === 'vfx');
+    const regularEligible = UPGRADE_DEFS.filter((u) => !u.infinite && this.build[u.id] < u.maxLevel);
+    const infiniteEligible = UPGRADE_DEFS.filter((u) => u.infinite && this.build[u.id] < u.maxLevel);
     const chosen: UpgradeId[] = [];
 
-    // Guarantee 1-2 dazzling VFX upgrades in every 3-card draft so players experience the new arsenal early
-    const vfxQuota = Math.min(vfxEligible.length, Math.random() < 0.68 ? 2 : 1);
-    const vfxPool = vfxEligible.slice();
-    for (let k = 0; k < vfxQuota && vfxPool.length > 0; k++) {
-      const idx = (Math.random() * vfxPool.length) | 0;
-      chosen.push(vfxPool[idx].id);
-      vfxPool.splice(idx, 1);
+    if (regularEligible.length >= 3) {
+      const vfxEligible = regularEligible.filter((u) => u.track === 'vfx');
+      const vfxQuota = Math.min(vfxEligible.length, Math.random() < 0.68 ? 2 : 1);
+      const vfxPool = vfxEligible.slice();
+      for (let k = 0; k < vfxQuota && vfxPool.length > 0; k++) {
+        const idx = (Math.random() * vfxPool.length) | 0;
+        chosen.push(vfxPool[idx].id);
+        vfxPool.splice(idx, 1);
+      }
+
+      const pool = regularEligible.filter((u) => !chosen.includes(u.id));
+      while (chosen.length < 3 && pool.length > 0) {
+        const idx = (Math.random() * pool.length) | 0;
+        chosen.push(pool[idx].id);
+        pool.splice(idx, 1);
+      }
+
+      // From LV 12+, small chance (~28%) to weave 1 Infinite Overclock card into the draft
+      if (this.level >= 12 && infiniteEligible.length > 0 && Math.random() < 0.28 && chosen.length === 3) {
+        const infPick = infiniteEligible[(Math.random() * infiniteEligible.length) | 0];
+        chosen[2] = infPick.id;
+      }
+      return chosen;
     }
 
-    const pool = eligible.filter((u) => !chosen.includes(u.id));
-    while (chosen.length < 3 && pool.length > 0) {
-      const idx = (Math.random() * pool.length) | 0;
-      chosen.push(pool[idx].id);
-      pool.splice(idx, 1);
+    // Regular builds nearly or fully maxed: include remaining regular builds, then seamlessly fill up to 3 with Infinite Overclock Protocols!
+    for (let i = 0; i < regularEligible.length; i++) {
+      chosen.push(regularEligible[i].id);
+    }
+
+    const infPool = infiniteEligible.slice();
+    while (chosen.length < 3 && infPool.length > 0) {
+      const idx = (Math.random() * infPool.length) | 0;
+      chosen.push(infPool[idx].id);
+      infPool.splice(idx, 1);
     }
     return chosen;
   }

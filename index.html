@@ -242,6 +242,9 @@
               <span>星港强化</span>
               <span id="btn-meta-badge" class="affordable-badge hidden">可强化</span>
             </button>
+            <button id="btn-open-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看本地 Top 50 历史战绩与构筑复盘">
+              荣耀榜
+            </button>
             <button id="btn-title-mute" class="ghost-btn" type="button">音效：开</button>
           </div>
 
@@ -340,15 +343,49 @@
 
           <div class="end-actions">
             <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽狂潮</button>
+            <button id="btn-end-poster" class="poster-cta-btn" type="button" data-tip="生成 1200×680 霓虹高清战报海报 PNG 并下载">
+              生成分享海报 PNG
+            </button>
             <button id="btn-end-meta" class="meta-cta-btn" type="button">
               <span>星港强化</span>
               <span id="btn-end-meta-badge" class="affordable-badge hidden">可强化</span>
+            </button>
+            <button id="btn-end-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看荣耀榜 Top 50 与本局构筑复盘">
+              荣耀榜
             </button>
             <button id="btn-restart" class="primary-btn" type="button">再战一局</button>
             <button id="btn-end-title" class="ghost-btn" type="button">返回首页</button>
           </div>
         </div>
       </div>
+
+      <!-- Top 50 Leaderboard & Build Replay Modal -->
+      <div id="leaderboard-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="lb-modal-title">
+        <div class="modal-panel leaderboard-panel">
+          <div class="lb-header">
+            <div>
+              <div class="modal-eyebrow">棱镜档案库 · 本地 Top 50 最佳战绩</div>
+              <h2 id="lb-modal-title" class="modal-title lb-title">战绩荣耀榜</h2>
+            </div>
+            <div class="lb-header-right">
+              <span id="lb-count-badge" class="lb-count-badge">0 / 50 条战绩</span>
+              <button id="btn-close-leaderboard" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭荣耀榜">
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div id="lb-sort-tabs" class="lb-sort-tabs" role="tablist" aria-label="战绩排序方式"></div>
+
+          <div class="lb-body">
+            <div id="lb-list" class="lb-list" aria-label="Top 50 排名列表"></div>
+            <div id="lb-detail" class="lb-detail" aria-label="该局构筑复盘"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Neon Toast Notice -->
+      <div id="toast-notice" class="toast-notice hidden" role="status" aria-live="polite"></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

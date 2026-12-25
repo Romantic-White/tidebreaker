@@ -29,6 +29,7 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   贯穿: 'arc',
   破甲: 'arc',
   浮游机: 'arc',
+  护盾: 'arc',
 
   激光: 'laser',
   过载: 'laser',
@@ -58,6 +59,7 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   爆星: 'crit',
   全伤害: 'crit',
   技能威力: 'crit',
+  超频: 'crit',
 
   移速: 'speed',
   冲刺: 'speed',
