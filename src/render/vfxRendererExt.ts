@@ -1,0 +1,827 @@
+import { ThemePalette } from '../config/themes.ts';
+import { MISSILE_TRAIL_LEN, VfxSystemManager } from '../sim/vfxSystems.ts';
+
+/**
+ * Callback signature matching WebGL2Renderer.pushInstance(x, y, sx, sy, angle, shape, param, flash, r, g, b, a).
+ */
+export type PushInstanceFn = (
+  x: number,
+  y: number,
+  sx: number,
+  sy: number,
+  angle: number,
+  shape: number,
+  param: number,
+  flash: number,
+  r: number,
+  g: number,
+  b: number,
+  a: number,
+) => void;
+
+// Existing WebGL2 INST_FRAG shape IDs (0..13)
+const SHAPE_BEAM = 2.0;
+const SHAPE_RING = 3.0;
+const SHAPE_DIAMOND = 5.0;
+const SHAPE_GLOW = 6.0;
+const SHAPE_DART = 7.0;
+const SHAPE_CRYSTAL = 9.0;
+const SHAPE_ORB = 10.0;
+const SHAPE_PLUME = 12.0;
+const SHAPE_HALO = 13.0;
+
+// Extended WebGL2 INST_FRAG shape IDs (14..16) — see VFX_EXTRA_SDF_GLSL below
+export const VFX_SHAPE_HEX_RING = 14.0;
+export const VFX_SHAPE_CRESCENT = 15.0;
+export const VFX_SHAPE_STARBURST = 16.0;
+
+/**
+ * Drop-in GLSL snippet to append right after the `// 13:` block in `INST_FRAG` inside `src/render/webglRenderer.ts`.
+ * Wrap existing shape 13 in `if (shape < 13.5) { ... return; }`, then paste this constant verbatim:
+ */
+export const VFX_EXTRA_SDF_GLSL = `
+  if (shape < 14.5) {
+    // 14: Crisp Geometric Hexagonal Frost Ring + Subtle Corner Ice Spikes
+    vec2 a = abs(v_uv);
+    float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
+    if (hex > 1.02) discard;
+    float thick = clamp(param, 0.04, 0.36);
+    float inner = 1.0 - thick;
+    float band = smoothstep(inner - 0.05, inner + 0.02, hex) * smoothstep(1.0, 0.93, hex);
+    float innerEcho = smoothstep(inner - 0.16, inner - 0.11, hex) * (1.0 - smoothstep(inner - 0.08, inner - 0.04, hex)) * 0.42;
+    float ang = atan(v_uv.y, v_uv.x);
+    float vertexGlow = pow(max(0.0, cos(ang * 6.0)), 6.0) * band;
+    float alpha = v_color.a * clamp(band + innerEcho, 0.0, 1.0);
+    if (alpha < 0.01) discard;
+    vec3 c = v_color.rgb * (1.15 + band * 0.35) + vec3(0.75, 0.96, 1.0) * (vertexGlow * 0.65 + flash * 0.4);
+    fragColor = vec4(c, alpha);
+    return;
+  }
+
+  if (shape < 15.5) {
+    // 15: Sweeping Luminous Crescent Energy Wave (+X leading edge)
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float innerR = length(v_uv + vec2(0.34, 0.0));
+    float arcMask = smoothstep(1.0, 0.88, r) * smoothstep(0.68, 0.84, innerR);
+    float forwardFade = smoothstep(-0.35, 0.35, v_uv.x);
+    float blade = arcMask * forwardFade;
+    if (blade < 0.015) discard;
+    float leadingCore = smoothstep(0.78, 0.94, r) * smoothstep(1.0, 0.91, r) * smoothstep(-0.05, 0.55, v_uv.x);
+    vec3 c = v_color.rgb * (1.18 + blade * 0.4) + vec3(1.0) * leadingCore * 1.15;
+    fragColor = vec4(c, v_color.a * clamp(blade * 1.15, 0.0, 1.0));
+    return;
+  }
+
+  // 16: 4-Point Dazzling Starburst Flare (razor-sharp primary rays + diagonal glint + hot core)
+  vec2 sbA = abs(v_uv);
+  float sbR = length(v_uv);
+  if (sbR > 1.0) discard;
+  float sbSharp = param > 0.01 ? param : 1.0;
+  float sbCross = max(
+    smoothstep(0.14 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.65),
+    smoothstep(0.14 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.65)
+  );
+  vec2 sbDiag = abs(vec2(v_uv.x + v_uv.y, v_uv.x - v_uv.y) * 0.70710678);
+  float sbDiagRay = max(
+    smoothstep(0.09, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.38), 2.0),
+    smoothstep(0.09, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.38), 2.0)
+  ) * 0.62;
+  float sbCore = pow(max(0.0, 1.0 - sbR * 2.1), 2.2);
+  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.2, 0.0, 1.35);
+  if (sbInt < 0.015) discard;
+  vec3 sbCol = v_color.rgb * (1.15 + sbCross * 0.45) + vec3(1.0) * clamp(sbCore + sbCross * 0.55, 0.0, 1.0);
+  fragColor = vec4(sbCol, v_color.a * clamp(sbInt, 0.0, 1.0));
+`;
+
+/**
+ * Optional alpha-blended (non-additive) pass for dark Singularity event horizon cores.
+ * Call in WebGL2Renderer Pass 2 before flushing alpha-blended instances for deep pitch-black cores.
+ */
+export function pushVfxOpaqueInstances(
+  vfx: VfxSystemManager,
+  _theme: ThemePalette,
+  _simTime: number,
+  pushInstance: PushInstanceFn,
+): void {
+  const sing = vfx.singularities;
+  for (let i = 0; i < sing.count; i++) {
+    const lifeFrac = sing.life[i] / sing.maxLife[i];
+    const collapseScale = lifeFrac < 0.16 ? 0.55 + (lifeFrac / 0.16) * 0.45 : 1.0;
+    const coreDia = sing.coreRadius[i] * 2.1 * collapseScale;
+    pushInstance(sing.x[i], sing.y[i], coreDia, coreDia, 0, SHAPE_GLOW, 0, 0, 0.01, 0.005, 0.025, 0.96);
+  }
+}
+
+/**
+ * Main additive WebGL2 VFX emitter — call ONCE inside WebGL2Renderer Pass 3 (additive pass).
+ * Strictly zero heap allocations per frame.
+ */
+export function pushVfxInstances(
+  vfx: VfxSystemManager,
+  theme: ThemePalette,
+  simTime: number,
+  pushInstance: PushInstanceFn,
+): void {
+  // 1. Plasma Wake Nodes & Connecting Molten Ribbons
+  const wake = vfx.plasmaWake;
+  for (let i = 0; i < wake.count; i++) {
+    const t = wake.life[i] / wake.maxLife[i];
+    const x = wake.x[i];
+    const y = wake.y[i];
+    const rad = wake.radius[i] * (0.65 + 0.35 * t);
+    const isHot = wake.heat[i] > 0.5;
+    const r = 1.0;
+    const g = isHot ? 0.36 : 0.62;
+    const b = isHot ? 0.52 : 0.16;
+
+    // Outer molten glow pool
+    pushInstance(x, y, rad * 2.15, rad * 2.15, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.52);
+    // Spinning ember core crystal
+    pushInstance(x, y, rad * 0.85, rad * 0.85, wake.spin[i], SHAPE_DIAMOND, 0, 0, 1.0, 0.88, 0.42, t * 0.72);
+    // Sizzling outer heat ring
+    pushInstance(x, y, rad * 1.45, rad * 1.45, 0, SHAPE_RING, 0.12, 0, r, g * 0.85, b, t * 0.38);
+
+    // Connect consecutive fresh wake nodes into a glowing plasma ribbon
+    if (i > 0) {
+      const px = wake.x[i - 1];
+      const py = wake.y[i - 1];
+      const dx = x - px;
+      const dy = y - py;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > 16 && dSq < 92 * 92) {
+        const dist = Math.sqrt(dSq);
+        const ang = Math.atan2(dy, dx);
+        pushInstance(
+          (x + px) * 0.5,
+          (y + py) * 0.5,
+          dist + 12,
+          rad * 0.68,
+          ang,
+          SHAPE_BEAM,
+          0,
+          0,
+          r,
+          g,
+          b,
+          t * 0.46,
+        );
+      }
+    }
+  }
+
+  // 2. Frost Novas (Crisp Hexagonal Frost Pulses) + Chilled Enemy Ice Halos
+  const novas = vfx.frostNovas;
+  for (let i = 0; i < novas.count; i++) {
+    const t = novas.life[i] / novas.maxLife[i];
+    const x = novas.x[i];
+    const y = novas.y[i];
+    const rad = novas.radius[i];
+    const rot = novas.rot[i];
+
+    // Primary sharp hexagonal frost wave
+    pushInstance(x, y, rad * 2.04, rad * 2.04, rot, VFX_SHAPE_HEX_RING, 0.14, 0.35, 0.38, 0.94, 1.0, t * 0.95);
+    // Secondary trailing counter-rotated frost hex
+    pushInstance(
+      x,
+      y,
+      rad * 1.72,
+      rad * 1.72,
+      -rot * 0.8 + 0.5236,
+      VFX_SHAPE_HEX_RING,
+      0.08,
+      0.1,
+      0.62,
+      0.98,
+      1.0,
+      t * 0.55,
+    );
+    // Soft icy center mist
+    pushInstance(x, y, rad * 1.2, rad * 1.2, 0, SHAPE_GLOW, 0, 0, 0.28, 0.88, 1.0, t * 0.22);
+  }
+
+  const fMarks = vfx.frostMarks;
+  for (let i = 0; i < fMarks.count; i++) {
+    const sz = fMarks.size[i] * 1.48;
+    const a = fMarks.alpha[i];
+    pushInstance(
+      fMarks.x[i],
+      fMarks.y[i],
+      sz,
+      sz,
+      fMarks.rot[i] + simTime * 1.2,
+      VFX_SHAPE_HEX_RING,
+      0.22,
+      0.2,
+      0.42,
+      0.96,
+      1.0,
+      a * 0.72,
+    );
+  }
+
+  // 3. Singularity Black Hole Vortices (Swirling Accretion Disks & Photon Rings)
+  const sing = vfx.singularities;
+  for (let i = 0; i < sing.count; i++) {
+    const lifeFrac = sing.life[i] / sing.maxLife[i];
+    const x = sing.x[i];
+    const y = sing.y[i];
+    const rad = sing.radius[i];
+    const coreR = sing.coreRadius[i];
+    const spin = sing.spinAngle[i];
+    const pulse = 0.88 + 0.12 * Math.sin(simTime * 18.0 + i);
+    const collapseWarn = lifeFrac < 0.2 ? 1.0 + (0.2 - lifeFrac) * 2.4 : 1.0;
+
+    // Gravitational lensing outer aura
+    pushInstance(x, y, rad * 1.65, rad * 1.65, 0, SHAPE_GLOW, 0, 0, 0.52, 0.16, 0.96, 0.32 * pulse);
+    // Outer rotating segmented accretion ring
+    pushInstance(x, y, rad * 1.12, rad * 1.12, spin, SHAPE_HALO, 0, 0, 0.68, 0.34, 1.0, 0.58);
+    // Inner fast counter-rotating plasma accretion disk
+    pushInstance(
+      x,
+      y,
+      coreR * 3.8 * pulse,
+      coreR * 3.8 * pulse,
+      -spin * 1.85,
+      SHAPE_HALO,
+      0,
+      0,
+      0.96,
+      0.42,
+      1.0,
+      0.86,
+    );
+    // Blazing photon sphere rim (frames the dark void center crisply)
+    pushInstance(
+      x,
+      y,
+      coreR * 2.25 * collapseWarn,
+      coreR * 2.25 * collapseWarn,
+      0,
+      SHAPE_RING,
+      0.16,
+      0,
+      0.92,
+      0.78,
+      1.0,
+      0.96,
+    );
+    // Harmonic distortion ring
+    pushInstance(x, y, coreR * 3.0, coreR * 3.0, spin * 1.4, SHAPE_ORB, 0.35, 0, 0.56, 0.22, 1.0, 0.45);
+  }
+
+  // 4. Contagion Link Tethers (Bright Neon Energy Beams Between Infecting & Infected Hosts)
+  const links = vfx.contagionLinks;
+  const infCol = theme.enemyInfected;
+  for (let i = 0; i < links.count; i++) {
+    const t = links.life[i] / links.maxLife[i];
+    const x1 = links.x1[i];
+    const y1 = links.y1[i];
+    const x2 = links.x2[i];
+    const y2 = links.y2[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 2) continue;
+    const ang = Math.atan2(dy, dx);
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const flicker = 0.78 + 0.22 * Math.sin(simTime * 36.0 + links.pulsePhase[i]);
+
+    // Outer neon contagion glow beam
+    pushInstance(mx, my, dist + 8, 12.5 * t, ang, SHAPE_BEAM, 0, 0, infCol[0], infCol[1], infCol[2], t * 0.78 * flicker);
+    // Razor-sharp core tether
+    pushInstance(mx, my, dist + 4, 4.4 * t, ang, SHAPE_BEAM, 0, 0, 1.0, 0.85, 1.0, t * 0.92);
+    // Endpoint energy flare at newly infected target
+    pushInstance(x2, y2, 22 * t, 22 * t, 0, SHAPE_GLOW, 0, 0, infCol[0], infCol[1], infCol[2], t * 0.75);
+  }
+
+  // 5. Orbital Sweeping High-Energy Lasers
+  const lasers = vfx.orbitalLasers;
+  for (let i = 0; i < lasers.count; i++) {
+    const t = lasers.life[i] / lasers.maxLife[i];
+    const fade = t < 0.18 ? t / 0.18 : t > 0.88 ? (1 - t) / 0.12 : 1.0;
+    const ox = lasers.originX[i];
+    const oy = lasers.originY[i];
+    const ang = lasers.angle[i];
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const len = lasers.length[i];
+    const w = lasers.width[i] * (0.85 + 0.15 * Math.sin(simTime * 42.0 + i)) * fade;
+    const mx = ox + cosA * (len * 0.5);
+    const my = oy + sinA * (len * 0.5);
+    const r = lasers.r[i];
+    const g = lasers.g[i];
+    const b = lasers.b[i];
+
+    // Wide scorching outer plasma sheath
+    pushInstance(mx, my, len + 24, w * 2.5, ang, SHAPE_BEAM, 0, 0, r, g, b, 0.45 * fade);
+    // Intense primary laser beam
+    pushInstance(mx, my, len + 10, w * 1.2, ang, SHAPE_BEAM, 0, 0, r, g, b, 0.92 * fade);
+    // Blinding white-hot center spine
+    pushInstance(mx, my, len, w * 0.46, ang, SHAPE_BEAM, 0, 0, 1.0, 0.96, 0.94, 0.98 * fade);
+
+    // Emitter muzzle ring + glow
+    const emitX = ox + cosA * 22;
+    const emitY = oy + sinA * 22;
+    pushInstance(emitX, emitY, w * 2.4, w * 2.4, 0, SHAPE_GLOW, 0, 0, r, g, b, 0.85 * fade);
+    pushInstance(emitX, emitY, w * 1.6, w * 1.6, simTime * 6, VFX_SHAPE_STARBURST, 1.2, 0, 1.0, 0.92, 0.95, 0.85 * fade);
+
+    // Sweeping beam tip scorch starburst
+    const tipX = ox + cosA * len;
+    const tipY = oy + sinA * len;
+    pushInstance(tipX, tipY, w * 2.2, w * 2.2, -simTime * 8, VFX_SHAPE_STARBURST, 1.1, 0, r, g, b, 0.88 * fade);
+  }
+
+  // 6. Homing Prism Missiles & Curved Neon Ribbon Trails
+  const ms = vfx.homingMissiles;
+  for (let i = 0; i < ms.count; i++) {
+    const r = ms.r[i];
+    const g = ms.g[i];
+    const b = ms.b[i];
+    const tCount = ms.trailCount[i];
+    const head = ms.trailHead[i];
+    const base = i * MISSILE_TRAIL_LEN;
+
+    // Ribbon trail segments from newest head backward
+    let prevX = ms.x[i];
+    let prevY = ms.y[i];
+    for (let step = 0; step < tCount; step++) {
+      const slot = (head - step + MISSILE_TRAIL_LEN) % MISSILE_TRAIL_LEN;
+      const tx = ms.trailX[base + slot];
+      const ty = ms.trailY[base + slot];
+      const dx = prevX - tx;
+      const dy = prevY - ty;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < 160) {
+        const segFrac = 1 - step / MISSILE_TRAIL_LEN;
+        pushInstance(
+          (prevX + tx) * 0.5,
+          (prevY + ty) * 0.5,
+          dist + 4,
+          7.8 * segFrac,
+          Math.atan2(dy, dx),
+          SHAPE_BEAM,
+          0,
+          0,
+          r,
+          g,
+          b,
+          segFrac * 0.82,
+        );
+      }
+      prevX = tx;
+      prevY = ty;
+    }
+
+    // Thruster flame + glowing prism diamond warhead
+    const mx = ms.x[i];
+    const my = ms.y[i];
+    const ang = ms.angle[i];
+    pushInstance(
+      mx - Math.cos(ang) * 10,
+      my - Math.sin(ang) * 10,
+      16,
+      7.5,
+      ang,
+      SHAPE_PLUME,
+      i * 0.7,
+      0,
+      r,
+      g,
+      b,
+      0.85,
+    );
+    pushInstance(mx, my, 22, 12.5, ang, SHAPE_DIAMOND, 0, 0, r, g, b, 1.0);
+    pushInstance(mx, my, 24, 24, 0, SHAPE_GLOW, 0, 0, r, g, b, 0.45);
+  }
+
+  // 7. Wingman Drones & High-Frequency Lock-on Beams
+  const dBeams = vfx.droneBeams;
+  for (let i = 0; i < dBeams.count; i++) {
+    const t = dBeams.life[i] / dBeams.maxLife[i];
+    const x1 = dBeams.x1[i];
+    const y1 = dBeams.y1[i];
+    const x2 = dBeams.x2[i];
+    const y2 = dBeams.y2[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 2) continue;
+    const ang = Math.atan2(dy, dx);
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const w = dBeams.width[i];
+
+    pushInstance(mx, my, dist + 6, w * 2.1 * t, ang, SHAPE_BEAM, 0, 0, 0.22, 0.96, 0.88, t * 0.85);
+    pushInstance(mx, my, dist, w * 0.72 * t, ang, SHAPE_BEAM, 0, 0, 0.92, 1.0, 1.0, t * 0.98);
+    pushInstance(x2, y2, 18 * t, 18 * t, 0, SHAPE_GLOW, 0, 0, 0.36, 1.0, 0.92, t * 0.8);
+  }
+
+  const drones = vfx.wingmanDrones;
+  for (let i = 0; i < drones.count; i++) {
+    const x = drones.x[i];
+    const y = drones.y[i];
+    const ang = drones.aimAngle[i];
+    const flash = drones.muzzleFlash[i];
+
+    // Escort ring + sleek geometric dart chassis + bright core crystal
+    pushInstance(x, y, 32, 32, simTime * 2.4 + i, SHAPE_HALO, 0, 0, 0.34, 0.95, 0.86, 0.38);
+    pushInstance(x, y, 24, 18, ang, SHAPE_DART, 0.9, flash * 0.6, 0.36, 0.96, 0.88, 0.98);
+    pushInstance(x, y, 10, 10, ang + simTime * 3, SHAPE_CRYSTAL, 1.0, flash, 0.95, 1.0, 0.82, 0.98);
+    if (flash > 0.05) {
+      const fx = x + Math.cos(ang) * 14;
+      const fy = y + Math.sin(ang) * 14;
+      pushInstance(fx, fy, 20 * flash, 20 * flash, 0, SHAPE_GLOW, 0, 0, 0.55, 1.0, 0.95, flash * 0.9);
+    }
+  }
+
+  // 8. Supernova Crescent Slashes
+  const cr = vfx.crescents;
+  for (let i = 0; i < cr.count; i++) {
+    const t = cr.life[i] / cr.maxLife[i];
+    const x = cr.x[i];
+    const y = cr.y[i];
+    const ang = cr.angle[i];
+    const dia = cr.radius[i] * 2.0;
+    const r = cr.r[i];
+    const g = cr.g[i];
+    const b = cr.b[i];
+
+    // Primary luminous crescent energy wave
+    pushInstance(x, y, dia, dia, ang, VFX_SHAPE_CRESCENT, 1.0, 0.3, r, g, b, t * 0.96);
+    // Trailing afterimage crescent
+    const backX = x - Math.cos(ang) * 14;
+    const backY = y - Math.sin(ang) * 14;
+    pushInstance(backX, backY, dia * 0.86, dia * 0.86, ang, VFX_SHAPE_CRESCENT, 0.85, 0, r * 0.85, g * 0.72, 1.0, t * 0.48);
+  }
+
+  // 9. Chain Lightning Jagged Arcs & Crackling Flash Nodes
+  const segs = vfx.lightningSegments;
+  for (let i = 0; i < segs.count; i++) {
+    const t = segs.life[i] / segs.maxLife[i];
+    const x1 = segs.x1[i];
+    const y1 = segs.y1[i];
+    const x2 = segs.x2[i];
+    const y2 = segs.y2[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) continue;
+    const ang = Math.atan2(dy, dx);
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const w = segs.width[i];
+
+    // Outer electric aura
+    pushInstance(mx, my, dist + 6, w * 2.6 * t, ang, SHAPE_BEAM, 0, 0, segs.r[i], segs.g[i], segs.b[i], t * 0.82);
+    // Blazing jagged white-cyan core
+    pushInstance(mx, my, dist + 3, w * 0.9 * t, ang, SHAPE_BEAM, 0, 0, 0.94, 0.98, 1.0, t);
+  }
+
+  const lNodes = vfx.lightningNodes;
+  for (let i = 0; i < lNodes.count; i++) {
+    const t = lNodes.life[i] / lNodes.maxLife[i];
+    const rad = lNodes.radius[i] * (0.65 + 0.55 * (1 - t));
+    pushInstance(
+      lNodes.x[i],
+      lNodes.y[i],
+      rad * 2.0,
+      rad * 2.0,
+      simTime * 10 + i,
+      VFX_SHAPE_STARBURST,
+      1.35,
+      0,
+      lNodes.r[i],
+      lNodes.g[i],
+      lNodes.b[i],
+      t * 0.92,
+    );
+    pushInstance(
+      lNodes.x[i],
+      lNodes.y[i],
+      rad * 1.6,
+      rad * 1.6,
+      0,
+      SHAPE_RING,
+      0.16,
+      0,
+      lNodes.r[i],
+      lNodes.g[i],
+      lNodes.b[i],
+      t * 0.65,
+    );
+  }
+
+  // 10. Crit Starburst Flares
+  const sb = vfx.starbursts;
+  for (let i = 0; i < sb.count; i++) {
+    const t = sb.life[i] / sb.maxLife[i];
+    const sc = sb.scale[i];
+    const x = sb.x[i];
+    const y = sb.y[i];
+    const r = sb.r[i];
+    const g = sb.g[i];
+    const b = sb.b[i];
+
+    // Outer 4-point starburst
+    pushInstance(x, y, sc * 2.0, sc * 2.0, sb.rot[i], VFX_SHAPE_STARBURST, 1.15, 0.3, r, g, b, t * 0.98);
+    // Counter-rotated inner white-gold cross flare
+    pushInstance(
+      x,
+      y,
+      sc * 1.18,
+      sc * 1.18,
+      -sb.rot[i] + Math.PI * 0.25,
+      VFX_SHAPE_STARBURST,
+      1.4,
+      0.5,
+      1.0,
+      0.98,
+      0.86,
+      t * 0.9,
+    );
+    // Radiant bloom halo
+    pushInstance(x, y, sc * 1.4, sc * 1.4, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.45);
+  }
+}
+
+// ==================== Canvas2D Fallback Renderer (Full Visual Parity) ====================
+
+function rgbStr(r: number, g: number, b: number, a: number): string {
+  const rr = Math.max(0, Math.min(255, (r * 255) | 0));
+  const gg = Math.max(0, Math.min(255, (g * 255) | 0));
+  const bb = Math.max(0, Math.min(255, (b * 255) | 0));
+  const aa = Math.max(0, Math.min(1, a));
+  return `rgba(${rr},${gg},${bb},${aa.toFixed(3)})`;
+}
+
+function drawHexagonPath(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, rot: number): void {
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const a = rot + (k / 6) * Math.PI * 2;
+    const hx = x + Math.cos(a) * radius;
+    const hy = y + Math.sin(a) * radius;
+    if (k === 0) ctx.moveTo(hx, hy);
+    else ctx.lineTo(hx, hy);
+  }
+  ctx.closePath();
+}
+
+function drawStarburstPath(ctx: CanvasRenderingContext2D, x: number, y: number, outerR: number, rot: number): void {
+  const innerR = outerR * 0.18;
+  ctx.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const r = (k & 1) === 0 ? outerR : innerR;
+    const a = rot + (k * Math.PI) / 4;
+    const px = x + Math.cos(a) * r;
+    const py = y + Math.sin(a) * r;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Canvas2D fallback renderer for all 10 VFX systems.
+ * Expects `ctx` to already be transformed into world-space coordinates.
+ */
+export function renderVfxCanvas2D(
+  ctx: CanvasRenderingContext2D,
+  vfx: VfxSystemManager,
+  theme: ThemePalette,
+  simTime: number,
+): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // 1. Plasma Wake
+  const wake = vfx.plasmaWake;
+  for (let i = 0; i < wake.count; i++) {
+    const t = wake.life[i] / wake.maxLife[i];
+    const rad = wake.radius[i] * (0.65 + 0.35 * t);
+    const hot = wake.heat[i] > 0.5;
+    ctx.fillStyle = rgbStr(1.0, hot ? 0.36 : 0.62, hot ? 0.48 : 0.16, t * 0.35);
+    ctx.beginPath();
+    ctx.arc(wake.x[i], wake.y[i], rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgbStr(1.0, 0.85, 0.38, t * 0.65);
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+  }
+
+  // 2. Frost Novas & Chilled Marks
+  const novas = vfx.frostNovas;
+  for (let i = 0; i < novas.count; i++) {
+    const t = novas.life[i] / novas.maxLife[i];
+    ctx.strokeStyle = rgbStr(0.42, 0.95, 1.0, t * 0.92);
+    ctx.lineWidth = 5.5;
+    drawHexagonPath(ctx, novas.x[i], novas.y[i], novas.radius[i], novas.rot[i]);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(0.76, 0.98, 1.0, t * 0.52);
+    ctx.lineWidth = 2.5;
+    drawHexagonPath(ctx, novas.x[i], novas.y[i], novas.radius[i] * 0.84, -novas.rot[i] + 0.52);
+    ctx.stroke();
+  }
+
+  const fMarks = vfx.frostMarks;
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < fMarks.count; i++) {
+    ctx.strokeStyle = rgbStr(0.45, 0.96, 1.0, fMarks.alpha[i] * 0.72);
+    drawHexagonPath(ctx, fMarks.x[i], fMarks.y[i], fMarks.size[i] * 0.75, fMarks.rot[i] + simTime);
+    ctx.stroke();
+  }
+
+  // 3. Singularity Black Holes
+  const sing = vfx.singularities;
+  for (let i = 0; i < sing.count; i++) {
+    const x = sing.x[i];
+    const y = sing.y[i];
+    const rad = sing.radius[i];
+    const coreR = sing.coreRadius[i];
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(8, 3, 18, 0.92)';
+    ctx.beginPath();
+    ctx.arc(x, y, coreR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = rgbStr(0.74, 0.36, 1.0, 0.62);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, rad * 0.58, sing.spinAngle[i], sing.spinAngle[i] + Math.PI * 1.4);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(0.95, 0.78, 1.0, 0.92);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(x, y, coreR * 1.12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 4. Contagion Link Beams
+  const links = vfx.contagionLinks;
+  const inf = theme.enemyInfected;
+  for (let i = 0; i < links.count; i++) {
+    const t = links.life[i] / links.maxLife[i];
+    ctx.strokeStyle = rgbStr(inf[0], inf[1], inf[2], t * 0.78);
+    ctx.lineWidth = 4.5 * t;
+    ctx.beginPath();
+    ctx.moveTo(links.x1[i], links.y1[i]);
+    ctx.lineTo(links.x2[i], links.y2[i]);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(1.0, 0.9, 1.0, t * 0.92);
+    ctx.lineWidth = 1.6 * t;
+    ctx.stroke();
+  }
+
+  // 5. Orbital Sweeping Lasers
+  const lasers = vfx.orbitalLasers;
+  for (let i = 0; i < lasers.count; i++) {
+    const t = lasers.life[i] / lasers.maxLife[i];
+    const fade = t < 0.18 ? t / 0.18 : t > 0.88 ? (1 - t) / 0.12 : 1.0;
+    const x1 = lasers.originX[i];
+    const y1 = lasers.originY[i];
+    const x2 = x1 + Math.cos(lasers.angle[i]) * lasers.length[i];
+    const y2 = y1 + Math.sin(lasers.angle[i]) * lasers.length[i];
+    const w = lasers.width[i] * fade;
+
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.35 * fade);
+    ctx.lineWidth = w * 1.85;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.9 * fade);
+    ctx.lineWidth = w * 0.88;
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(1.0, 0.98, 0.96, 0.96 * fade);
+    ctx.lineWidth = Math.max(2, w * 0.32);
+    ctx.stroke();
+  }
+
+  // 6. Homing Prism Missiles & Trails
+  const ms = vfx.homingMissiles;
+  for (let i = 0; i < ms.count; i++) {
+    const tCount = ms.trailCount[i];
+    const head = ms.trailHead[i];
+    const base = i * MISSILE_TRAIL_LEN;
+    if (tCount > 1) {
+      ctx.strokeStyle = rgbStr(ms.r[i], ms.g[i], ms.b[i], 0.72);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(ms.x[i], ms.y[i]);
+      for (let step = 0; step < tCount; step++) {
+        const slot = (head - step + MISSILE_TRAIL_LEN) % MISSILE_TRAIL_LEN;
+        ctx.lineTo(ms.trailX[base + slot], ms.trailY[base + slot]);
+      }
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(ms.x[i], ms.y[i]);
+    ctx.rotate(ms.angle[i]);
+    ctx.fillStyle = rgbStr(ms.r[i], ms.g[i], ms.b[i], 0.98);
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-9, 0);
+    ctx.lineTo(0, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 7. Wingman Drones & Beams
+  const dBeams = vfx.droneBeams;
+  for (let i = 0; i < dBeams.count; i++) {
+    const t = dBeams.life[i] / dBeams.maxLife[i];
+    ctx.strokeStyle = rgbStr(0.32, 0.98, 0.88, t * 0.9);
+    ctx.lineWidth = dBeams.width[i] * t;
+    ctx.beginPath();
+    ctx.moveTo(dBeams.x1[i], dBeams.y1[i]);
+    ctx.lineTo(dBeams.x2[i], dBeams.y2[i]);
+    ctx.stroke();
+  }
+
+  const drones = vfx.wingmanDrones;
+  for (let i = 0; i < drones.count; i++) {
+    ctx.save();
+    ctx.translate(drones.x[i], drones.y[i]);
+    ctx.rotate(drones.aimAngle[i]);
+    ctx.fillStyle = 'rgba(72, 245, 224, 0.92)';
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-8, 7);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-8, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 8. Supernova Crescent Slashes
+  const cr = vfx.crescents;
+  for (let i = 0; i < cr.count; i++) {
+    const t = cr.life[i] / cr.maxLife[i];
+    ctx.save();
+    ctx.translate(cr.x[i], cr.y[i]);
+    ctx.rotate(cr.angle[i]);
+    ctx.strokeStyle = rgbStr(cr.r[i], cr.g[i], cr.b[i], t * 0.92);
+    ctx.lineWidth = Math.max(4, cr.radius[i] * 0.16);
+    ctx.beginPath();
+    ctx.arc(0, 0, cr.radius[i], -cr.arcWidth[i] * 0.5, cr.arcWidth[i] * 0.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(1.0, 1.0, 0.95, t * 0.95);
+    ctx.lineWidth = Math.max(2, cr.radius[i] * 0.055);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 9. Chain Lightning Arcs & Crackling Nodes
+  const segs = vfx.lightningSegments;
+  for (let i = 0; i < segs.count; i++) {
+    const t = segs.life[i] / segs.maxLife[i];
+    ctx.strokeStyle = rgbStr(segs.r[i], segs.g[i], segs.b[i], t * 0.78);
+    ctx.lineWidth = segs.width[i] * 1.45 * t;
+    ctx.beginPath();
+    ctx.moveTo(segs.x1[i], segs.y1[i]);
+    ctx.lineTo(segs.x2[i], segs.y2[i]);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(0.95, 0.99, 1.0, t);
+    ctx.lineWidth = Math.max(1.5, segs.width[i] * 0.45 * t);
+    ctx.stroke();
+  }
+
+  const lNodes = vfx.lightningNodes;
+  for (let i = 0; i < lNodes.count; i++) {
+    const t = lNodes.life[i] / lNodes.maxLife[i];
+    ctx.fillStyle = rgbStr(lNodes.r[i], lNodes.g[i], lNodes.b[i], t * 0.85);
+    drawStarburstPath(ctx, lNodes.x[i], lNodes.y[i], lNodes.radius[i], simTime * 10 + i);
+    ctx.fill();
+  }
+
+  // 10. Crit Starburst Flares
+  const sb = vfx.starbursts;
+  for (let i = 0; i < sb.count; i++) {
+    const t = sb.life[i] / sb.maxLife[i];
+    ctx.fillStyle = rgbStr(sb.r[i], sb.g[i], sb.b[i], t * 0.92);
+    drawStarburstPath(ctx, sb.x[i], sb.y[i], sb.scale[i], sb.rot[i]);
+    ctx.fill();
+
+    ctx.fillStyle = rgbStr(1.0, 0.98, 0.9, t * 0.85);
+    drawStarburstPath(ctx, sb.x[i], sb.y[i], sb.scale[i] * 0.56, -sb.rot[i] + Math.PI * 0.25);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}

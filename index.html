@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.2.1</title>
+    <title>万潮破冰 · Tidebreaker v0.3.0</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -17,10 +17,14 @@
     <div id="app">
       <canvas id="game-canvas" aria-label="万潮破冰游戏画布"></canvas>
 
-      <!-- Minimal In-Game HUD -->
+      <!-- In-Game HUD -->
       <div id="hud" class="hud hidden" aria-live="polite">
+        <!-- Low-HP Screen-Edge Vignette -->
+        <div id="hud-low-hp-vignette" class="low-hp-vignette" aria-hidden="true"></div>
+
+        <!-- Top Bar -->
         <div class="hud-top">
-          <!-- Top-Left: Level, XP Bar, Tide Cores -->
+          <!-- Top-Left: Level, XP Bar, Shards & Swarm -->
           <div class="hud-group hud-top-left">
             <div class="lv-row">
               <span id="hud-lv" class="lv-label">LV 1</span>
@@ -29,28 +33,52 @@
               </div>
             </div>
             <div class="sub-stat">
-              <span id="hud-cores" class="cores-label">潮核 0 / 5</span>
-              <span id="hud-swarm-count" class="swarm-badge" title="当前潮群数量">0</span>
+              <span id="hud-shards" class="shards-pill" title="当前潮晶">◈ 0 潮晶</span>
+              <span id="hud-swarm-count" class="swarm-badge" title="当前敌群数量">0 潮</span>
             </div>
           </div>
 
-          <!-- Top-Center: Phase, Timer, Core ETA -->
+          <!-- Top-Center: Wave Indicator + Prominent Boss HP Bar -->
           <div class="hud-group hud-top-center">
-            <div class="phase-row">
-              <span id="hud-phase" class="phase-label">01 初潮</span>
-              <span class="dot-sep">·</span>
-              <span id="hud-timer" class="timer-label">00:00</span>
+            <div class="wave-hud-block">
+              <div class="wave-row">
+                <span id="hud-wave" class="wave-label">第 1 波</span>
+                <span class="dot-sep">·</span>
+                <span id="hud-timer" class="timer-label">00:00</span>
+                <span id="hud-boss-eta" class="boss-eta-pill">距首领还剩 2 波</span>
+              </div>
+              <div class="bar-track wave-track">
+                <div id="hud-wave-fill" class="bar-fill wave-fill"></div>
+              </div>
             </div>
-            <div id="hud-core-eta" class="core-eta">潮核降临 38s</div>
+
+            <!-- Prominent Top-Center Boss HP Bar (hidden unless Boss is active) -->
+            <div id="boss-bar-wrap" class="boss-bar-wrap hidden" role="status" aria-label="首领生命值">
+              <div class="boss-bar-header">
+                <div class="boss-title-group">
+                  <span class="boss-tag">首领</span>
+                  <span id="boss-bar-title" class="boss-bar-title">【初潮领主 · 折光巨核】</span>
+                </div>
+                <div class="boss-meta-right">
+                  <span id="boss-bar-shield" class="boss-shield-pill hidden">护盾 0</span>
+                  <span id="boss-bar-hp" class="boss-bar-hp">0 / 0</span>
+                </div>
+              </div>
+              <div class="boss-bar-track">
+                <div id="boss-bar-ghost" class="boss-bar-ghost"></div>
+                <div id="boss-bar-fill" class="boss-bar-fill"></div>
+                <div id="boss-bar-notches" class="boss-bar-notches" aria-hidden="true"></div>
+              </div>
+            </div>
           </div>
 
-          <!-- Top-Right: Overdrive, Kills, Action Buttons -->
+          <!-- Top-Right: Kills, Chain & Quick Action Buttons -->
           <div class="hud-group hud-top-right">
             <div class="right-top-row">
-              <div class="od-meter">
-                <span id="hud-od-label" class="od-label">过载 0%</span>
-                <div class="bar-track od-track">
-                  <div id="hud-od-fill" class="bar-fill od-fill"></div>
+              <div class="chain-inline">
+                <span id="hud-chain" class="chain-label">连锁 x1</span>
+                <div class="bar-track chain-track">
+                  <div id="hud-chain-fill" class="bar-fill chain-fill"></div>
                 </div>
               </div>
               <span id="hud-kills" class="kills-label">击破 0</span>
@@ -72,55 +100,71 @@
           </div>
         </div>
 
-        <!-- Floating Phase / Core Event Banner -->
+        <!-- Floating Wave / Boss Alert Banner -->
         <div id="event-banner" class="event-banner hidden">
+          <div id="event-banner-eyebrow" class="event-banner-eyebrow hidden"></div>
           <div id="event-banner-title" class="event-banner-title"></div>
           <div id="event-banner-sub" class="event-banner-sub"></div>
         </div>
 
+        <!-- Prominent Bottom-Center Player Command Dock -->
         <div class="hud-bottom">
-          <!-- Bottom-Left: HP -->
-          <div class="hud-group hud-bottom-left">
-            <div class="hp-row">
-              <span class="hp-plus">+</span>
-              <span id="hud-hp-text" class="hp-text">100 / 100</span>
-            </div>
-            <div class="bar-track hp-track">
-              <div id="hud-hp-fill" class="bar-fill hp-fill"></div>
-            </div>
-          </div>
+          <div class="hud-bottom-dock">
+            <!-- Active VFX / Build Badge Strip (acquired Lv > 0 only) -->
+            <div id="hud-build-strip" class="build-badge-strip hidden" aria-label="当前构筑强化"></div>
 
-          <!-- Bottom-Center: Core Build Counters -->
-          <div class="hud-group hud-bottom-center">
-            <div class="build-strip">
-              <span class="build-item contag-item">
-                <span class="build-tag">传染</span>
-                <strong id="hud-contagion">1</strong>
-              </span>
-              <span class="build-item pierce-item">
-                <span class="build-tag">贯穿</span>
-                <strong id="hud-pierce">1</strong>
-              </span>
-              <span class="build-item blade-item">
-                <span class="build-tag">旋刃</span>
-                <strong id="hud-blades">1</strong>
-              </span>
-            </div>
-          </div>
+            <!-- Player Vitals Command Bar: Dash | Prominent HP | Overdrive -->
+            <div class="player-command-bar">
+              <!-- Dash Tactical Bar -->
+              <div class="wing-command dash-command">
+                <div class="wing-header">
+                  <span class="wing-key">SPACE</span>
+                  <span id="hud-dash-label" class="dash-label ready">冲刺就绪</span>
+                </div>
+                <div class="bar-track dash-track">
+                  <div id="hud-dash-fill" class="bar-fill dash-fill"></div>
+                </div>
+              </div>
 
-          <!-- Bottom-Right: Chain Multiplier & Dash -->
-          <div class="hud-group hud-bottom-right">
-            <div class="chain-block">
-              <span id="hud-chain" class="chain-label">连锁 x1</span>
-              <div class="bar-track chain-track">
-                <div id="hud-chain-fill" class="bar-fill chain-fill"></div>
+              <!-- Focal Center Player HP Bar -->
+              <div id="hud-hp-block" class="hp-command-block">
+                <div class="hp-command-header">
+                  <span class="hp-title-group">
+                    <span class="hp-tag">HP</span>
+                    <strong id="hud-hp-text" class="hp-text">100 / 100</strong>
+                  </span>
+                  <span id="hud-hp-regen" class="hp-regen hidden">+0.0/s</span>
+                </div>
+                <div class="hp-track-prominent">
+                  <div id="hud-hp-ghost" class="hp-ghost-fill"></div>
+                  <div id="hud-hp-fill" class="hp-fill-prominent"></div>
+                  <div class="hp-track-ticks" aria-hidden="true"></div>
+                </div>
+              </div>
+
+              <!-- Overdrive Tactical Bar -->
+              <div class="wing-command od-command">
+                <div class="wing-header">
+                  <span id="hud-od-label" class="od-label">深潜 0%</span>
+                  <span class="wing-key">T</span>
+                </div>
+                <div class="bar-track od-track">
+                  <div id="hud-od-fill" class="bar-fill od-fill"></div>
+                </div>
               </div>
             </div>
-            <div class="dash-block">
-              <span id="hud-dash-label" class="dash-label ready">冲刺就绪</span>
-              <div class="bar-track dash-track">
-                <div id="hud-dash-fill" class="bar-fill dash-fill"></div>
-              </div>
+
+            <!-- Live Core Combat Telemetry Strip -->
+            <div id="hud-stats-strip" class="stats-telemetry-strip" aria-label="实时战斗属性">
+              <span class="stat-chip"><span class="stat-k">火力</span><strong id="hud-stat-dmg">100%</strong></span>
+              <span class="stat-sep"></span>
+              <span class="stat-chip"><span class="stat-k">射速</span><strong id="hud-stat-rate">1.0/s</strong></span>
+              <span class="stat-sep"></span>
+              <span class="stat-chip"><span class="stat-k">暴击</span><strong id="hud-stat-crit">5%</strong></span>
+              <span class="stat-sep"></span>
+              <span class="stat-chip"><span class="stat-k">移速</span><strong id="hud-stat-speed">100%</strong></span>
+              <span class="stat-sep"></span>
+              <span class="stat-chip"><span class="stat-k">连锁</span><strong id="hud-stat-chain">x1</strong></span>
             </div>
           </div>
         </div>
@@ -139,33 +183,61 @@
         </div>
       </div>
 
-      <!-- Title & Live Theme Preview Overlay -->
+      <!-- Roguelite Title Hub Overlay -->
       <div id="overlay-title" class="overlay overlay-title">
         <div class="title-card">
-          <div class="title-header">
+          <div class="title-top-row">
             <div class="title-eyebrow">
-              <span>几何潮汐破冰</span>
-              <span id="version-badge" class="ver-pill">v0.2.1</span>
+              <span>万潮破冰 · 星港出击</span>
+              <span id="version-badge" class="ver-pill">v0.3.0</span>
             </div>
+            <div id="title-shards-wallet" class="wallet-pill" title="可用于星港永久强化">
+              <span class="wallet-glyph">◈</span>
+              <strong id="title-shards-value">0</strong>
+              <span class="wallet-unit">潮晶</span>
+            </div>
+          </div>
+
+          <div class="title-hero">
             <h1 class="game-title">万潮破冰</h1>
             <div class="game-subtitle">TIDEBREAKER</div>
             <p class="game-desc">
-              穿行几何潮汐，迎战各色异形方阵，构筑传染链爆、极光贯穿与旋刃阵列，击破五枚潮核。
+              突入几何潮汐阵线，自由构筑高能特技流派，每三波迎战巨型首领，收集潮晶在星港永久强化战舰。
             </p>
+          </div>
+
+          <div id="title-records" class="records-strip">
+            <div class="record-cell">
+              <span class="record-k">最高波次</span>
+              <span id="title-best-wave" class="record-v">第 0 波</span>
+            </div>
+            <div class="record-cell">
+              <span class="record-k">最高击破</span>
+              <span id="title-best-kills" class="record-v">0</span>
+            </div>
+            <div class="record-cell">
+              <span class="record-k">击破首领</span>
+              <span id="title-best-bosses" class="record-v">0</span>
+            </div>
+            <div class="record-cell">
+              <span class="record-k">星港强化</span>
+              <span id="title-meta-progress" class="record-v">0 / 38</span>
+            </div>
           </div>
 
           <div class="theme-preview-section">
             <div class="section-header">
               <div class="section-label">视觉主题 · 按 F 随时切换</div>
-              <div id="title-theme-tagline" class="theme-tagline"></div>
             </div>
             <div id="title-theme-grid" class="theme-grid"></div>
           </div>
 
-          <div id="title-records" class="records-strip"></div>
-
           <div class="title-actions">
             <button id="btn-start" class="primary-btn" type="button">开始破冰</button>
+            <button id="btn-open-meta" class="meta-cta-btn" type="button">
+              <span>星港强化</span>
+              <span id="btn-meta-badge" class="affordable-badge hidden">可强化</span>
+            </button>
             <button id="btn-title-mute" class="ghost-btn" type="button">音效：开</button>
           </div>
 
@@ -175,6 +247,38 @@
             <span><kbd>Space</kbd> / <kbd>右键</kbd> 冲刺</span>
             <span><kbd>T</kbd> 深潜过载</span>
             <span><kbd>F</kbd> 主题</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Starport Permanent Meta-Progression Modal -->
+      <div id="meta-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="meta-modal-title">
+        <div class="modal-panel meta-panel">
+          <div class="meta-header">
+            <div>
+              <div class="modal-eyebrow">星港船坞 · 永久生效</div>
+              <h2 id="meta-modal-title" class="modal-title meta-title">星港强化</h2>
+            </div>
+            <div class="meta-header-right">
+              <div class="wallet-pill wallet-pill-lg">
+                <span class="wallet-glyph">◈</span>
+                <strong id="meta-wallet-value">0</strong>
+                <span class="wallet-unit">潮晶</span>
+              </div>
+              <button id="btn-close-meta" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭星港强化">
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div id="meta-upgrade-grid" class="meta-upgrade-grid"></div>
+
+          <div class="meta-footer">
+            <div id="meta-summary-text" class="meta-summary-text">已激活 0 / 38 项星港强化</div>
+            <div class="meta-footer-actions">
+              <button id="btn-meta-start" class="primary-btn" type="button">开始破冰</button>
+              <button id="btn-meta-back" class="ghost-btn" type="button">返回</button>
+            </div>
           </div>
         </div>
       </div>
@@ -198,22 +302,38 @@
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
             <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
             <button id="btn-pause-restart" class="ghost-btn" type="button">重新开始本局</button>
-            <button id="btn-pause-title" class="ghost-btn danger-outline" type="button">返回标题界面</button>
+            <button id="btn-pause-title" class="ghost-btn danger-outline" type="button">返回首页</button>
           </div>
         </div>
       </div>
 
-      <!-- Victory / Game Over Modal -->
+      <!-- Victory / Game Over Settlement Modal -->
       <div id="overlay-end" class="overlay overlay-modal hidden">
         <div class="modal-panel end-panel">
-          <div id="end-eyebrow" class="modal-eyebrow">破冰完成</div>
-          <h2 id="end-title" class="modal-title">五潮俱破</h2>
+          <div id="end-eyebrow" class="modal-eyebrow">航行结算</div>
+          <h2 id="end-title" class="modal-title">本局结束</h2>
           <p id="end-desc" class="end-desc"></p>
+
+          <div id="end-shards-banner" class="end-shards-banner">
+            <div class="end-shards-main">
+              <span class="end-shards-label">本局收获潮晶</span>
+              <strong id="end-shards-earned" class="end-shards-value">◈ +0</strong>
+            </div>
+            <div class="end-shards-wallet">
+              当前结余 <strong id="end-shards-total">0</strong> 潮晶
+            </div>
+          </div>
+
           <div id="end-stats" class="end-stats-grid"></div>
+
           <div class="end-actions">
             <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽深潜</button>
-            <button id="btn-restart" class="primary-btn" type="button">再来一局</button>
-            <button id="btn-end-title" class="ghost-btn" type="button">返回标题</button>
+            <button id="btn-end-meta" class="meta-cta-btn" type="button">
+              <span>星港强化</span>
+              <span id="btn-end-meta-badge" class="affordable-badge hidden">可强化</span>
+            </button>
+            <button id="btn-restart" class="primary-btn" type="button">再战一局</button>
+            <button id="btn-end-title" class="ghost-btn" type="button">返回首页</button>
           </div>
         </div>
       </div>

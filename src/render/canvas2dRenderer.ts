@@ -11,6 +11,7 @@ import {
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
+import { renderVfxCanvas2D } from './vfxRendererExt.ts';
 
 function rgbaStr(c: RGBA, alphaOverride?: number): string {
   const a = alphaOverride !== undefined ? alphaOverride : c[3];
@@ -283,6 +284,9 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.arc(blades.x[i], blades.y[i], 9, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Render all 10 VFX Systems in world space
+    renderVfxCanvas2D(ctx, sim.vfx, theme, sim.simTime);
 
     // Aim guide & mouse reticle
     if (sim.mode === 'playing') {

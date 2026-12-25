@@ -13,6 +13,11 @@ import {
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
+import {
+  pushVfxInstances,
+  pushVfxOpaqueInstances,
+  VFX_EXTRA_SDF_GLSL,
+} from './vfxRendererExt.ts';
 
 const MAX_INSTANCES = 48000;
 const FLOATS_PER_INSTANCE = 12; // posSize(4) + rotShapeParamFlash(4) + rgba(4)
@@ -507,15 +512,19 @@ void main() {
     return;
   }
 
-  // 13: Segmented Geometric Build-Identity Halo Ring (6 crisp rotating arcs)
-  float hr = length(v_uv);
-  if (hr > 1.0 || hr < 0.76) discard;
-  float hBand = smoothstep(0.8, 0.87, hr) * smoothstep(1.0, 0.93, hr);
-  float hang = atan(v_uv.y, v_uv.x);
-  float seg = smoothstep(-0.08, 0.16, cos(hang * 6.0));
-  float hAlpha = v_color.a * hBand * seg;
-  if (hAlpha < 0.01) discard;
-  fragColor = vec4(v_color.rgb * 1.2, hAlpha);
+  if (shape < 13.5) {
+    // 13: Segmented Geometric Build-Identity Halo Ring (6 crisp rotating arcs)
+    float hr = length(v_uv);
+    if (hr > 1.0 || hr < 0.76) discard;
+    float hBand = smoothstep(0.8, 0.87, hr) * smoothstep(1.0, 0.93, hr);
+    float hang = atan(v_uv.y, v_uv.x);
+    float seg = smoothstep(-0.08, 0.16, cos(hang * 6.0));
+    float hAlpha = v_color.a * hBand * seg;
+    if (hAlpha < 0.01) discard;
+    fragColor = vec4(v_color.rgb * 1.2, hAlpha);
+    return;
+  }
+${VFX_EXTRA_SDF_GLSL}
 }
 `;
 
@@ -586,6 +595,7 @@ export class WebGL2Renderer implements IRenderer {
   private readonly instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
   private instanceCount = 0;
   private currentTime = 0;
+  private readonly pushInstBound = this.pushInstance.bind(this);
 
   private cssWidth = 1280;
   private cssHeight = 720;
@@ -828,11 +838,41 @@ export class WebGL2Renderer implements IRenderer {
       const hpParam = hpRatio < 0.12 ? 0.12 : hpRatio > 1.0 ? 1.0 : hpRatio;
 
       if (kind === ENEMY_CORE) {
-        // Multi-layered armored rotating Tide Core fortress
-        // Outer protective ring
-        this.pushInstance(x, y, sz * 2.35, sz * 2.35, 0, 3.0, 0.085, 0, co[0], co[1], co[2], 0.55);
+        // Multi-layered armored rotating Wave Boss fortress
+        const bossCol = sim.activeBossDef ? sim.activeBossDef.accentRgba : co;
+        // Outer protective ring + rotating shield segment ring when shields remain
+        this.pushInstance(x, y, sz * 2.38, sz * 2.38, 0, 3.0, 0.08, 0, bossCol[0], bossCol[1], bossCol[2], 0.56);
+        if (sim.bossShieldSegments > 0) {
+          this.pushInstance(
+            x,
+            y,
+            sz * 2.12,
+            sz * 2.12,
+            -eang[i] * 0.75,
+            13.0,
+            0,
+            0,
+            bossCol[0],
+            bossCol[1],
+            bossCol[2],
+            0.72,
+          );
+        }
         // Rotating outer hexagonal fortress armor
-        this.pushInstance(x, y, sz * 1.66, sz * 1.66, eang[i], 8.0, hpParam * wireSign, flash, co[0], co[1], co[2], 0.98);
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.66,
+          sz * 1.66,
+          eang[i],
+          8.0,
+          hpParam * wireSign,
+          flash,
+          bossCol[0],
+          bossCol[1],
+          bossCol[2],
+          0.98,
+        );
         // Counter-rotating inner citadel square
         this.pushInstance(
           x,
@@ -981,6 +1021,9 @@ export class WebGL2Renderer implements IRenderer {
       const b = p1[2] + (p2[2] - p1[2]) * m;
       this.pushInstance(x, y, sz, sz, eang[i], 0.0, hpParam * wireSign, flash, r, g, b, p1[3]);
     }
+
+    // Dark pitch-black event horizon cores for active Singularity Black Holes
+    pushVfxOpaqueInstances(sim.vfx, theme, sim.simTime, this.pushInstBound);
 
     // Soft dark contrast cushion beneath the hero craft so it commands the screen cleanly
     this.pushInstance(
@@ -1174,6 +1217,9 @@ export class WebGL2Renderer implements IRenderer {
         );
       }
     }
+
+    // All 10 Zero-GC WebGL2 VFX Systems (Plasma Wake, Frost Novas, Black Holes, Contagion Links, Orbital Lasers, Missiles, Drones, Crescents, Lightning, Starbursts)
+    pushVfxInstances(sim.vfx, theme, sim.simTime, this.pushInstBound);
 
     // Player Under-Craft Energy: Ambient Aura, Build-Identity Segmented Halo & Dynamic Twin Thruster Plumes
     const p = sim.player;

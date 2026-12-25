@@ -1,26 +1,43 @@
 import './styles.css';
 import { SoundSynth } from './audio/synth.ts';
-import { TOTAL_CORES_TO_WIN } from './config/phases.ts';
+import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
+import { MetaUpgradeId } from './config/metaUpgrades.ts';
 import { applyThemeCss, THEMES } from './config/themes.ts';
 import { UPGRADE_MAP, UpgradeId } from './config/upgrades.ts';
 import { APP_VERSION } from './config/version.ts';
 import { createRenderer } from './render/renderer.ts';
 import { GameSimulation, InputState } from './sim/simulation.ts';
+import {
+  commitRunToMeta,
+  computeMetaBonuses,
+  loadMeta,
+  purchaseMetaUpgrade,
+} from './storage/meta.ts';
 import { commitRunStats, loadRecords, saveRecords } from './storage/records.ts';
-import { formatNumber, formatTime, HudController } from './ui/hud.ts';
+import {
+  formatNumber,
+  formatTime,
+  HudController,
+  MetaHubController,
+  renderThemeButtons,
+} from './ui/hud.ts';
 
 function main(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const renderer = createRenderer(canvas);
 
   let records = loadRecords();
+  let metaState = loadMeta();
   let themeIndex = records.themeIndex;
   let currentTheme = THEMES[themeIndex];
   applyThemeCss(currentTheme);
 
   const audio = new SoundSynth(records.muted);
   const sim = new GameSimulation(audio, currentTheme);
+  sim.setWalletShards(metaState.shards);
+
   const hud = new HudController();
+  const metaHub = new MetaHubController();
 
   // Overlays & Controls
   const overlayTitle = document.getElementById('overlay-title')!;
@@ -28,8 +45,6 @@ function main(): void {
   const overlayPause = document.getElementById('overlay-pause')!;
   const overlayEnd = document.getElementById('overlay-end')!;
   const titleThemeGrid = document.getElementById('title-theme-grid')!;
-  const titleThemeTagline = document.getElementById('title-theme-tagline')!;
-  const titleRecords = document.getElementById('title-records')!;
   const draftTitle = document.getElementById('draft-title')!;
   const draftCards = document.getElementById('draft-cards')!;
   const endEyebrow = document.getElementById('end-eyebrow')!;
@@ -63,35 +78,11 @@ function main(): void {
   let touchMoveY = 0;
 
   function renderThemePreviewButtons(): void {
-    titleThemeTagline.textContent = currentTheme.tagline;
     btnPauseTheme.textContent = `视觉主题：${currentTheme.zhName} (F)`;
-    titleThemeGrid.innerHTML = '';
-    for (const theme of THEMES) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `theme-pill${theme.index === themeIndex ? ' active' : ''}`;
-      btn.innerHTML = `
-        <span class="theme-pill-top">
-          <span class="theme-swatch" style="background:${theme.css.accent}"></span>
-          <span>${theme.code} ${theme.enName}</span>
-        </span>
-        <span class="theme-pill-name">${theme.zhName}</span>
-      `;
-      btn.addEventListener('click', () => {
-        audio.unlock();
-        setThemeByIndex(theme.index);
-      });
-      titleThemeGrid.appendChild(btn);
-    }
-  }
-
-  function renderTitleRecords(): void {
-    titleRecords.innerHTML = `
-      <div class="record-cell"><span class="record-k">最高击破</span><span class="record-v">${formatNumber(records.bestKills)}</span></div>
-      <div class="record-cell"><span class="record-k">最长生存</span><span class="record-v">${formatTime(records.bestTimeSec)}</span></div>
-      <div class="record-cell"><span class="record-k">最高连锁</span><span class="record-v">x${Math.max(1, 1 + Math.floor(records.bestChain / 12))}</span></div>
-      <div class="record-cell"><span class="record-k">破冰通关</span><span class="record-v">${records.runsWon} 次</span></div>
-    `;
+    renderThemeButtons(titleThemeGrid, themeIndex, (idx) => {
+      audio.unlock();
+      setThemeByIndex(idx);
+    });
   }
 
   function syncMuteLabels(): void {
@@ -129,30 +120,87 @@ function main(): void {
     hud.setVisible(m !== 'title');
   }
 
-  function openDraftModal(choices: UpgradeId[]): void {
+  function startRunWithMeta(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    hud.reset();
+    const bonuses = computeMetaBonuses(metaState);
+    sim.startNewRun(bonuses, metaState.shards);
+    syncOverlays();
+  }
+
+  function handleMetaPurchase(id: MetaUpgradeId): void {
+    audio.unlock();
+    const result = purchaseMetaUpgrade(metaState, id);
+    if (!result.ok) return;
+    metaState = result.state;
+    sim.setWalletShards(metaState.shards);
+    audio.playLevelUp();
+    metaHub.refreshMetaModal(metaState);
+  }
+
+  function openMetaModal(): void {
+    audio.unlock();
+    metaHub.openMetaModal(metaState, handleMetaPurchase);
+  }
+
+  function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
-    draftTitle.textContent = `LV ${sim.level} 破冰协议`;
-    draftCards.innerHTML = '';
+    draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 破冰协议`;
+    draftCards.textContent = '';
+
     choices.forEach((id, i) => {
       const def = UPGRADE_MAP[id];
       const curLv = sim.build[id];
       const nextLv = curLv + 1;
+
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'draft-card';
-      card.innerHTML = `
-        <div class="draft-card-top">
-          <span>${def.badge}</span>
-          <span class="draft-key">${i + 1}</span>
-        </div>
-        <div class="draft-glyph">${def.glyph}</div>
-        <div class="draft-name">${def.name}</div>
-        <div class="draft-lv">LV ${curLv} → LV ${nextLv}</div>
-        <div class="draft-desc">${def.describe(nextLv)}</div>
-      `;
+      card.style.setProperty('--card-accent', def.accentColor);
+
+      const top = document.createElement('div');
+      top.className = 'draft-card-top';
+
+      const tagGroup = document.createElement('span');
+      tagGroup.className = 'draft-tag-group';
+
+      const tagPill = document.createElement('span');
+      tagPill.className = 'draft-tag-pill';
+      tagPill.textContent = def.tag;
+
+      const badgeText = document.createElement('span');
+      badgeText.textContent = def.badge;
+
+      tagGroup.append(tagPill, badgeText);
+
+      const keyEl = document.createElement('span');
+      keyEl.className = 'draft-key';
+      keyEl.textContent = String(i + 1);
+
+      top.append(tagGroup, keyEl);
+
+      const glyphEl = document.createElement('div');
+      glyphEl.className = 'draft-glyph';
+      glyphEl.textContent = def.glyph;
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'draft-name';
+      nameEl.textContent = def.name;
+
+      const lvEl = document.createElement('div');
+      lvEl.className = 'draft-lv';
+      lvEl.textContent = curLv === 0 ? `新解锁 · LV 1` : `LV ${curLv} → LV ${nextLv}`;
+
+      const descEl = document.createElement('div');
+      descEl.className = 'draft-desc';
+      descEl.textContent = def.getEffectLine(nextLv);
+
+      card.append(top, glyphEl, nameEl, lvEl, descEl);
       card.addEventListener('click', () => pickUpgrade(i));
       draftCards.appendChild(card);
     });
+
     syncOverlays();
   }
 
@@ -170,43 +218,57 @@ function main(): void {
       kills: sim.kills,
       timeSec: sim.runTime,
       maxChain: sim.maxChain,
-      cores: sim.coresDestroyed,
+      cores: sim.bossesDefeated,
       won,
     });
-    renderTitleRecords();
+
+    const settled = commitRunToMeta(metaState, {
+      wave: sim.wave,
+      bossesDefeated: sim.bossesDefeated,
+      kills: sim.kills,
+      timeSec: sim.runTime,
+      maxChain: sim.maxChain,
+      won,
+    });
+    metaState = settled.state;
+    sim.setWalletShards(metaState.shards);
+    metaHub.syncTitleHub(metaState);
+    metaHub.syncEndSettlement(metaState, settled.shardsEarned);
 
     if (won) {
       endEyebrow.textContent = '破冰达成';
-      endTitle.textContent = '五潮俱破';
-      endDesc.textContent = '全部 5 枚装甲潮核已被瓦解。你可以就此凯旋，或继续潜入无尽深潜。';
+      endTitle.textContent = '终潮破晓';
+      endDesc.textContent = `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终潮帝核 · 归墟星渊。你可以进入星港强化，或继续潜入无尽深潜。`;
       btnEndless.classList.remove('hidden');
     } else {
       endEyebrow.textContent = sim.endless ? '无尽深潜终结' : '舰体失压';
       endTitle.textContent = '航行终止';
-      endDesc.textContent = `本局击破潮核 ${sim.coresDestroyed} / ${sim.endless ? '∞' : TOTAL_CORES_TO_WIN}。`;
+      endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领。`;
       btnEndless.classList.add('hidden');
     }
 
     const maxMult = Math.max(1, 1 + Math.floor(sim.maxChain / 12));
     endStats.innerHTML = `
+      <div class="end-stat-box"><span class="end-stat-label">抵达波次</span><span class="end-stat-value">第 ${sim.wave} 波</span></div>
+      <div class="end-stat-box"><span class="end-stat-label">击破首领</span><span class="end-stat-value">${sim.bossesDefeated} 位</span></div>
       <div class="end-stat-box"><span class="end-stat-label">击破敌群</span><span class="end-stat-value">${formatNumber(sim.kills)}</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">生存时长</span><span class="end-stat-value">${formatTime(sim.runTime)}</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">最高连锁</span><span class="end-stat-value">x${maxMult}</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">击破潮核</span><span class="end-stat-value">${sim.coresDestroyed}</span></div>
+      <div class="end-stat-box"><span class="end-stat-label">最高连锁 / 时长</span><span class="end-stat-value">x${maxMult} · ${formatTime(sim.runTime)}</span></div>
     `;
     syncOverlays();
   }
 
   sim.onLevelUpChoices = openDraftModal;
   sim.onRunEnded = showEndModal;
-  sim.onBanner = (title, sub) => hud.showBanner(title, sub);
+  sim.onBanner = (title, sub, variant) => hud.showBanner(title, sub, variant);
 
   // Wire buttons
-  document.getElementById('btn-start')!.addEventListener('click', () => {
-    audio.unlock();
-    sim.startNewRun();
-    syncOverlays();
-  });
+  document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);
+  document.getElementById('btn-open-meta')!.addEventListener('click', openMetaModal);
+  document.getElementById('btn-end-meta')!.addEventListener('click', openMetaModal);
+  document.getElementById('btn-close-meta')!.addEventListener('click', () => metaHub.closeMetaModal());
+  document.getElementById('btn-meta-back')!.addEventListener('click', () => metaHub.closeMetaModal());
+  document.getElementById('btn-meta-start')!.addEventListener('click', startRunWithMeta);
+
   btnTitleMute.addEventListener('click', toggleMute);
   btnPauseMute.addEventListener('click', toggleMute);
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
@@ -237,14 +299,11 @@ function main(): void {
       syncOverlays();
     }
   });
-  document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
-    audio.unlock();
-    sim.startNewRun();
-    syncOverlays();
-  });
+  document.getElementById('btn-pause-restart')!.addEventListener('click', startRunWithMeta);
   document.getElementById('btn-pause-title')!.addEventListener('click', () => {
+    hud.reset();
     sim.startTitleDemo();
-    renderTitleRecords();
+    metaHub.syncTitleHub(metaState);
     syncOverlays();
   });
   btnEndless.addEventListener('click', () => {
@@ -252,14 +311,11 @@ function main(): void {
     sim.continueEndless();
     syncOverlays();
   });
-  document.getElementById('btn-restart')!.addEventListener('click', () => {
-    audio.unlock();
-    sim.startNewRun();
-    syncOverlays();
-  });
+  document.getElementById('btn-restart')!.addEventListener('click', startRunWithMeta);
   document.getElementById('btn-end-title')!.addEventListener('click', () => {
+    hud.reset();
     sim.startTitleDemo();
-    renderTitleRecords();
+    metaHub.syncTitleHub(metaState);
     syncOverlays();
   });
 
@@ -267,6 +323,14 @@ function main(): void {
   window.addEventListener('keydown', (e) => {
     audio.unlock();
     const code = e.code;
+
+    if (metaHub.isMetaModalOpen()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        metaHub.closeMetaModal();
+      }
+      return;
+    }
 
     if (code === 'KeyF') {
       e.preventDefault();
@@ -299,8 +363,7 @@ function main(): void {
 
     if (sim.mode === 'title' && (code === 'Enter' || code === 'Space')) {
       e.preventDefault();
-      sim.startNewRun();
-      syncOverlays();
+      startRunWithMeta();
       return;
     }
 
@@ -355,7 +418,6 @@ function main(): void {
   let stickOriginX = 0;
   let stickOriginY = 0;
 
-  // Only enable on-screen touch controls for coarse-pointer devices or actual touch input
   const isCoarsePointer =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   if (isCoarsePointer) {
@@ -449,7 +511,7 @@ function main(): void {
 
   // Initial UI render
   renderThemePreviewButtons();
-  renderTitleRecords();
+  metaHub.syncTitleHub(metaState);
   syncMuteLabels();
   syncOverlays();
 
@@ -480,7 +542,7 @@ function main(): void {
     input.overdrivePressed = false;
 
     renderer.render(sim, currentTheme, input);
-    hud.update(sim, dt);
+    hud.update(sim.getHudSnapshot(), dt);
 
     requestAnimationFrame(frame);
   }

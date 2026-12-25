@@ -1,7 +1,32 @@
 import { SoundSynth } from '../audio/synth.ts';
-import { getPhaseConfig, TOTAL_CORES_TO_WIN } from '../config/phases.ts';
+import {
+  BossDef,
+  CAMPAIGN_FINAL_WAVE,
+  getWaveConfig,
+  getWavesUntilBoss,
+  WaveConfig,
+} from '../config/bosses.ts';
+import {
+  computeMetaBonusesFromLevels,
+  createDefaultMetaLevels,
+  MetaBonuses,
+} from '../config/metaUpgrades.ts';
 import { ThemePalette } from '../config/themes.ts';
-import { UPGRADE_DEFS, UpgradeId } from '../config/upgrades.ts';
+import {
+  createInitialBuildLevels,
+  ExtendedBuildLevels,
+  resetBuildLevels,
+  UPGRADE_DEFS,
+  UpgradeId,
+} from '../config/upgrades.ts';
+import { calcRunShardsReward } from '../storage/meta.ts';
+import {
+  BannerVariant,
+  BossHudState,
+  HudActiveUpgrade,
+  HudCombatStats,
+  HudSnapshot,
+} from '../ui/hud.ts';
 import {
   BULLET_NEEDLE,
   BULLET_PIERCE,
@@ -25,11 +50,17 @@ import {
   TrailPool,
 } from './pools.ts';
 import { GRID_MASK, GRID_SHIFT, SpatialHashGrid } from './spatialHash.ts';
+import {
+  getCritBonusFromBuild,
+  VfxDamageSource,
+  VfxSystemManager,
+} from './vfxSystems.ts';
 
 export const ARENA_RADIUS = 2150;
 export const PLAYER_RADIUS = 18;
 
 export type GameMode = 'title' | 'playing' | 'levelup' | 'paused' | 'victory' | 'gameover';
+export type BuildLevels = ExtendedBuildLevels;
 
 export interface InputState {
   moveX: number;
@@ -63,22 +94,94 @@ export interface PlayerState {
   hitFlash: number;
 }
 
-export interface BuildLevels {
-  contagion: number;
-  pierce: number;
-  blades: number;
-  chainAmp: number;
-  multishot: number;
-  fireRate: number;
-  dashWave: number;
-  magnet: number;
-  hull: number;
-  overdrive: number;
-}
-
 const MAX_DETONATIONS_PER_FRAME = 140;
 const MAX_SPLITS_PER_FRAME = 48;
 const MAX_PULSE_DEATHS_PER_FRAME = 32;
+
+const DEFAULT_META_BONUSES: MetaBonuses = computeMetaBonusesFromLevels(createDefaultMetaLevels());
+
+// Ordered upgrade list for bottom HUD badge strip (blazing VFX skills displayed first)
+const ORDERED_HUD_UPGRADES = [
+  ...UPGRADE_DEFS.filter((u) => u.track === 'vfx'),
+  ...UPGRADE_DEFS.filter((u) => u.track === 'core'),
+  ...UPGRADE_DEFS.filter((u) => u.track === 'support'),
+];
+
+interface MutableVfxContext {
+  player: PlayerState;
+  enemies: EnemyPool;
+  grid: SpatialHashGrid;
+  particles: ParticlePool;
+  shockwaves: ShockwavePool;
+  bullets: BulletPool;
+  build: ExtendedBuildLevels;
+  damageMult: number;
+  critChance: number;
+  critMult: number;
+  vfxAmp: number;
+  damageEnemy: (
+    enemyIdx: number,
+    damage: number,
+    isCrit: boolean,
+    source: VfxDamageSource,
+  ) => void;
+  theme: ThemePalette;
+  simTime: number;
+  overdriveActive: boolean;
+  isDemo: boolean;
+}
+
+interface MutableHudActiveUpgrade {
+  id: UpgradeId;
+  name: string;
+  level: number;
+  color: string;
+}
+
+interface MutableHudStats {
+  damage: number;
+  fireRate: number;
+  critPct: number;
+  speed: number;
+}
+
+interface MutableBossHudState {
+  id: string;
+  title: string;
+  hp: number;
+  maxHp: number;
+  shieldSegments: number;
+  maxShieldSegments: number;
+  accentColor: string;
+  phaseThresholds: readonly number[];
+}
+
+interface MutableHudSnapshot {
+  wave: number;
+  wavesUntilBoss: number;
+  waveProgress: number;
+  runTime: number;
+  swarmCount: number;
+  boss: BossHudState | null;
+  hp: number;
+  maxHp: number;
+  hpRegen: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  kills: number;
+  shards: number;
+  overdriveCharge: number;
+  overdriveActive: boolean;
+  overdriveTimer: number;
+  dashReady: boolean;
+  dashPct: number;
+  chainCount: number;
+  chainMultiplier: number;
+  chainPct: number;
+  stats: HudCombatStats;
+  activeUpgrades: readonly HudActiveUpgrade[];
+}
 
 export class GameSimulation {
   mode: GameMode = 'title';
@@ -96,15 +199,28 @@ export class GameSimulation {
   viewHalfW = 640;
   viewHalfH = 360;
 
-  // Progression
+  // Progression & Wave/Boss Cadence
   level = 1;
   xp = 0;
-  xpToNext = 260;
+  xpToNext = 240;
   kills = 0;
+  wave = 1;
+  waveElapsed = 0;
+  waveKills = 0;
   phaseIndex = 0;
+  bossesDefeated = 0;
   coresDestroyed = 0;
-  coreCountdown = 42;
   activeCoreIndex = -1;
+  activeBossDef: BossDef | null = null;
+  bossShieldSegments = 0;
+  private bossPhaseIdx = 0;
+  private bossAttackTimer = 3.2;
+
+  // Meta Bonuses & Starter Drafts
+  metaBonuses: MetaBonuses = DEFAULT_META_BONUSES;
+  private walletShards = 0;
+  private pendingStarterDrafts = 0;
+  isStarterDraftActive = false;
 
   // Chain & Overdrive
   chainCount = 0;
@@ -121,14 +237,14 @@ export class GameSimulation {
   private wallTimer = 3.0;
   private demoDashTimer = 3.2;
   private demoAimAngle = 0;
-  private pendingCorePulse = false;
-  private pendingCorePulseX = 0;
-  private pendingCorePulseY = 0;
+  private pendingBossAttack = false;
+  private pendingBossAttackX = 0;
+  private pendingBossAttackY = 0;
 
   // Event callbacks for UI
-  onLevelUpChoices: ((choices: UpgradeId[]) => void) | null = null;
+  onLevelUpChoices: ((choices: UpgradeId[], isStarterDraft?: boolean) => void) | null = null;
   onRunEnded: ((won: boolean) => void) | null = null;
-  onBanner: ((title: string, subtitle: string) => void) | null = null;
+  onBanner: ((title: string, subtitle: string, variant?: BannerVariant) => void) | null = null;
 
   readonly player: PlayerState = {
     x: 0,
@@ -150,20 +266,9 @@ export class GameSimulation {
     hitFlash: 0,
   };
 
-  readonly build: BuildLevels = {
-    contagion: 1,
-    pierce: 1,
-    blades: 1,
-    chainAmp: 0,
-    multishot: 0,
-    fireRate: 0,
-    dashWave: 0,
-    magnet: 0,
-    hull: 0,
-    overdrive: 0,
-  };
+  readonly build: ExtendedBuildLevels = createInitialBuildLevels();
 
-  // Fixed-capacity pools & spatial hash
+  // Fixed-capacity pools, spatial hash & zero-GC VFX manager
   readonly grid = new SpatialHashGrid(MAX_ENEMIES);
   readonly enemies = new EnemyPool();
   readonly bullets = new BulletPool();
@@ -171,6 +276,7 @@ export class GameSimulation {
   readonly shockwaves = new ShockwavePool();
   readonly pickups = new PickupPool();
   readonly trails = new TrailPool();
+  readonly vfx = new VfxSystemManager();
 
   // Pre-allocated scratch buffers (zero GC)
   private readonly detonateQueue = new Int32Array(MAX_DETONATIONS_PER_FRAME);
@@ -183,7 +289,23 @@ export class GameSimulation {
   private readonly bladeX = new Float32Array(12);
   private readonly bladeY = new Float32Array(12);
   private bladeCountActive = 0;
-  private bladeRadiusActive = 76;
+  private bladeRadiusActive = 94;
+
+  // Reusable zero-GC VFX context & HUD snapshot objects
+  private readonly vfxCtx: MutableVfxContext;
+  private readonly hudStats: MutableHudStats = { damage: 23, fireRate: 4.8, critPct: 5, speed: 305 };
+  private readonly hudBoss: MutableBossHudState = {
+    id: '',
+    title: '',
+    hp: 0,
+    maxHp: 1,
+    shieldSegments: 0,
+    maxShieldSegments: 0,
+    accentColor: '#ff4791',
+    phaseThresholds: [],
+  };
+  private readonly hudActiveUpgrades: MutableHudActiveUpgrade[];
+  private readonly hudSnapshot: MutableHudSnapshot;
 
   private readonly audio: SoundSynth;
   private theme: ThemePalette;
@@ -191,11 +313,78 @@ export class GameSimulation {
   constructor(audio: SoundSynth, initialTheme: ThemePalette) {
     this.audio = audio;
     this.theme = initialTheme;
+
+    this.vfxCtx = {
+      player: this.player,
+      enemies: this.enemies,
+      grid: this.grid,
+      particles: this.particles,
+      shockwaves: this.shockwaves,
+      bullets: this.bullets,
+      build: this.build,
+      damageMult: 1,
+      critChance: 0.05,
+      critMult: 1.65,
+      vfxAmp: 1,
+      damageEnemy: (enemyIdx: number, damage: number, isCrit: boolean) => {
+        if (enemyIdx < 0 || enemyIdx >= this.enemies.count) return;
+        if (this.enemies.hp[enemyIdx] <= 0) return;
+        this.enemies.hp[enemyIdx] -= damage;
+        const flashAmt = isCrit ? 1.0 : 0.72;
+        if (this.enemies.hitFlash[enemyIdx] < flashAmt) {
+          this.enemies.hitFlash[enemyIdx] = flashAmt;
+        }
+      },
+      theme: initialTheme,
+      simTime: 0,
+      overdriveActive: false,
+      isDemo: true,
+    };
+
+    this.hudActiveUpgrades = ORDERED_HUD_UPGRADES.map((def) => ({
+      id: def.id,
+      name: def.shortName,
+      level: 0,
+      color: def.accentColor,
+    }));
+
+    this.hudSnapshot = {
+      wave: 1,
+      wavesUntilBoss: 2,
+      waveProgress: 0,
+      runTime: 0,
+      swarmCount: 0,
+      boss: null,
+      hp: 100,
+      maxHp: 100,
+      hpRegen: 0,
+      xp: 0,
+      xpToNext: 240,
+      level: 1,
+      kills: 0,
+      shards: 0,
+      overdriveCharge: 0,
+      overdriveActive: false,
+      overdriveTimer: 0,
+      dashReady: true,
+      dashPct: 100,
+      chainCount: 0,
+      chainMultiplier: 1,
+      chainPct: 0,
+      stats: this.hudStats,
+      activeUpgrades: this.hudActiveUpgrades,
+    };
+
     this.startTitleDemo();
   }
 
   setTheme(theme: ThemePalette): void {
     this.theme = theme;
+    this.vfxCtx.theme = theme;
+  }
+
+  setWalletShards(shards: number): void {
+    this.walletShards = Math.max(0, Math.floor(shards));
   }
 
   getActiveBladePositions(): { x: Float32Array; y: Float32Array; count: number; radius: number } {
@@ -219,40 +408,176 @@ export class GameSimulation {
     return 1 + Math.min(2.6, (mult - 1) * perTier);
   }
 
+  getCritChance(): number {
+    const buildBonus = getCritBonusFromBuild(this.build);
+    return Math.min(0.95, 0.05 + this.metaBonuses.critChanceBonus + buildBonus.critChanceBonus);
+  }
+
+  getCritMult(): number {
+    const buildBonus = getCritBonusFromBuild(this.build);
+    return 1.65 + this.metaBonuses.critDamageBonus + buildBonus.critMultBonus;
+  }
+
+  getFireInterval(): number {
+    const rateMult =
+      this.metaBonuses.fireRateMult *
+      Math.pow(1.2, this.build.fireRate) *
+      (this.overdriveActive ? 1.6 + this.build.overdrive * 0.08 : 1.0);
+    return Math.max(0.05, 0.21 / rateMult);
+  }
+
+  getPrimaryDamage(): number {
+    return (
+      (18 + this.build.pierce * 5 + this.level * 1.4) *
+      this.metaBonuses.damageMult *
+      this.getChainDamageBonus()
+    );
+  }
+
+  getMoveSpeed(): number {
+    return (
+      (305 + this.build.hull * 10) *
+      this.metaBonuses.moveSpeedMult *
+      (this.overdriveActive ? 1.18 : 1.0)
+    );
+  }
+
+  getWaveProgress(): number {
+    const cfg = getWaveConfig(this.wave);
+    if (cfg.isBossWave) {
+      if (this.activeCoreIndex >= 0 && this.activeCoreIndex < this.enemies.count) {
+        return Math.max(0, Math.min(1, this.enemies.hp[this.activeCoreIndex] / Math.max(1, this.enemies.maxHp[this.activeCoreIndex])));
+      }
+      return 1;
+    }
+    const timeProg = cfg.durationSec > 0 ? this.waveElapsed / cfg.durationSec : 0;
+    const scaledKillTarget = cfg.killTarget * 4;
+    const killProg = scaledKillTarget > 0 ? this.waveKills / scaledKillTarget : 0;
+    const effKillProg = this.waveElapsed >= 10 ? killProg : Math.min(0.88, killProg * 0.88);
+    return Math.max(0, Math.min(1, Math.max(timeProg, effKillProg)));
+  }
+
+  getHudSnapshot(): HudSnapshot {
+    const snap = this.hudSnapshot;
+    const p = this.player;
+    const chainMult = this.getChainMultiplier();
+
+    snap.wave = this.wave;
+    snap.wavesUntilBoss = getWavesUntilBoss(this.wave);
+    snap.waveProgress = this.getWaveProgress();
+    snap.runTime = this.runTime;
+    snap.swarmCount = this.enemies.count;
+
+    if (
+      this.activeBossDef !== null &&
+      this.activeCoreIndex >= 0 &&
+      this.activeCoreIndex < this.enemies.count &&
+      this.enemies.kind[this.activeCoreIndex] === ENEMY_CORE
+    ) {
+      const b = this.hudBoss;
+      b.id = this.activeBossDef.id;
+      b.title = this.activeBossDef.title;
+      b.hp = Math.max(0, this.enemies.hp[this.activeCoreIndex]);
+      b.maxHp = Math.max(1, this.enemies.maxHp[this.activeCoreIndex]);
+      b.shieldSegments = this.bossShieldSegments;
+      b.maxShieldSegments = this.activeBossDef.shieldSegments;
+      b.accentColor = this.activeBossDef.accentColor;
+      b.phaseThresholds = this.activeBossDef.phaseThresholds;
+      snap.boss = b;
+    } else {
+      snap.boss = null;
+    }
+
+    snap.hp = p.hp;
+    snap.maxHp = p.maxHp;
+    snap.hpRegen = this.metaBonuses.hpRegenPerSec;
+    snap.xp = this.xp;
+    snap.xpToNext = this.xpToNext;
+    snap.level = this.level;
+    snap.kills = this.kills;
+    const liveRunShards =
+      this.mode === 'title'
+        ? 0
+        : calcRunShardsReward({
+            wave: this.wave,
+            bossesDefeated: this.bossesDefeated,
+            kills: this.kills,
+            maxChain: this.maxChain,
+            shardGainMult: this.metaBonuses.shardGainMult,
+          });
+    snap.shards = this.walletShards + liveRunShards;
+    snap.overdriveCharge = this.overdriveCharge;
+    snap.overdriveActive = this.overdriveActive;
+    snap.overdriveTimer = this.overdriveTimer;
+    snap.dashReady = p.dashCooldown <= 0;
+    snap.dashPct =
+      p.dashCooldown <= 0 ? 100 : Math.max(0, Math.min(100, (1 - p.dashCooldown / p.dashMaxCooldown) * 100));
+    snap.chainCount = this.chainCount;
+    snap.chainMultiplier = chainMult;
+    snap.chainPct =
+      this.chainCount > 0 ? Math.max(0, Math.min(100, (this.chainTimer / this.chainMaxTimer) * 100)) : 0;
+
+    this.hudStats.damage = Math.round(this.getPrimaryDamage() * 10) / 10;
+    this.hudStats.fireRate = 1 / this.getFireInterval();
+    this.hudStats.critPct = this.getCritChance() * 100;
+    this.hudStats.speed = this.getMoveSpeed();
+
+    for (let i = 0; i < this.hudActiveUpgrades.length; i++) {
+      const entry = this.hudActiveUpgrades[i];
+      entry.level = this.build[entry.id];
+    }
+
+    return snap;
+  }
+
   startTitleDemo(): void {
-    this.resetCommon();
+    this.resetCommon(DEFAULT_META_BONUSES);
     this.mode = 'title';
-    this.build.contagion = 1;
+    // Showcase rich VFX arsenal in the live Title Hub background!
+    this.build.contagion = 2;
     this.build.pierce = 2;
     this.build.blades = 3;
     this.build.multishot = 1;
     this.build.fireRate = 1;
+    this.build.chainLightning = 2;
+    this.build.homingMissiles = 2;
+    this.build.frostNova = 1;
+    this.build.supernovaSlash = 2;
+    this.build.critStarburst = 2;
+    this.build.wingmanDrones = 2;
     this.overdriveCharge = 68;
     this.wallTimer = 2.0;
-    this.demoDashTimer = 4.6;
-    // Seed a rich surrounding multi-shape neon swarm around the title card
+    this.demoDashTimer = 4.2;
     this.seedInitialSwarm(680, 210, 940);
   }
 
-  startNewRun(): void {
-    this.resetCommon();
+  startNewRun(metaBonuses: MetaBonuses = DEFAULT_META_BONUSES, walletShards?: number): void {
+    if (walletShards !== undefined) {
+      this.walletShards = Math.max(0, Math.floor(walletShards));
+    }
+    this.resetCommon(metaBonuses);
     this.mode = 'playing';
     this.wallTimer = 3.2;
+    this.pendingStarterDrafts = metaBonuses.starterDraftPicks;
     this.seedInitialSwarm(145, 320, 920);
-    this.onBanner?.('01 初潮', '破冰行动启动 · 击破五枚潮核');
+    const waveCfg = getWaveConfig(1);
+    this.onBanner?.(waveCfg.label, `每 3 波降临首领 · 击破第 ${CAMPAIGN_FINAL_WAVE} 波终潮帝核通关`, 'default');
   }
 
   continueEndless(): void {
     this.endless = true;
     this.mode = 'playing';
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
-    this.player.invulnTimer = 1.6;
-    const phase = getPhaseConfig(this.phaseIndex);
-    this.coreCountdown = phase.coreDelay;
-    this.onBanner?.(phase.label, '进入无尽深潜 · 潮汐持续涌动');
+    this.wave += 1;
+    this.waveElapsed = 0;
+    this.waveKills = 0;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 55);
+    this.player.invulnTimer = 1.8;
+    const waveCfg = getWaveConfig(this.wave);
+    this.onBanner?.(waveCfg.label, '进入无尽深潜 · 潮汐与首领强度持续攀升', 'default');
   }
 
-  private resetCommon(): void {
+  private resetCommon(metaBonuses: MetaBonuses): void {
+    this.metaBonuses = metaBonuses;
     this.endless = false;
     this.runTime = 0;
     this.hitStopTimer = 0;
@@ -264,12 +589,21 @@ export class GameSimulation {
 
     this.level = 1;
     this.xp = 0;
-    this.xpToNext = 260;
+    this.xpToNext = 240;
     this.kills = 0;
+    this.wave = 1;
+    this.waveElapsed = 0;
+    this.waveKills = 0;
     this.phaseIndex = 0;
+    this.bossesDefeated = 0;
     this.coresDestroyed = 0;
-    this.coreCountdown = getPhaseConfig(0).coreDelay;
     this.activeCoreIndex = -1;
+    this.activeBossDef = null;
+    this.bossShieldSegments = 0;
+    this.bossPhaseIdx = 0;
+    this.bossAttackTimer = 3.2;
+    this.pendingStarterDrafts = 0;
+    this.isStarterDraftActive = false;
     this.splitQueueCount = 0;
     this.pulseDeathCount = 0;
 
@@ -284,19 +618,20 @@ export class GameSimulation {
 
     this.spawnAccum = 0;
     this.wallTimer = 4.5;
-    this.pendingCorePulse = false;
+    this.pendingBossAttack = false;
 
+    const startMaxHp = 100 + metaBonuses.maxHpBonus;
     this.player.x = 0;
     this.player.y = 0;
     this.player.vx = 0;
     this.player.vy = 0;
     this.player.angle = -Math.PI * 0.5;
-    this.player.hp = 100;
-    this.player.maxHp = 100;
+    this.player.hp = startMaxHp;
+    this.player.maxHp = startMaxHp;
     this.player.invulnTimer = 1.2;
     this.player.dashTimer = 0;
     this.player.dashCooldown = 0;
-    this.player.dashMaxCooldown = 2.2;
+    this.player.dashMaxCooldown = Math.max(0.75, 2.2 * metaBonuses.dashCooldownMult);
     this.player.dashDirX = 1;
     this.player.dashDirY = 0;
     this.player.fireTimer = 0;
@@ -304,16 +639,7 @@ export class GameSimulation {
     this.player.trailTimer = 0;
     this.player.hitFlash = 0;
 
-    this.build.contagion = 1;
-    this.build.pierce = 1;
-    this.build.blades = 1;
-    this.build.chainAmp = 0;
-    this.build.multishot = 0;
-    this.build.fireRate = 0;
-    this.build.dashWave = 0;
-    this.build.magnet = 0;
-    this.build.hull = 0;
-    this.build.overdrive = 0;
+    resetBuildLevels(this.build);
 
     this.enemies.clear();
     this.bullets.clear();
@@ -322,16 +648,17 @@ export class GameSimulation {
     this.pickups.clear();
     this.trails.clear();
     this.grid.clear();
+    this.vfx.reset();
   }
 
   private seedInitialSwarm(count: number, minR: number, maxR: number): void {
-    const phase = getPhaseConfig(this.mode === 'title' ? 1 : this.phaseIndex);
+    const waveCfg = getWaveConfig(this.mode === 'title' ? 4 : this.wave);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = minR + Math.random() * (maxR - minR);
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      this.spawnSingleEnemy(x, y, phase);
+      this.spawnSingleEnemy(x, y, waveCfg);
     }
   }
 
@@ -341,13 +668,26 @@ export class GameSimulation {
       this.player.maxHp += 25;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
     } else if (id === 'dashWave') {
-      this.player.dashMaxCooldown = Math.max(0.95, 2.2 * Math.pow(0.85, this.build.dashWave));
+      this.player.dashMaxCooldown = Math.max(
+        0.75,
+        2.2 * this.metaBonuses.dashCooldownMult * Math.pow(0.85, this.build.dashWave),
+      );
     } else if (id === 'chainAmp') {
       this.chainMaxTimer = 3.2 + this.build.chainAmp * 0.7;
     } else if (id === 'overdrive') {
       this.overdriveDuration = 10 + this.build.overdrive * 1.8;
     }
+    this.isStarterDraftActive = false;
     if (this.mode === 'levelup') {
+      if (this.pendingStarterDrafts > 0) {
+        this.pendingStarterDrafts -= 1;
+        this.isStarterDraftActive = true;
+        const nextChoices = this.rollUpgradeChoices();
+        if (nextChoices.length > 0) {
+          this.onLevelUpChoices?.(nextChoices, true);
+          return;
+        }
+      }
       this.mode = 'playing';
       this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.75);
       const sw = this.theme.shockwaveColor;
@@ -365,9 +705,30 @@ export class GameSimulation {
     this.audio.playOverdrive();
     const c = this.theme.overdriveAura;
     this.shockwaves.spawn(this.player.x, this.player.y, 20, 420, 26, 0.48, c[0], c[1], c[2], 1.0);
-    this.carveShockwave(this.player.x, this.player.y, 340, 42 + this.level * 5, 580, true);
-    this.onBanner?.('深潜过载', '潮涌倍增 · 全武器超频与传染扩容');
+    this.syncVfxContext(false);
+    this.vfx.onOverdrivePulse(this.player.x, this.player.y, this.vfxCtx);
+    this.carveShockwave(
+      this.player.x,
+      this.player.y,
+      340 * this.metaBonuses.vfxRadiusMult,
+      (42 + this.level * 5) * this.metaBonuses.damageMult * this.metaBonuses.vfxPowerMult,
+      580,
+      true,
+    );
+    this.onBanner?.('深潜过载', '潮涌倍增 · 全武器超频与特技爆发', 'default');
     return true;
+  }
+
+  private syncVfxContext(isDemo: boolean): void {
+    const ctx = this.vfxCtx;
+    ctx.damageMult = this.metaBonuses.damageMult * this.metaBonuses.vfxPowerMult * this.getChainDamageBonus();
+    ctx.critChance = this.getCritChance();
+    ctx.critMult = this.getCritMult();
+    ctx.vfxAmp = (this.metaBonuses.vfxPowerMult + this.metaBonuses.vfxRadiusMult) * 0.5;
+    ctx.theme = this.theme;
+    ctx.simTime = this.simTime;
+    ctx.overdriveActive = this.overdriveActive;
+    ctx.isDemo = isDemo;
   }
 
   step(rawDt: number, input: InputState): void {
@@ -388,13 +749,32 @@ export class GameSimulation {
     const isDemo = this.mode === 'title';
     if (!isDemo) {
       this.runTime += dt;
+      // Trigger queued Vanguard starter free draft picks shortly after entering arena
+      if (this.pendingStarterDrafts > 0 && this.runTime >= 0.14) {
+        this.pendingStarterDrafts -= 1;
+        this.isStarterDraftActive = true;
+        const choices = this.rollUpgradeChoices();
+        if (choices.length > 0) {
+          this.mode = 'levelup';
+          this.audio.playLevelUp();
+          this.onLevelUpChoices?.(choices, true);
+          return;
+        }
+      }
+      // Passive hull armor self-regen from Starport meta upgrade
+      if (this.metaBonuses.hpRegenPerSec > 0 && this.player.hp > 0 && this.player.hp < this.player.maxHp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.metaBonuses.hpRegenPerSec * dt);
+      }
     }
 
-    // 1. Spawn tidal waves & Tide Core before building the spatial hash
+    // 1. Spawn tidal waves & wave Boss before building the spatial hash
     this.updateSpawning(dt, isDemo);
 
     // 2. Rebuild spatial hash grid from all live enemies (remains 100% valid through step 9)
     this.rebuildSpatialHash();
+
+    // Sync zero-GC VFX context before player/bullets/VFX run
+    this.syncVfxContext(isDemo);
 
     // 3. Update player (or title autopilot) — dash/overdrive shockwaves use valid grid
     if (isDemo) {
@@ -409,8 +789,11 @@ export class GameSimulation {
     // 5. Weapons: auto-fire & spinning blades
     this.updateWeapons(dt, input, isDemo);
 
-    // 6. Bullets & collision
+    // 6. Bullets & collision (triggers crit starburst, chain lightning, split prism)
     this.updateBullets(dt);
+
+    // 6b. Update all 10 Zero-GC VFX Systems (lasers, black holes, missiles, frost, wake, drones, slashes)
+    this.vfx.update(dt, this.vfxCtx);
 
     // 7. Contagion fuse detonation pass
     this.updateContagionDetonations(dt);
@@ -421,13 +804,13 @@ export class GameSimulation {
     // 9. Move live enemies with fluid separation & player collision (spatial hash still valid!)
     this.updateEnemiesMovement(dt, isDemo);
 
-    // 10. Compact dead enemies, award kills/XP/cores & spawn bursts
+    // 10. Compact dead enemies, award kills/XP/bosses & spawn bursts
     this.sweepDeadEnemies(isDemo);
 
     // 11. Resolve deferred post-compaction spawns & AoE pulses safely
     if (this.pulseDeathCount > 0) {
       const pCol = this.theme.enemyPulse;
-      const pulseDmg = (14 + this.phaseIndex * 6) * this.getChainDamageBonus();
+      const pulseDmg = (14 + this.wave * 3) * this.metaBonuses.damageMult * this.getChainDamageBonus();
       for (let p = 0; p < this.pulseDeathCount; p++) {
         const px = this.pulseDeathX[p];
         const py = this.pulseDeathY[p];
@@ -438,11 +821,11 @@ export class GameSimulation {
     }
 
     if (this.splitQueueCount > 0) {
-      const phase = getPhaseConfig(isDemo ? 1 : this.phaseIndex);
+      const waveCfg = getWaveConfig(isDemo ? 4 : this.wave);
       for (let s = 0; s < this.splitQueueCount; s++) {
         const sx = this.splitQueueX[s];
         const sy = this.splitQueueY[s];
-        const mites = 3 + (s & 1); // 3 or 4 crisp splitter shard-mites
+        const mites = 3 + (s & 1);
         for (let m = 0; m < mites; m++) {
           const ma = (m / mites) * Math.PI * 2 + Math.random() * 0.5;
           const burst = 220 + Math.random() * 110;
@@ -452,8 +835,8 @@ export class GameSimulation {
             Math.cos(ma) * burst,
             Math.sin(ma) * burst,
             13.2 + Math.random() * 2.4,
-            Math.max(6, phase.enemyHp * 0.42),
-            phase.enemySpeed * 1.48,
+            Math.max(6, waveCfg.enemyHp * 0.42),
+            waveCfg.enemySpeed * 1.48,
             ENEMY_MITE,
             Math.random(),
             ma,
@@ -464,17 +847,14 @@ export class GameSimulation {
       this.splitQueueCount = 0;
     }
 
-    if (this.pendingCorePulse) {
-      this.pendingCorePulse = false;
-      const phase = getPhaseConfig(this.phaseIndex);
-      for (let esc = 0; esc < 10; esc++) {
-        const ea = (esc / 10) * Math.PI * 2 + this.simTime;
-        this.spawnSingleEnemy(
-          this.pendingCorePulseX + Math.cos(ea) * 108,
-          this.pendingCorePulseY + Math.sin(ea) * 108,
-          phase,
-        );
-      }
+    if (this.pendingBossAttack && this.activeBossDef) {
+      this.pendingBossAttack = false;
+      this.spawnBossAttackFormation(
+        this.activeBossDef,
+        this.pendingBossAttackX,
+        this.pendingBossAttackY,
+        getWaveConfig(this.wave),
+      );
     }
 
     // 12. Pickups, particles, shockwaves, trails, camera
@@ -515,6 +895,7 @@ export class GameSimulation {
       this.demoDashTimer = 3.4 + Math.random() * 1.4;
       const c = this.theme.shockwaveColor;
       this.shockwaves.spawn(p.x, p.y, 16, 210, 14, 0.34, c[0], c[1], c[2], 0.88);
+      this.vfx.onPlayerDash(p.x, p.y, p.angle, this.vfxCtx);
       this.carveShockwave(p.x, p.y, 190, 48, 520, true);
     }
 
@@ -559,43 +940,44 @@ export class GameSimulation {
       this.audio.playDash();
       this.addTrauma(0.2);
       const sw = this.theme.playerGlow;
-      const waveR = 135 + this.build.dashWave * 36;
+      const waveR = (135 + this.build.dashWave * 36) * this.metaBonuses.vfxRadiusMult;
       this.shockwaves.spawn(p.x, p.y, 14, waveR, 14, 0.28, sw[0], sw[1], sw[2], 0.92);
+      this.vfx.onPlayerDash(p.x, p.y, Math.atan2(p.dashDirY, p.dashDirX), this.vfxCtx);
       this.carveShockwave(
         p.x,
         p.y,
         waveR,
-        (28 + this.build.dashWave * 18) * this.getChainDamageBonus(),
+        (28 + this.build.dashWave * 18) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
         520,
         this.build.dashWave >= 1,
       );
     }
 
-    const baseSpeed = (305 + this.build.hull * 10) * (this.overdriveActive ? 1.18 : 1.0);
+    const baseSpeed = this.getMoveSpeed();
     if (p.dashTimer > 0) {
       p.dashTimer -= dt;
-      const dashSpeed = 980;
+      const dashSpeed = 980 * this.metaBonuses.moveSpeedMult;
       p.vx = p.dashDirX * dashSpeed;
       p.vy = p.dashDirY * dashSpeed;
       this.carveShockwave(
         p.x,
         p.y,
-        74 + this.build.dashWave * 14,
-        (22 + this.build.dashWave * 14) * this.getChainDamageBonus(),
+        (74 + this.build.dashWave * 14) * this.metaBonuses.vfxRadiusMult,
+        (22 + this.build.dashWave * 14) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
         460,
         this.build.dashWave >= 2,
       );
 
       // Dash exit shockwave
       if (p.dashTimer <= 0) {
-        const endR = 165 + this.build.dashWave * 42;
+        const endR = (165 + this.build.dashWave * 42) * this.metaBonuses.vfxRadiusMult;
         const c = this.theme.shockwaveColor;
         this.shockwaves.spawn(p.x, p.y, 16, endR, 16, 0.32, c[0], c[1], c[2], 0.95);
         this.carveShockwave(
           p.x,
           p.y,
           endR,
-          (32 + this.build.dashWave * 22) * this.getChainDamageBonus(),
+          (32 + this.build.dashWave * 22) * this.metaBonuses.damageMult * this.getChainDamageBonus(),
           600,
           true,
         );
@@ -701,47 +1083,66 @@ export class GameSimulation {
   }
 
   private updateSpawning(dt: number, isDemo: boolean): void {
-    const phase = getPhaseConfig(isDemo ? 2 : this.phaseIndex);
+    const waveCfg = getWaveConfig(isDemo ? 5 : this.wave);
+    this.phaseIndex = waveCfg.chapterIndex;
 
-    // Tide Core countdown (active game only)
-    if (!isDemo && this.activeCoreIndex < 0) {
-      this.coreCountdown -= dt;
-      if (this.coreCountdown <= 0) {
-        this.spawnTideCore(phase.coreHp, phase.coreSpeed);
+    // Structured Wave -> Boss cadence (active game only)
+    if (!isDemo) {
+      if (waveCfg.isBossWave) {
+        if (this.activeCoreIndex < 0 && waveCfg.boss) {
+          this.spawnBoss(waveCfg.boss);
+        }
+      } else {
+        this.waveElapsed += dt;
+        const timeProg = waveCfg.durationSec > 0 ? this.waveElapsed / waveCfg.durationSec : 0;
+        const scaledKillTarget = waveCfg.killTarget * 4;
+        const killProg = scaledKillTarget > 0 ? this.waveKills / scaledKillTarget : 0;
+        if (timeProg >= 1 || (this.waveElapsed >= 10 && killProg >= 1)) {
+          this.wave += 1;
+          this.waveElapsed = 0;
+          this.waveKills = 0;
+          const nextCfg = getWaveConfig(this.wave);
+          if (nextCfg.isBossWave && nextCfg.boss) {
+            this.spawnBoss(nextCfg.boss);
+          } else {
+            this.onBanner?.(nextCfg.label, `距首领还剩 ${nextCfg.wavesUntilBoss} 波`, 'default');
+          }
+        }
       }
     }
 
     const densityBoost = this.overdriveActive ? 1.85 : 1.0;
+    const bossCrowdFactor = !isDemo && waveCfg.isBossWave ? 0.68 : 1.0;
     const targetCap = Math.min(
       MAX_ENEMIES - 256,
-      isDemo ? 1750 : Math.round(phase.targetCount * densityBoost),
+      isDemo ? 1750 : Math.round(waveCfg.targetCount * densityBoost * bossCrowdFactor),
     );
 
     if (this.enemies.count < targetCap) {
-      const rate = (isDemo ? 240 : phase.spawnPerSec) * (this.overdriveActive ? 2.15 : 1.0);
+      const rate = (isDemo ? 240 : waveCfg.spawnPerSec * bossCrowdFactor) * (this.overdriveActive ? 2.15 : 1.0);
       this.spawnAccum += rate * dt;
       const toSpawn = Math.min(140, this.spawnAccum | 0);
       if (toSpawn > 0) {
         this.spawnAccum -= toSpawn;
-        this.spawnEdgeCluster(toSpawn, phase);
+        this.spawnEdgeCluster(toSpawn, waveCfg);
       }
     }
 
     // Periodic Tidal Wall surges
     this.wallTimer -= dt * (this.overdriveActive ? 1.65 : 1.0);
     if (this.wallTimer <= 0) {
-      this.wallTimer = isDemo ? 3.5 : phase.wallInterval;
+      this.wallTimer = isDemo ? 3.5 : waveCfg.wallInterval;
       const count = Math.min(
         MAX_ENEMIES - 128 - this.enemies.count,
-        Math.round((isDemo ? 210 : phase.wallCount) * (this.overdriveActive ? 1.45 : 1.0)),
+        Math.round((isDemo ? 210 : waveCfg.wallCount * bossCrowdFactor) * (this.overdriveActive ? 1.45 : 1.0)),
       );
       if (count > 18) {
-        this.spawnTidalWall(count, phase);
+        this.spawnTidalWall(count, waveCfg);
       }
     }
   }
 
-  private spawnEdgeCluster(count: number, phase: ReturnType<typeof getPhaseConfig>): void {
+  private spawnEdgeCluster(count: number, waveCfg: WaveConfig): void {
     const spawnDist = Math.hypot(this.viewHalfW, this.viewHalfH) + 120;
     const baseAngle = Math.random() * Math.PI * 2;
     const arcSpan = 1.6;
@@ -757,11 +1158,11 @@ export class GameSimulation {
         sx *= s;
         sy *= s;
       }
-      this.spawnSingleEnemy(sx, sy, phase);
+      this.spawnSingleEnemy(sx, sy, waveCfg);
     }
   }
 
-  private spawnTidalWall(count: number, phase: ReturnType<typeof getPhaseConfig>): void {
+  private spawnTidalWall(count: number, waveCfg: WaveConfig): void {
     const dirAngle = Math.random() * Math.PI * 2;
     const baseDist = Math.hypot(this.viewHalfW, this.viewHalfH) + 160;
     const rows = 4;
@@ -781,47 +1182,43 @@ export class GameSimulation {
           sx *= s;
           sy *= s;
         }
-        this.spawnSingleEnemy(sx, sy, phase);
+        this.spawnSingleEnemy(sx, sy, waveCfg);
       }
     }
   }
 
-  private spawnSingleEnemy(x: number, y: number, phase: ReturnType<typeof getPhaseConfig>): void {
+  private spawnSingleEnemy(x: number, y: number, waveCfg: WaveConfig): void {
     const roll = Math.random();
     let kind = ENEMY_STANDARD;
     let size = 18.5 + Math.random() * 4.5;
-    let hp = phase.enemyHp;
-    let spd = phase.enemySpeed * (0.9 + Math.random() * 0.22);
+    let hp = waveCfg.enemyHp;
+    let spd = waveCfg.enemySpeed * (0.9 + Math.random() * 0.22);
     let angVel = (Math.random() - 0.5) * 3.0;
 
-    const cFast = phase.fastChance;
-    const cHeavy = cFast + phase.heavyChance;
-    const cSplit = cHeavy + phase.splitterChance;
-    const cPulse = cSplit + phase.pulseChance;
+    const cFast = waveCfg.fastChance;
+    const cHeavy = cFast + waveCfg.heavyChance;
+    const cSplit = cHeavy + waveCfg.splitterChance;
+    const cPulse = cSplit + waveCfg.pulseChance;
 
     if (roll < cFast) {
-      // 锋刃三角 (Dart Triangle): fast flanking charger with dash-lunge
       kind = ENEMY_FAST;
       size = 22.5 + Math.random() * 3.8;
       hp *= 0.85;
       spd *= 1.38;
       angVel = 0;
     } else if (roll < cHeavy) {
-      // 重甲六棱 (Hex Bastion): chunky armored hexagon, high HP & knockback resist
       kind = ENEMY_HEAVY;
       size = 38 + Math.random() * 6.5;
       hp *= 3.8;
       spd *= 0.68;
       angVel = (Math.random() - 0.5) * 1.0;
     } else if (roll < cSplit) {
-      // 裂变菱晶 (Splitter Diamond): bold faceted diamond, splits into 3-4 fast shard-mites
       kind = ENEMY_SPLITTER;
       size = 30 + Math.random() * 4.5;
       hp *= 1.85;
       spd *= 0.96;
       angVel = (Math.random() - 0.5) * 2.0;
     } else if (roll < cPulse) {
-      // 脉动圆环 (Pulse Orb): circular dual-ring orb, periodic shockwave + death AoE blast
       kind = ENEMY_PULSE;
       size = 29.5 + Math.random() * 4.5;
       hp *= 2.1;
@@ -844,14 +1241,14 @@ export class GameSimulation {
     );
   }
 
-  private spawnTideCore(coreHp: number, coreSpeed: number): void {
+  private spawnBoss(bossDef: BossDef): void {
     const a = Math.random() * Math.PI * 2;
-    const dist = Math.hypot(this.viewHalfW, this.viewHalfH) + 140;
+    const dist = Math.min(540, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.72);
     let sx = this.player.x + Math.cos(a) * dist;
     let sy = this.player.y + Math.sin(a) * dist;
     const d = Math.hypot(sx, sy);
-    if (d > ARENA_RADIUS - 110) {
-      const s = (ARENA_RADIUS - 110) / d;
+    if (d > ARENA_RADIUS - 140) {
+      const s = (ARENA_RADIUS - 140) / d;
       sx *= s;
       sy *= s;
     }
@@ -861,9 +1258,9 @@ export class GameSimulation {
       sy,
       0,
       0,
-      76,
-      coreHp,
-      coreSpeed,
+      bossDef.radius * 1.48,
+      bossDef.hp,
+      bossDef.speed,
       ENEMY_CORE,
       0.5,
       0,
@@ -871,12 +1268,122 @@ export class GameSimulation {
     );
     if (idx >= 0) {
       this.activeCoreIndex = idx;
+      this.activeBossDef = bossDef;
+      this.bossShieldSegments = bossDef.shieldSegments;
+      this.bossPhaseIdx = 0;
+      this.bossAttackTimer = 2.8;
       this.audio.playCoreSpawn();
-      this.addTrauma(0.32);
-      const c = this.theme.coreOuter;
-      this.shockwaves.spawn(sx, sy, 28, 340, 22, 0.65, c[0], c[1], c[2], 1.0);
-      const phase = getPhaseConfig(this.phaseIndex);
-      this.onBanner?.('潮核降临', `${phase.label} 装甲潮核已切入战区`);
+      this.addTrauma(0.38);
+      const c = bossDef.accentRgba;
+      this.shockwaves.spawn(sx, sy, 32, 380, 24, 0.68, c[0], c[1], c[2], 1.0);
+    }
+  }
+
+  private spawnBossAttackFormation(boss: BossDef, bx: number, by: number, waveCfg: WaveConfig): void {
+    const c = boss.accentRgba;
+    this.shockwaves.spawn(bx, by, boss.radius * 0.8, 320, 16, 0.48, c[0], c[1], c[2], 0.94);
+
+    if (boss.attackPattern === 'prism_volley') {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + this.simTime;
+        this.enemies.spawn(
+          bx + Math.cos(a) * (boss.radius + 36),
+          by + Math.sin(a) * (boss.radius + 36),
+          Math.cos(a) * 280,
+          Math.sin(a) * 280,
+          23,
+          waveCfg.enemyHp * 0.85,
+          waveCfg.enemySpeed * 1.42,
+          ENEMY_FAST,
+          Math.random(),
+          a,
+          0,
+        );
+      }
+      return;
+    }
+
+    if (boss.attackPattern === 'hex_bulwark') {
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + this.simTime * 0.6;
+        this.enemies.spawn(
+          bx + Math.cos(a) * (boss.radius + 48),
+          by + Math.sin(a) * (boss.radius + 48),
+          Math.cos(a) * 140,
+          Math.sin(a) * 140,
+          38,
+          waveCfg.enemyHp * 2.8,
+          waveCfg.enemySpeed * 0.72,
+          ENEMY_HEAVY,
+          Math.random(),
+          a,
+          0.8,
+        );
+      }
+      return;
+    }
+
+    if (boss.attackPattern === 'fission_nova') {
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + this.simTime;
+        this.enemies.spawn(
+          bx + Math.cos(a) * (boss.radius + 42),
+          by + Math.sin(a) * (boss.radius + 42),
+          Math.cos(a) * 220,
+          Math.sin(a) * 220,
+          31,
+          waveCfg.enemyHp * 1.5,
+          waveCfg.enemySpeed,
+          ENEMY_SPLITTER,
+          Math.random(),
+          a,
+          1.8,
+        );
+      }
+      return;
+    }
+
+    if (boss.attackPattern === 'singularity_pulse') {
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + this.simTime;
+        this.enemies.spawn(
+          bx + Math.cos(a) * (boss.radius + 46),
+          by + Math.sin(a) * (boss.radius + 46),
+          Math.cos(a) * 190,
+          Math.sin(a) * 190,
+          30,
+          waveCfg.enemyHp * 1.7,
+          waveCfg.enemySpeed * 0.9,
+          ENEMY_PULSE,
+          Math.random(),
+          a,
+          1.4,
+        );
+      }
+      return;
+    }
+
+    // abyss_cataclysm: mixed elite formation
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2 + this.simTime;
+      const rx = bx + Math.cos(a) * (boss.radius + 54);
+      const ry = by + Math.sin(a) * (boss.radius + 54);
+      const kind = k % 3 === 0 ? ENEMY_HEAVY : k % 3 === 1 ? ENEMY_FAST : ENEMY_SPLITTER;
+      const sz = kind === ENEMY_HEAVY ? 39 : kind === ENEMY_FAST ? 24 : 31;
+      const hpMult = kind === ENEMY_HEAVY ? 2.6 : kind === ENEMY_FAST ? 0.9 : 1.5;
+      this.enemies.spawn(
+        rx,
+        ry,
+        Math.cos(a) * 210,
+        Math.sin(a) * 210,
+        sz,
+        waveCfg.enemyHp * hpMult,
+        waveCfg.enemySpeed * (kind === ENEMY_FAST ? 1.4 : 0.9),
+        kind,
+        Math.random(),
+        a,
+        kind === ENEMY_FAST ? 0 : 1.2,
+      );
     }
   }
 
@@ -884,10 +1391,7 @@ export class GameSimulation {
     const p = this.player;
 
     // 1. Primary neon needle & piercing beam volleys
-    const rateMult =
-      Math.pow(1.2, this.build.fireRate) *
-      (this.overdriveActive ? 1.6 + this.build.overdrive * 0.08 : 1.0);
-    const fireInterval = Math.max(0.055, 0.21 / rateMult);
+    const fireInterval = this.getFireInterval();
 
     p.fireTimer -= dt;
     if (p.fireTimer <= 0) {
@@ -904,8 +1408,9 @@ export class GameSimulation {
       const rotSpeed = (3.4 + blades * 0.34) * (this.overdriveActive ? 1.35 : 1.0);
       p.bladeAngle += rotSpeed * dt;
 
-      const bladeHitR = 28 + blades * 1.5;
-      const bladeDmg = (34 + blades * 15) * this.getChainDamageBonus() * dt * 11;
+      const bladeHitR = (28 + blades * 1.5) * this.metaBonuses.vfxRadiusMult;
+      const bladeDmg =
+        (34 + blades * 15) * this.metaBonuses.damageMult * this.getChainDamageBonus() * dt * 11;
 
       for (let b = 0; b < this.bladeCountActive; b++) {
         const a = p.bladeAngle + (b / this.bladeCountActive) * Math.PI * 2;
@@ -926,7 +1431,7 @@ export class GameSimulation {
     const pierceLv = this.build.pierce;
     const isHeavyBeam = pierceLv >= 3 || this.overdriveActive;
     const pierceCount = 1 + pierceLv * 2 + (pierceLv >= 4 ? (pierceLv - 3) : 0) + (this.overdriveActive ? 3 : 0);
-    const baseDmg = (18 + pierceLv * 5 + this.level * 1.4) * this.getChainDamageBonus();
+    const baseDmg = this.getPrimaryDamage();
     const coreBonus = 1 + pierceLv * 0.22;
     const length = isHeavyBeam ? 64 + pierceLv * 5 : 44 + pierceLv * 3.5;
     const width = isHeavyBeam ? 12.5 + pierceLv * 0.9 : 9.2 + pierceLv * 0.6;
@@ -1016,10 +1521,16 @@ export class GameSimulation {
                 const dy = ey[e] - py;
                 if (dx * dx + dy * dy <= hitR * hitR) {
                   const isArmored = ekind[e] === ENEMY_CORE || ekind[e] === ENEMY_HEAVY;
-                  const dmg = isArmored ? b.damage[i] * b.coreBonus[i] : b.damage[i];
+                  const isCrit = Math.random() < this.vfxCtx.critChance;
+                  let dmg = isArmored ? b.damage[i] * b.coreBonus[i] : b.damage[i];
+                  if (isCrit) dmg *= this.vfxCtx.critMult;
                   ehp[e] -= dmg;
                   eflash[e] = 1.0;
                   b.lastHitId[i] = eid[e];
+
+                  // Trigger Crit Starburst, Chain Lightning & Split Prism VFX
+                  const allowSplit = b.maxLife[i] > 0.85;
+                  this.vfx.onBulletHit(px, py, b.angle[i], e, isCrit, this.vfxCtx, allowSplit);
 
                   // Crisp impact sparks
                   if (this.particles.count < 14000) {
@@ -1137,7 +1648,11 @@ export class GameSimulation {
     e.flags[idx] |= FLAG_INFECTED;
     e.infectedTimer[idx] = 0.15 + Math.random() * 0.15;
     e.infectedGen[idx] = generation;
-    const baseBlast = (26 + this.build.contagion * 16 + this.level * 2.2) * this.getChainDamageBonus();
+    const baseBlast =
+      (26 + this.build.contagion * 16 + this.level * 2.2) *
+      this.metaBonuses.damageMult *
+      this.metaBonuses.vfxPowerMult *
+      this.getChainDamageBonus();
     e.infectedDamage[idx] = baseBlast;
   }
 
@@ -1158,7 +1673,9 @@ export class GameSimulation {
     if (qCount === 0) return;
 
     const blastR =
-      (64 + this.build.contagion * 12) * (this.overdriveActive ? 1.38 : 1.0);
+      (64 + this.build.contagion * 12) *
+      this.metaBonuses.vfxRadiusMult *
+      (this.overdriveActive ? 1.38 : 1.0);
     const infCol = this.theme.enemyInfected;
 
     for (let q = 0; q < qCount; q++) {
@@ -1206,9 +1723,11 @@ export class GameSimulation {
     const e = this.enemies;
     const n = e.count;
     const spreadR =
-      (58 + this.build.contagion * 11) * (this.overdriveActive ? 1.38 : 1.0);
+      (58 + this.build.contagion * 11) *
+      this.metaBonuses.vfxRadiusMult *
+      (this.overdriveActive ? 1.38 : 1.0);
     const spreadR2 = spreadR * spreadR;
-    const spreadLimit = Math.min(5, 1 + this.build.contagion);
+    const spreadLimit = Math.min(6, 1 + this.build.contagion);
     const maxGen = 1 + Math.min(4, Math.floor(this.build.contagion * 0.7));
     const head = this.grid.head;
     const next = this.grid.next;
@@ -1237,6 +1756,7 @@ export class GameSimulation {
               const dy = e.y[j] - y0;
               if (dx * dx + dy * dy <= spreadR2) {
                 this.infectEnemy(j, prevGen + 1);
+                this.vfx.onContagionSpread(x0, y0, e.x[j], e.y[j]);
                 infectedNow++;
                 spreadBudget--;
               }
@@ -1369,6 +1889,9 @@ export class GameSimulation {
 
     if (killsThisFrame > 0) {
       this.kills += killsThisFrame;
+      if (!isDemo && this.activeBossDef === null) {
+        this.waveKills += killsThisFrame;
+      }
       const chainGain = killsThisFrame * (this.overdriveActive ? 2 : 1);
       this.chainCount += chainGain;
       if (this.chainCount > this.maxChain) this.maxChain = this.chainCount;
@@ -1393,37 +1916,49 @@ export class GameSimulation {
   }
 
   private handleCoreShattered(cx: number, cy: number): void {
+    const defeatedBoss = this.activeBossDef;
+    this.activeBossDef = null;
+    this.bossShieldSegments = 0;
+    this.bossesDefeated += 1;
     this.coresDestroyed += 1;
-    this.phaseIndex += 1;
-    this.hitStopTimer = 0.068;
-    this.addTrauma(0.68);
+    this.hitStopTimer = 0.08;
+    this.addTrauma(0.72);
     this.audio.playCoreShatter();
 
-    const c1 = this.theme.coreOuter;
+    const c1 = defeatedBoss ? defeatedBoss.accentRgba : this.theme.coreOuter;
     const c2 = this.theme.coreInner;
-    this.shockwaves.spawn(cx, cy, 30, 560, 28, 0.58, c1[0], c1[1], c1[2], 1.0);
-    this.shockwaves.spawn(cx, cy, 14, 340, 18, 0.42, c2[0], c2[1], c2[2], 1.0);
+    this.shockwaves.spawn(cx, cy, 30, 580, 30, 0.62, c1[0], c1[1], c1[2], 1.0);
+    this.shockwaves.spawn(cx, cy, 14, 360, 20, 0.45, c2[0], c2[1], c2[2], 1.0);
+    this.vfx.starbursts.spawn(cx, cy, 200, 0, 0.55, c1[0], c1[1], c1[2]);
+    this.vfx.starbursts.spawn(cx, cy, 145, Math.PI * 0.25, 0.44, 1.0, 0.96, 0.8);
 
-    // Push & damage surrounding swarm on core explosion (direct linear scan post-compaction)
-    this.carveLinearRadius(cx, cy, 360, 120 + this.phaseIndex * 35, 680, true);
+    // Push & damage surrounding swarm on boss explosion (direct linear scan post-compaction)
+    this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.metaBonuses.damageMult, 680, true);
 
     // Shower of rich XP + repair crystal
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2 + Math.random() * 0.2;
-      const spd = 120 + Math.random() * 140;
-      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 14, 1);
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + Math.random() * 0.2;
+      const spd = 120 + Math.random() * 150;
+      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 16, 1);
     }
-    this.pickups.spawn(cx, cy, 0, 0, 28, 2);
+    this.pickups.spawn(cx, cy, 0, 0, 32, 2);
 
-    if (!this.endless && this.coresDestroyed >= TOTAL_CORES_TO_WIN) {
+    if (!this.endless && this.wave >= CAMPAIGN_FINAL_WAVE) {
       this.mode = 'victory';
       this.onRunEnded?.(true);
       return;
     }
 
-    const nextPhase = getPhaseConfig(this.phaseIndex);
-    this.coreCountdown = nextPhase.coreDelay;
-    this.onBanner?.(nextPhase.label, `潮核击破 (${this.coresDestroyed}/${TOTAL_CORES_TO_WIN}) · 下一潮汐逼近`);
+    this.wave += 1;
+    this.waveElapsed = 0;
+    this.waveKills = 0;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 18);
+    const nextWave = getWaveConfig(this.wave);
+    this.onBanner?.(
+      nextWave.label,
+      `首领【${defeatedBoss?.shortName ?? '潮核'}】已击破 · 距下一首领 ${nextWave.wavesUntilBoss} 波`,
+      'default',
+    );
   }
 
   private carveLinearRadius(
@@ -1503,7 +2038,9 @@ export class GameSimulation {
       const ny = dy * invD;
 
       const kind = ekind[i];
-      const targetSpd = espd[i] * surgeSpeedMult;
+      const chillAmt = this.vfx.getEnemyChillIntensity(i, e.id[i]);
+      const chillFactor = chillAmt > 0 ? Math.max(0.32, 1 - chillAmt * (kind === ENEMY_CORE ? 0.22 : 0.52)) : 1.0;
+      const targetSpd = espd[i] * surgeSpeedMult * chillFactor;
 
       // Subtle oceanic swirl component makes hordes move like living currents
       const swirl =
@@ -1638,16 +2175,33 @@ export class GameSimulation {
         }
       }
 
-      // Tide Core periodic pulse & deferred escort spawn
-      if (kind === ENEMY_CORE && !isDemo) {
-        e.corePulseTimer[i] -= dt;
-        if (e.corePulseTimer[i] <= 0) {
-          e.corePulseTimer[i] = 4.6;
-          const col = this.theme.coreOuter;
-          this.shockwaves.spawn(nxPos, nyPos, 48, 280, 14, 0.45, col[0], col[1], col[2], 0.9);
-          this.pendingCorePulse = true;
-          this.pendingCorePulseX = nxPos;
-          this.pendingCorePulseY = nyPos;
+      // Boss periodic themed attack & phase threshold shifts
+      if (kind === ENEMY_CORE && !isDemo && this.activeBossDef) {
+        const boss = this.activeBossDef;
+        const hpRatio = ehp[i] / Math.max(1, e.maxHp[i]);
+        while (
+          this.bossPhaseIdx < boss.phaseThresholds.length &&
+          hpRatio <= boss.phaseThresholds[this.bossPhaseIdx]
+        ) {
+          this.bossPhaseIdx += 1;
+          this.bossShieldSegments = Math.max(
+            0,
+            Math.round(boss.shieldSegments * (1 - this.bossPhaseIdx / (boss.phaseThresholds.length + 1))),
+          );
+          espd[i] = boss.speed * (1 + this.bossPhaseIdx * 0.12);
+          const col = boss.accentRgba;
+          this.shockwaves.spawn(nxPos, nyPos, boss.radius, 340, 20, 0.52, col[0], col[1], col[2], 1.0);
+          this.pendingBossAttack = true;
+          this.pendingBossAttackX = nxPos;
+          this.pendingBossAttackY = nyPos;
+        }
+
+        this.bossAttackTimer -= dt;
+        if (this.bossAttackTimer <= 0) {
+          this.bossAttackTimer = Math.max(2.6, 4.4 - this.bossPhaseIdx * 0.5);
+          this.pendingBossAttack = true;
+          this.pendingBossAttackX = nxPos;
+          this.pendingBossAttackY = nyPos;
         }
       }
 
@@ -1695,9 +2249,9 @@ export class GameSimulation {
     const pk = this.pickups;
     const px = this.player.x;
     const py = this.player.y;
-    const magnetR = 135 * Math.pow(1.38, this.build.magnet);
+    const magnetR = 135 * this.metaBonuses.pickupRadiusMult * Math.pow(1.38, this.build.magnet);
     const magnetR2 = magnetR * magnetR;
-    const xpMult = Math.pow(1.15, this.build.magnet);
+    const xpMult = this.metaBonuses.xpGainMult * Math.pow(1.15, this.build.magnet);
 
     for (let i = pk.count - 1; i >= 0; i--) {
       pk.life[i] -= dt;
@@ -1762,13 +2316,16 @@ export class GameSimulation {
       return eligible.map((u) => u.id);
     }
 
-    // Guarantee at least 1 core build path card if any core path is still upgradable
-    const cores = eligible.filter((u) => u.track === 'core');
+    const vfxEligible = eligible.filter((u) => u.track === 'vfx');
     const chosen: UpgradeId[] = [];
 
-    if (cores.length > 0) {
-      const pick = cores[(Math.random() * cores.length) | 0];
-      chosen.push(pick.id);
+    // Guarantee 1-2 dazzling VFX upgrades in every 3-card draft so players experience the new arsenal early
+    const vfxQuota = Math.min(vfxEligible.length, Math.random() < 0.68 ? 2 : 1);
+    const vfxPool = vfxEligible.slice();
+    for (let k = 0; k < vfxQuota && vfxPool.length > 0; k++) {
+      const idx = (Math.random() * vfxPool.length) | 0;
+      chosen.push(vfxPool[idx].id);
+      vfxPool.splice(idx, 1);
     }
 
     const pool = eligible.filter((u) => !chosen.includes(u.id));

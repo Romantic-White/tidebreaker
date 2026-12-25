@@ -6,7 +6,6 @@ export interface ThemePalette {
   readonly code: string;
   readonly enName: string;
   readonly zhName: string;
-  readonly tagline: string;
   readonly styleMode: number; // 0=bloom, 1=corona, 2=umbra, 3=fibre
   readonly wireframeEnemies: boolean;
 
@@ -58,7 +57,6 @@ export const THEMES: readonly ThemePalette[] = [
     code: '01',
     enName: 'BLOOM',
     zhName: '点阵',
-    tagline: '深绯夜幕 · 玫粉潮涌 · 脉冲边界',
     styleMode: 0,
     wireframeEnemies: false,
     bgInner: [0.09, 0.02, 0.06, 1.0],
@@ -104,7 +102,6 @@ export const THEMES: readonly ThemePalette[] = [
     code: '02',
     enName: 'CORONA',
     zhName: '星冕',
-    tagline: '紫靛深空 · 珊瑚橘潮 · 青白贯穿光束',
     styleMode: 1,
     wireframeEnemies: false,
     bgInner: [0.06, 0.035, 0.14, 1.0],
@@ -150,7 +147,6 @@ export const THEMES: readonly ThemePalette[] = [
     code: '03',
     enName: 'UMBRA',
     zhName: '日蚀',
-    tagline: '黑曜星环 · 白金空心线框 · 琥珀流光',
     styleMode: 2,
     wireframeEnemies: true,
     bgInner: [0.045, 0.04, 0.032, 1.0],
@@ -196,7 +192,6 @@ export const THEMES: readonly ThemePalette[] = [
     code: '04',
     enName: 'FIBRE',
     zhName: '弦面',
-    tagline: '深青藏蓝 · 碧青方阵 · 荧光黄绿针雨与粉红传染',
     styleMode: 3,
     wireframeEnemies: false,
     bgInner: [0.015, 0.075, 0.1, 1.0],
