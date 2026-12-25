@@ -202,7 +202,7 @@ export class GameSimulation {
   // Progression & Wave/Boss Cadence
   level = 1;
   xp = 0;
-  xpToNext = 240;
+  xpToNext = 115;
   kills = 0;
   wave = 1;
   waveElapsed = 0;
@@ -359,7 +359,7 @@ export class GameSimulation {
       maxHp: 100,
       hpRegen: 0,
       xp: 0,
-      xpToNext: 240,
+      xpToNext: 115,
       level: 1,
       kills: 0,
       shards: 0,
@@ -450,11 +450,12 @@ export class GameSimulation {
       }
       return 1;
     }
-    const timeProg = cfg.durationSec > 0 ? this.waveElapsed / cfg.durationSec : 0;
-    const scaledKillTarget = cfg.killTarget * 4;
-    const killProg = scaledKillTarget > 0 ? this.waveKills / scaledKillTarget : 0;
-    const effKillProg = this.waveElapsed >= 10 ? killProg : Math.min(0.88, killProg * 0.88);
-    return Math.max(0, Math.min(1, Math.max(timeProg, effKillProg)));
+    const killFrac = cfg.killTarget > 0 ? Math.min(1, this.waveKills / cfg.killTarget) : 0;
+    const effDuration = Math.max(
+      cfg.minDurationSec,
+      cfg.durationSec - (cfg.durationSec - cfg.minDurationSec) * killFrac,
+    );
+    return Math.max(0, Math.min(1, this.waveElapsed / Math.max(1, effDuration)));
   }
 
   getHudSnapshot(): HudSnapshot {
@@ -589,7 +590,7 @@ export class GameSimulation {
 
     this.level = 1;
     this.xp = 0;
-    this.xpToNext = 240;
+    this.xpToNext = 115;
     this.kills = 0;
     this.wave = 1;
     this.waveElapsed = 0;
@@ -1094,10 +1095,12 @@ export class GameSimulation {
         }
       } else {
         this.waveElapsed += dt;
-        const timeProg = waveCfg.durationSec > 0 ? this.waveElapsed / waveCfg.durationSec : 0;
-        const scaledKillTarget = waveCfg.killTarget * 4;
-        const killProg = scaledKillTarget > 0 ? this.waveKills / scaledKillTarget : 0;
-        if (timeProg >= 1 || (this.waveElapsed >= 10 && killProg >= 1)) {
+        const killFrac = waveCfg.killTarget > 0 ? Math.min(1, this.waveKills / waveCfg.killTarget) : 0;
+        const effDuration = Math.max(
+          waveCfg.minDurationSec,
+          waveCfg.durationSec - (waveCfg.durationSec - waveCfg.minDurationSec) * killFrac,
+        );
+        if (this.waveElapsed >= effDuration) {
           this.wave += 1;
           this.waveElapsed = 0;
           this.waveKills = 0;
@@ -1853,25 +1856,25 @@ export class GameSimulation {
           coreY = y;
         } else if (kind === ENEMY_HEAVY) {
           const a = Math.random() * Math.PI * 2;
-          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 12, 1);
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 22, 1);
         } else if (kind === ENEMY_PULSE) {
           const a = Math.random() * Math.PI * 2;
-          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 7, 1);
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 16, 1);
         } else if (kind === ENEMY_SPLITTER) {
           const a = Math.random() * Math.PI * 2;
-          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 6, 1);
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 14, 1);
         } else if (kind === ENEMY_MITE) {
-          if (Math.random() < 0.1) {
+          if (Math.random() < 0.16) {
             const a = Math.random() * Math.PI * 2;
-            this.pickups.spawn(x, y, Math.cos(a) * 45, Math.sin(a) * 45, 1.0, 0);
+            this.pickups.spawn(x, y, Math.cos(a) * 45, Math.sin(a) * 45, 2.5, 0);
           }
         } else {
-          // Fewer, richer XP crystals keep floor clutter low while preserving brisk leveling pace
-          const dropChance = e.count > 2400 ? 0.07 : e.count > 900 ? 0.1 : 0.14;
+          // Balanced XP crystal drops for brisk early leveling without flooding the floor
+          const dropChance = e.count > 2200 ? 0.13 : e.count > 900 ? 0.19 : 0.25;
           if (Math.random() < dropChance) {
             const a = Math.random() * Math.PI * 2;
             const spd = 40 + Math.random() * 65;
-            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 5.2, 0);
+            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 4.4, 0);
           }
         }
       }
@@ -1935,13 +1938,13 @@ export class GameSimulation {
     // Push & damage surrounding swarm on boss explosion (direct linear scan post-compaction)
     this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.metaBonuses.damageMult, 680, true);
 
-    // Shower of rich XP + repair crystal
-    for (let k = 0; k < 14; k++) {
-      const a = (k / 14) * Math.PI * 2 + Math.random() * 0.2;
-      const spd = 120 + Math.random() * 150;
-      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 16, 1);
+    // Generous shower of rich XP + repair crystal on Boss kill
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + Math.random() * 0.2;
+      const spd = 120 + Math.random() * 155;
+      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 32, 1);
     }
-    this.pickups.spawn(cx, cy, 0, 0, 32, 2);
+    this.pickups.spawn(cx, cy, 0, 0, 35, 2);
 
     if (!this.endless && this.wave >= CAMPAIGN_FINAL_WAVE) {
       this.mode = 'victory';
@@ -2249,7 +2252,7 @@ export class GameSimulation {
     const pk = this.pickups;
     const px = this.player.x;
     const py = this.player.y;
-    const magnetR = 135 * this.metaBonuses.pickupRadiusMult * Math.pow(1.38, this.build.magnet);
+    const magnetR = 175 * this.metaBonuses.pickupRadiusMult * Math.pow(1.38, this.build.magnet);
     const magnetR2 = magnetR * magnetR;
     const xpMult = this.metaBonuses.xpGainMult * Math.pow(1.15, this.build.magnet);
 
@@ -2297,7 +2300,7 @@ export class GameSimulation {
       this.xp -= this.xpToNext;
       this.level += 1;
       const lvIdx = this.level - 1;
-      this.xpToNext = Math.round(260 + lvIdx * 135 + lvIdx * lvIdx * 36);
+      this.xpToNext = Math.round(115 + lvIdx * 72 + lvIdx * lvIdx * 18);
       this.audio.playLevelUp();
       const choices = this.rollUpgradeChoices();
       if (choices.length > 0) {

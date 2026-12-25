@@ -34,6 +34,7 @@ export interface WaveConfig {
   readonly isBossWave: boolean;
   readonly wavesUntilBoss: number;
   readonly durationSec: number;
+  readonly minDurationSec: number;
   readonly killTarget: number;
   readonly targetCount: number;
   readonly spawnPerSec: number;
@@ -214,8 +215,11 @@ export function getWaveConfig(waveNumber: number): WaveConfig {
   const wIdx = wave - 1;
   const endlessExtra = Math.max(0, wave - CAMPAIGN_FINAL_WAVE);
 
-  const durationSec = bossWave ? 0 : Math.min(34, 22 + Math.floor(wIdx * 0.7));
-  const killTarget = bossWave ? 0 : Math.round(70 + wIdx * 42 + Math.pow(wIdx, 1.55) * 8);
+  const durationSec = bossWave ? 0 : Math.min(52, 40 + Math.floor(wIdx * 1.2));
+  const minDurationSec = bossWave ? 0 : Math.min(38, 28 + Math.floor(wIdx * 2.5));
+  const killTarget = bossWave
+    ? 0
+    : Math.round(480 + wIdx * 310 + Math.pow(wIdx, 1.5) * 45);
 
   const targetCount = Math.min(
     16500,
@@ -247,6 +251,7 @@ export function getWaveConfig(waveNumber: number): WaveConfig {
     isBossWave: bossWave,
     wavesUntilBoss: getWavesUntilBoss(wave),
     durationSec,
+    minDurationSec,
     killTarget,
     targetCount,
     spawnPerSec,

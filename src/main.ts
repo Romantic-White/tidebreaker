@@ -21,6 +21,7 @@ import {
   MetaHubController,
   renderThemeButtons,
 } from './ui/hud.ts';
+import { initGameTooltips } from './ui/tooltip.ts';
 
 function main(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -38,6 +39,7 @@ function main(): void {
 
   const hud = new HudController();
   const metaHub = new MetaHubController();
+  initGameTooltips();
 
   // Overlays & Controls
   const overlayTitle = document.getElementById('overlay-title')!;

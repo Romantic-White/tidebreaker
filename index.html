@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.3.0</title>
+    <title>万潮破冰 · Tidebreaker v0.3.1</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -33,8 +33,8 @@
               </div>
             </div>
             <div class="sub-stat">
-              <span id="hud-shards" class="shards-pill" title="当前潮晶">◈ 0 潮晶</span>
-              <span id="hud-swarm-count" class="swarm-badge" title="当前敌群数量">0 潮</span>
+              <span id="hud-shards" class="shards-pill" data-tip="当前潮晶（可用于星港永久强化）">◈ 0 潮晶</span>
+              <span id="hud-swarm-count" class="swarm-badge" data-tip="当前战区敌群数量">0 潮</span>
             </div>
           </div>
 
@@ -84,16 +84,16 @@
               <span id="hud-kills" class="kills-label">击破 0</span>
             </div>
             <div class="right-btn-row">
-              <button id="btn-overdrive" class="hud-btn od-btn" type="button" title="深潜过载 (T)">
+              <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="深潜过载 (T) · 满能后开启全武器超频">
                 深潜 · T
               </button>
-              <button id="btn-theme" class="hud-btn" type="button" title="切换视觉主题 (F)">
+              <button id="btn-theme" class="hud-btn" type="button" data-tip="切换视觉主题 (F)">
                 弦面 · F
               </button>
-              <button id="btn-mute" class="hud-btn icon-btn" type="button" title="切换静音 (M)">
+              <button id="btn-mute" class="hud-btn icon-btn" type="button" data-tip="切换音效静音 (M)">
                 声
               </button>
-              <button id="btn-pause" class="hud-btn icon-btn" type="button" title="暂停 (Esc / P)">
+              <button id="btn-pause" class="hud-btn icon-btn" type="button" data-tip="暂停战斗 (Esc / P)">
                 ❚❚
               </button>
             </div>
@@ -189,9 +189,9 @@
           <div class="title-top-row">
             <div class="title-eyebrow">
               <span>万潮破冰 · 星港出击</span>
-              <span id="version-badge" class="ver-pill">v0.3.0</span>
+              <span id="version-badge" class="ver-pill">v0.3.1</span>
             </div>
-            <div id="title-shards-wallet" class="wallet-pill" title="可用于星港永久强化">
+            <div id="title-shards-wallet" class="wallet-pill" data-tip="潮晶结余 · 可在星港永久强化战舰">
               <span class="wallet-glyph">◈</span>
               <strong id="title-shards-value">0</strong>
               <span class="wallet-unit">潮晶</span>
