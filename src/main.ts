@@ -22,6 +22,7 @@ import {
   purchaseMetaUpgrade,
 } from './storage/meta.ts';
 import { commitRunStats, loadRecords, saveRecords } from './storage/records.ts';
+import { SavePayloadData } from './storage/saveTransfer.ts';
 import {
   formatNumber,
   formatTime,
@@ -31,6 +32,7 @@ import {
 } from './ui/hud.ts';
 import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { setRichText } from './ui/richText.ts';
+import { SaveModalController } from './ui/saveModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 
 function main(): void {
@@ -50,6 +52,7 @@ function main(): void {
   const hud = new HudController();
   const metaHub = new MetaHubController();
   const leaderboardModal = new LeaderboardModalController();
+  const saveModal = new SaveModalController();
   initGameTooltips();
 
   const toastNotice = document.getElementById('toast-notice')!;
@@ -241,6 +244,7 @@ function main(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
+    saveModal.close();
     activeRunClaimedShards = 0;
     activeRunId = createRunId();
     lastSettledEntry = null;
@@ -254,7 +258,45 @@ function main(): void {
   function openLeaderboardModal(focusId?: string | null): void {
     audio.unlock();
     metaHub.closeMetaModal();
+    saveModal.close();
     leaderboardModal.open(exportPosterWithToast, focusId);
+  }
+
+  function handleSaveApplied(applied: SavePayloadData): void {
+    metaState = applied.meta;
+    records = applied.records;
+    autoAim = records.autoAim;
+    themeIndex = ((records.themeIndex % THEMES.length) + THEMES.length) % THEMES.length;
+    currentTheme = THEMES[themeIndex];
+
+    applyThemeCss(currentTheme);
+    sim.setTheme(currentTheme);
+    audio.setMuted(records.muted);
+    sim.setWalletShards(metaState.shards);
+
+    renderThemePreviewButtons();
+    syncMuteLabels();
+    syncAutoAimLabels();
+    metaHub.syncTitleHub(metaState);
+    metaHub.refreshMetaModal(metaState);
+
+    // Safely return to synced Title Hub if imported while paused mid-run
+    if (sim.mode !== 'title') {
+      activeRunClaimedShards = 0;
+      lastSettledEntry = null;
+      lastSettledRank = null;
+      hud.reset();
+      sim.startTitleDemo();
+      syncOverlays();
+    }
+    saveModal.close();
+  }
+
+  function openSaveModal(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    saveModal.open(handleSaveApplied, showToast);
   }
 
   function handleMetaPurchase(id: MetaUpgradeId): void {
@@ -383,6 +425,9 @@ function main(): void {
   document.getElementById('btn-meta-start')!.addEventListener('click', startRunWithMeta);
 
   document.getElementById('btn-open-leaderboard')!.addEventListener('click', () => openLeaderboardModal());
+  document.getElementById('btn-open-save')!.addEventListener('click', openSaveModal);
+  document.getElementById('btn-pause-save')!.addEventListener('click', openSaveModal);
+  document.getElementById('btn-close-save')!.addEventListener('click', () => saveModal.close());
   document.getElementById('btn-end-leaderboard')!.addEventListener('click', () =>
     openLeaderboardModal(lastSettledEntry?.id ?? null),
   );
@@ -457,6 +502,14 @@ function main(): void {
   window.addEventListener('keydown', (e) => {
     audio.unlock();
     const code = e.code;
+
+    if (saveModal.isOpen()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        saveModal.close();
+      }
+      return;
+    }
 
     if (leaderboardModal.isOpen()) {
       if (code === 'Escape') {
