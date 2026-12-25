@@ -1,5 +1,14 @@
 import { RGBA, ThemePalette } from '../config/themes.ts';
-import { BULLET_PIERCE, ENEMY_CORE, ENEMY_HEAVY, FLAG_INFECTED } from '../sim/pools.ts';
+import {
+  BULLET_PIERCE,
+  ENEMY_CORE,
+  ENEMY_FAST,
+  ENEMY_HEAVY,
+  ENEMY_MITE,
+  ENEMY_PULSE,
+  ENEMY_SPLITTER,
+  FLAG_INFECTED,
+} from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
 
@@ -39,7 +48,7 @@ export class Canvas2DRenderer implements IRenderer {
     }
   }
 
-  render(sim: GameSimulation, theme: ThemePalette, _input: InputState): void {
+  render(sim: GameSimulation, theme: ThemePalette, input: InputState): void {
     const ctx = this.ctx;
     const w = this.cssWidth;
     const h = this.cssHeight;
@@ -72,8 +81,11 @@ export class Canvas2DRenderer implements IRenderer {
 
     // Enemies (culled)
     const e = sim.enemies;
-    const colNormal = rgbaStr(theme.enemyPrimary, 0.9);
-    const colHeavy = rgbaStr(theme.enemyHeavy, 0.95);
+    const colNormal = rgbaStr(theme.enemyPrimary, 0.92);
+    const colFast = rgbaStr(theme.enemySecondary, 0.95);
+    const colHeavy = rgbaStr(theme.enemyHeavy, 0.96);
+    const colSplitter = rgbaStr(theme.enemySplitter, 0.96);
+    const colPulse = rgbaStr(theme.enemyPulse, 0.96);
     const colInf = rgbaStr(theme.enemyInfected, 1.0);
     const colCore = rgbaStr(theme.coreOuter, 1.0);
 
@@ -91,19 +103,78 @@ export class Canvas2DRenderer implements IRenderer {
       if (kind === ENEMY_CORE) {
         ctx.strokeStyle = colCore;
         ctx.lineWidth = 4;
-        ctx.strokeRect(-sz * 0.75, -sz * 0.75, sz * 1.5, sz * 1.5);
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const hx = Math.cos(a) * sz * 0.85;
+          const hy = Math.sin(a) * sz * 0.85;
+          if (k === 0) ctx.moveTo(hx, hy);
+          else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.stroke();
         ctx.fillStyle = rgbaStr(theme.coreInner, 0.85);
-        ctx.fillRect(-sz * 0.4, -sz * 0.4, sz * 0.8, sz * 0.8);
+        ctx.fillRect(-sz * 0.36, -sz * 0.36, sz * 0.72, sz * 0.72);
       } else {
         const infected = (e.flags[i] & FLAG_INFECTED) !== 0;
-        const col = e.hitFlash[i] > 0.3 ? '#ffffff' : infected ? colInf : kind === ENEMY_HEAVY ? colHeavy : colNormal;
-        if (theme.wireframeEnemies && !infected) {
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 1.6;
-          ctx.strokeRect(-half, -half, sz, sz);
+        const col =
+          e.hitFlash[i] > 0.3
+            ? '#ffffff'
+            : infected
+              ? colInf
+              : kind === ENEMY_HEAVY
+                ? colHeavy
+                : kind === ENEMY_FAST
+                  ? colFast
+                  : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
+                    ? colSplitter
+                    : kind === ENEMY_PULSE
+                      ? colPulse
+                      : colNormal;
+        const wire = theme.wireframeEnemies && !infected;
+        ctx.fillStyle = col;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = kind === ENEMY_HEAVY ? 2.6 : 1.8;
+
+        if (kind === ENEMY_FAST) {
+          ctx.beginPath();
+          ctx.moveTo(sz * 0.72, 0);
+          ctx.lineTo(-sz * 0.55, sz * 0.44);
+          ctx.lineTo(-sz * 0.55, -sz * 0.44);
+          ctx.closePath();
+          if (wire) ctx.stroke();
+          else ctx.fill();
+        } else if (kind === ENEMY_HEAVY) {
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * half * 1.1;
+            const hy = Math.sin(a) * half * 1.1;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          if (wire) ctx.stroke();
+          else ctx.fill();
+        } else if (kind === ENEMY_SPLITTER || kind === ENEMY_MITE) {
+          ctx.beginPath();
+          ctx.moveTo(half * 1.25, 0);
+          ctx.lineTo(0, half * 0.92);
+          ctx.lineTo(-half * 1.25, 0);
+          ctx.lineTo(0, -half * 0.92);
+          ctx.closePath();
+          if (wire) ctx.stroke();
+          else ctx.fill();
+        } else if (kind === ENEMY_PULSE) {
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 0.98, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 0.4, 0, Math.PI * 2);
+          ctx.fill();
         } else {
-          ctx.fillStyle = col;
-          ctx.fillRect(-half, -half, sz, sz);
+          if (wire) ctx.strokeRect(-half, -half, sz, sz);
+          else ctx.fillRect(-half, -half, sz, sz);
         }
       }
       ctx.restore();
@@ -143,6 +214,27 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.beginPath();
       ctx.arc(blades.x[i], blades.y[i], 9, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Aim guide & mouse reticle
+    if (sim.mode === 'playing') {
+      const p = sim.player;
+      ctx.strokeStyle = rgbaStr(theme.playerGlow, 0.35);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 12]);
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(p.angle) * 26, p.y + Math.sin(p.angle) * 26);
+      ctx.lineTo(p.x + Math.cos(p.angle) * 168, p.y + Math.sin(p.angle) * 168);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (input.useMouseAim) {
+        ctx.strokeStyle = rgbaStr(theme.playerGlow, 0.75);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(input.mouseWorldX, input.mouseWorldY, 13, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Player chevron

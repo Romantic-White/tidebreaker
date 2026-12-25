@@ -41,10 +41,8 @@ function main(): void {
   const btnPauseMute = document.getElementById('btn-pause-mute')!;
   const btnPauseTheme = document.getElementById('btn-pause-theme')!;
   const versionBadge = document.getElementById('version-badge')!;
-  const backendBadge = document.getElementById('backend-badge')!;
 
   versionBadge.textContent = `v${APP_VERSION}`;
-  backendBadge.textContent = renderer.backend === 'webgl2' ? 'WebGL2 Instanced' : 'Canvas2D Fallback';
 
   let activeDraftChoices: UpgradeId[] = [];
 
@@ -178,20 +176,20 @@ function main(): void {
     renderTitleRecords();
 
     if (won) {
-      endEyebrow.textContent = '破冰达成 · FIVE CORES SHATTERED';
+      endEyebrow.textContent = '破冰达成';
       endTitle.textContent = '五潮俱破';
-      endDesc.textContent = '全部 5 枚装甲潮核已被瓦解。你可以就此凯旋，或直接潜入无上限的无尽深潜模式。';
+      endDesc.textContent = '全部 5 枚装甲潮核已被瓦解。你可以就此凯旋，或继续潜入无尽深潜。';
       btnEndless.classList.remove('hidden');
     } else {
       endEyebrow.textContent = sim.endless ? '无尽深潜终结' : '舰体失压';
       endTitle.textContent = '航行终止';
-      endDesc.textContent = `本局止步于潮核 ${sim.coresDestroyed} / ${sim.endless ? '∞' : TOTAL_CORES_TO_WIN}，战绩已载入本地记录。`;
+      endDesc.textContent = `本局击破潮核 ${sim.coresDestroyed} / ${sim.endless ? '∞' : TOTAL_CORES_TO_WIN}。`;
       btnEndless.classList.add('hidden');
     }
 
     const maxMult = Math.max(1, 1 + Math.floor(sim.maxChain / 12));
     endStats.innerHTML = `
-      <div class="end-stat-box"><span class="end-stat-label">击破方块</span><span class="end-stat-value">${formatNumber(sim.kills)}</span></div>
+      <div class="end-stat-box"><span class="end-stat-label">击破敌群</span><span class="end-stat-value">${formatNumber(sim.kills)}</span></div>
       <div class="end-stat-box"><span class="end-stat-label">生存时长</span><span class="end-stat-value">${formatTime(sim.runTime)}</span></div>
       <div class="end-stat-box"><span class="end-stat-label">最高连锁</span><span class="end-stat-value">x${maxMult}</span></div>
       <div class="end-stat-box"><span class="end-stat-label">击破潮核</span><span class="end-stat-value">${sim.coresDestroyed}</span></div>

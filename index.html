@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.1.1</title>
+    <title>万潮破冰 · Tidebreaker v0.2.0</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -30,7 +30,7 @@
             </div>
             <div class="sub-stat">
               <span id="hud-cores" class="cores-label">潮核 0 / 5</span>
-              <span id="hud-swarm-count" class="swarm-badge" title="同屏潮群活跃单位数">0</span>
+              <span id="hud-swarm-count" class="swarm-badge" title="当前潮群数量">0</span>
             </div>
           </div>
 
@@ -59,7 +59,7 @@
               <button id="btn-overdrive" class="hud-btn od-btn" type="button" title="深潜过载 (T)">
                 深潜 · T
               </button>
-              <button id="btn-theme" class="hud-btn" type="button" title="实时切换视觉主题 (F)">
+              <button id="btn-theme" class="hud-btn" type="button" title="切换视觉主题 (F)">
                 弦面 · F
               </button>
               <button id="btn-mute" class="hud-btn icon-btn" type="button" title="切换静音 (M)">
@@ -144,20 +144,19 @@
         <div class="title-card">
           <div class="title-header">
             <div class="title-eyebrow">
-              <span>WEBGL2 SWARM ACTION</span>
-              <span id="version-badge" class="ver-pill">v0.1.1</span>
-              <span id="backend-badge" class="ver-pill subtle">WebGL2</span>
+              <span>几何潮汐破冰</span>
+              <span id="version-badge" class="ver-pill">v0.2.0</span>
             </div>
             <h1 class="game-title">万潮破冰</h1>
             <div class="game-subtitle">TIDEBREAKER</div>
             <p class="game-desc">
-              穿行万级几何方阵潮汐，构筑传染链爆、极光贯穿与等离子旋刃，击破五枚潮核或坠入无尽深潜。
+              穿行几何潮汐，迎战各色异形方阵，构筑传染链爆、极光贯穿与旋刃阵列，击破五枚潮核。
             </p>
           </div>
 
           <div class="theme-preview-section">
             <div class="section-header">
-              <div class="section-label">实时主题预览 · 按 F 随时切换</div>
+              <div class="section-label">视觉主题 · 按 F 随时切换</div>
               <div id="title-theme-tagline" class="theme-tagline"></div>
             </div>
             <div id="title-theme-grid" class="theme-grid"></div>
@@ -192,8 +191,8 @@
       <!-- Pause Modal -->
       <div id="overlay-pause" class="overlay overlay-modal hidden">
         <div class="modal-panel compact-panel">
-          <div class="modal-eyebrow">系统挂起</div>
-          <h2 class="modal-title">已暂停</h2>
+          <div class="modal-eyebrow">万潮破冰</div>
+          <h2 class="modal-title">暂停</h2>
           <div class="modal-btn-col">
             <button id="btn-resume" class="primary-btn" type="button">继续破冰</button>
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>

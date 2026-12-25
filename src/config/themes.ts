@@ -18,6 +18,8 @@ export interface ThemePalette {
   readonly enemyPrimary: RGBA;
   readonly enemySecondary: RGBA;
   readonly enemyHeavy: RGBA;
+  readonly enemySplitter: RGBA;
+  readonly enemyPulse: RGBA;
   readonly enemyInfected: RGBA;
   readonly coreOuter: RGBA;
   readonly coreInner: RGBA;
@@ -61,8 +63,10 @@ export const THEMES: readonly ThemePalette[] = [
     gridColor: [0.95, 0.22, 0.56, 0.16],
     boundaryColor: [1.0, 0.2, 0.58, 0.9],
     enemyPrimary: [1.0, 0.24, 0.55, 0.94],
-    enemySecondary: [1.0, 0.48, 0.72, 0.94],
-    enemyHeavy: [0.92, 0.12, 0.38, 0.96],
+    enemySecondary: [1.0, 0.54, 0.68, 0.95],
+    enemyHeavy: [0.88, 0.14, 0.36, 0.98],
+    enemySplitter: [1.0, 0.76, 0.32, 0.97],
+    enemyPulse: [0.76, 0.38, 1.0, 0.97],
     enemyInfected: [1.0, 0.08, 0.92, 1.0],
     coreOuter: [1.0, 0.3, 0.65, 1.0],
     coreInner: [1.0, 0.9, 0.96, 1.0],
@@ -102,8 +106,10 @@ export const THEMES: readonly ThemePalette[] = [
     gridColor: [0.46, 0.34, 0.95, 0.18],
     boundaryColor: [1.0, 0.48, 0.26, 0.92],
     enemyPrimary: [1.0, 0.42, 0.22, 0.94],
-    enemySecondary: [1.0, 0.64, 0.28, 0.94],
-    enemyHeavy: [0.95, 0.24, 0.24, 0.96],
+    enemySecondary: [1.0, 0.7, 0.28, 0.95],
+    enemyHeavy: [0.94, 0.22, 0.26, 0.98],
+    enemySplitter: [0.42, 0.92, 1.0, 0.97],
+    enemyPulse: [0.78, 0.46, 1.0, 0.97],
     enemyInfected: [1.0, 0.22, 0.78, 1.0],
     coreOuter: [1.0, 0.56, 0.24, 1.0],
     coreInner: [0.75, 0.98, 1.0, 1.0],
@@ -143,8 +149,10 @@ export const THEMES: readonly ThemePalette[] = [
     gridColor: [0.95, 0.74, 0.28, 0.2],
     boundaryColor: [0.98, 0.76, 0.3, 0.92],
     enemyPrimary: [0.96, 0.94, 0.88, 0.95],
-    enemySecondary: [0.98, 0.78, 0.34, 0.95],
-    enemyHeavy: [1.0, 0.62, 0.2, 0.98],
+    enemySecondary: [0.98, 0.82, 0.38, 0.96],
+    enemyHeavy: [1.0, 0.64, 0.22, 0.98],
+    enemySplitter: [1.0, 0.94, 0.62, 0.98],
+    enemyPulse: [0.98, 0.54, 0.28, 0.98],
     enemyInfected: [1.0, 0.46, 0.18, 1.0],
     coreOuter: [1.0, 0.78, 0.3, 1.0],
     coreInner: [1.0, 0.98, 0.92, 1.0],
@@ -184,8 +192,10 @@ export const THEMES: readonly ThemePalette[] = [
     gridColor: [0.1, 0.84, 0.78, 0.16],
     boundaryColor: [0.14, 0.92, 0.84, 0.9],
     enemyPrimary: [0.09, 0.88, 0.8, 0.94],
-    enemySecondary: [0.24, 0.96, 0.76, 0.94],
-    enemyHeavy: [0.06, 0.64, 0.82, 0.96],
+    enemySecondary: [0.3, 0.98, 0.74, 0.96],
+    enemyHeavy: [0.14, 0.58, 0.96, 0.98],
+    enemySplitter: [0.74, 1.0, 0.36, 0.97],
+    enemyPulse: [0.56, 0.52, 1.0, 0.97],
     enemyInfected: [1.0, 0.2, 0.62, 1.0],
     coreOuter: [0.22, 0.98, 0.9, 1.0],
     coreInner: [0.88, 1.0, 0.38, 1.0],

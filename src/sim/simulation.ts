@@ -9,6 +9,9 @@ import {
   ENEMY_CORE,
   ENEMY_FAST,
   ENEMY_HEAVY,
+  ENEMY_MITE,
+  ENEMY_PULSE,
+  ENEMY_SPLITTER,
   ENEMY_STANDARD,
   EnemyPool,
   FLAG_INFECTED,
@@ -74,6 +77,8 @@ export interface BuildLevels {
 }
 
 const MAX_DETONATIONS_PER_FRAME = 140;
+const MAX_SPLITS_PER_FRAME = 48;
+const MAX_PULSE_DEATHS_PER_FRAME = 32;
 
 export class GameSimulation {
   mode: GameMode = 'title';
@@ -94,11 +99,11 @@ export class GameSimulation {
   // Progression
   level = 1;
   xp = 0;
-  xpToNext = 55;
+  xpToNext = 260;
   kills = 0;
   phaseIndex = 0;
   coresDestroyed = 0;
-  coreCountdown = 38;
+  coreCountdown = 42;
   activeCoreIndex = -1;
 
   // Chain & Overdrive
@@ -169,6 +174,12 @@ export class GameSimulation {
 
   // Pre-allocated scratch buffers (zero GC)
   private readonly detonateQueue = new Int32Array(MAX_DETONATIONS_PER_FRAME);
+  private readonly splitQueueX = new Float32Array(MAX_SPLITS_PER_FRAME);
+  private readonly splitQueueY = new Float32Array(MAX_SPLITS_PER_FRAME);
+  private splitQueueCount = 0;
+  private readonly pulseDeathX = new Float32Array(MAX_PULSE_DEATHS_PER_FRAME);
+  private readonly pulseDeathY = new Float32Array(MAX_PULSE_DEATHS_PER_FRAME);
+  private pulseDeathCount = 0;
   private readonly bladeX = new Float32Array(12);
   private readonly bladeY = new Float32Array(12);
   private bladeCountActive = 0;
@@ -217,16 +228,17 @@ export class GameSimulation {
     this.build.multishot = 1;
     this.build.fireRate = 1;
     this.overdriveCharge = 68;
-    this.wallTimer = 1.8;
-    // Seed a rich surrounding neon tidal swarm visible immediately around the title card
-    this.seedInitialSwarm(1800, 170, 960);
+    this.wallTimer = 2.0;
+    this.demoDashTimer = 4.6;
+    // Seed a rich surrounding multi-shape neon swarm around the title card
+    this.seedInitialSwarm(1400, 170, 900);
   }
 
   startNewRun(): void {
     this.resetCommon();
     this.mode = 'playing';
-    this.wallTimer = 2.6;
-    this.seedInitialSwarm(480, 260, 820);
+    this.wallTimer = 3.2;
+    this.seedInitialSwarm(240, 300, 860);
     this.onBanner?.('01 初潮', '破冰行动启动 · 击破五枚潮核');
   }
 
@@ -237,7 +249,7 @@ export class GameSimulation {
     this.player.invulnTimer = 1.6;
     const phase = getPhaseConfig(this.phaseIndex);
     this.coreCountdown = phase.coreDelay;
-    this.onBanner?.(phase.label, '进入无尽深潜 · 潮群密度无上限攀升');
+    this.onBanner?.(phase.label, '进入无尽深潜 · 潮汐持续涌动');
   }
 
   private resetCommon(): void {
@@ -252,12 +264,14 @@ export class GameSimulation {
 
     this.level = 1;
     this.xp = 0;
-    this.xpToNext = 52;
+    this.xpToNext = 260;
     this.kills = 0;
     this.phaseIndex = 0;
     this.coresDestroyed = 0;
     this.coreCountdown = getPhaseConfig(0).coreDelay;
     this.activeCoreIndex = -1;
+    this.splitQueueCount = 0;
+    this.pulseDeathCount = 0;
 
     this.chainCount = 0;
     this.maxChain = 0;
@@ -311,41 +325,13 @@ export class GameSimulation {
   }
 
   private seedInitialSwarm(count: number, minR: number, maxR: number): void {
-    const phase = getPhaseConfig(this.phaseIndex);
+    const phase = getPhaseConfig(this.mode === 'title' ? 1 : this.phaseIndex);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = minR + Math.random() * (maxR - minR);
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      const roll = Math.random();
-      let kind = ENEMY_STANDARD;
-      let size = 10 + Math.random() * 4.5;
-      let hp = phase.enemyHp;
-      let spd = phase.enemySpeed * (0.9 + Math.random() * 0.25);
-      if (roll < phase.fastChance) {
-        kind = ENEMY_FAST;
-        size = 8.5 + Math.random() * 2.5;
-        hp *= 0.72;
-        spd *= 1.32;
-      } else if (roll < phase.fastChance + phase.heavyChance) {
-        kind = ENEMY_HEAVY;
-        size = 15.5 + Math.random() * 3;
-        hp *= 2.3;
-        spd *= 0.78;
-      }
-      this.enemies.spawn(
-        x,
-        y,
-        0,
-        0,
-        size,
-        hp,
-        spd,
-        kind,
-        Math.random(),
-        Math.random() * Math.PI * 2,
-        (Math.random() - 0.5) * 3.2,
-      );
+      this.spawnSingleEnemy(x, y, phase);
     }
   }
 
@@ -438,7 +424,46 @@ export class GameSimulation {
     // 10. Compact dead enemies, award kills/XP/cores & spawn bursts
     this.sweepDeadEnemies(isDemo);
 
-    // 11. Spawn any deferred Tide Core escort rings safely after compaction
+    // 11. Resolve deferred post-compaction spawns & AoE pulses safely
+    if (this.pulseDeathCount > 0) {
+      const pCol = this.theme.enemyPulse;
+      const pulseDmg = (14 + this.phaseIndex * 6) * this.getChainDamageBonus();
+      for (let p = 0; p < this.pulseDeathCount; p++) {
+        const px = this.pulseDeathX[p];
+        const py = this.pulseDeathY[p];
+        this.shockwaves.spawn(px, py, 14, 132, 12, 0.34, pCol[0], pCol[1], pCol[2], 0.9);
+        this.carveLinearRadius(px, py, 124, pulseDmg, 320, false);
+      }
+      this.pulseDeathCount = 0;
+    }
+
+    if (this.splitQueueCount > 0) {
+      const phase = getPhaseConfig(isDemo ? 1 : this.phaseIndex);
+      for (let s = 0; s < this.splitQueueCount; s++) {
+        const sx = this.splitQueueX[s];
+        const sy = this.splitQueueY[s];
+        const mites = 4 + (s & 1); // 4 or 5 tiny fast shard-mites
+        for (let m = 0; m < mites; m++) {
+          const ma = (m / mites) * Math.PI * 2 + Math.random() * 0.5;
+          const burst = 220 + Math.random() * 110;
+          this.enemies.spawn(
+            sx + Math.cos(ma) * 10,
+            sy + Math.sin(ma) * 10,
+            Math.cos(ma) * burst,
+            Math.sin(ma) * burst,
+            7.4 + Math.random() * 1.4,
+            Math.max(6, phase.enemyHp * 0.42),
+            phase.enemySpeed * 1.48,
+            ENEMY_MITE,
+            Math.random(),
+            ma,
+            (Math.random() - 0.5) * 7.0,
+          );
+        }
+      }
+      this.splitQueueCount = 0;
+    }
+
     if (this.pendingCorePulse) {
       this.pendingCorePulse = false;
       const phase = getPhaseConfig(this.phaseIndex);
@@ -764,20 +789,44 @@ export class GameSimulation {
   private spawnSingleEnemy(x: number, y: number, phase: ReturnType<typeof getPhaseConfig>): void {
     const roll = Math.random();
     let kind = ENEMY_STANDARD;
-    let size = 10 + Math.random() * 4.5;
+    let size = 10 + Math.random() * 3.8;
     let hp = phase.enemyHp;
-    let spd = phase.enemySpeed * (0.9 + Math.random() * 0.25);
+    let spd = phase.enemySpeed * (0.9 + Math.random() * 0.22);
+    let angVel = (Math.random() - 0.5) * 3.4;
 
-    if (roll < phase.fastChance) {
+    const cFast = phase.fastChance;
+    const cHeavy = cFast + phase.heavyChance;
+    const cSplit = cHeavy + phase.splitterChance;
+    const cPulse = cSplit + phase.pulseChance;
+
+    if (roll < cFast) {
+      // 锋刃三角 (Dart Triangle): fast flanking charger with dash-lunge
       kind = ENEMY_FAST;
-      size = 8.4 + Math.random() * 2.4;
-      hp *= 0.72;
-      spd *= 1.34;
-    } else if (roll < phase.fastChance + phase.heavyChance) {
+      size = 13.5 + Math.random() * 2.5;
+      hp *= 0.85;
+      spd *= 1.38;
+      angVel = 0;
+    } else if (roll < cHeavy) {
+      // 重甲六棱 (Hex Bastion): chunky armored hexagon (~2.2x size), high HP & knockback resist
       kind = ENEMY_HEAVY;
-      size = 15.5 + Math.random() * 3.2;
-      hp *= 2.35;
-      spd *= 0.78;
+      size = 24 + Math.random() * 4.5;
+      hp *= 3.8;
+      spd *= 0.68;
+      angVel = (Math.random() - 0.5) * 1.1;
+    } else if (roll < cSplit) {
+      // 裂变菱晶 (Splitter Diamond): medium-large diamond (~1.6x size), splits into 4-5 fast mites
+      kind = ENEMY_SPLITTER;
+      size = 18.5 + Math.random() * 3.0;
+      hp *= 1.85;
+      spd *= 0.96;
+      angVel = (Math.random() - 0.5) * 2.2;
+    } else if (roll < cPulse) {
+      // 脉动圆环 (Pulse Orb): circular ring (~1.5x size), periodic shockwave + death AoE blast
+      kind = ENEMY_PULSE;
+      size = 18 + Math.random() * 3.0;
+      hp *= 2.1;
+      spd *= 0.88;
+      angVel = (Math.random() - 0.5) * 1.8;
     }
 
     this.enemies.spawn(
@@ -791,7 +840,7 @@ export class GameSimulation {
       kind,
       Math.random(),
       Math.random() * Math.PI * 2,
-      (Math.random() - 0.5) * 3.6,
+      angVel,
     );
   }
 
@@ -879,8 +928,8 @@ export class GameSimulation {
     const pierceCount = 1 + pierceLv * 2 + (pierceLv >= 4 ? (pierceLv - 3) : 0) + (this.overdriveActive ? 3 : 0);
     const baseDmg = (18 + pierceLv * 5 + this.level * 1.4) * this.getChainDamageBonus();
     const coreBonus = 1 + pierceLv * 0.22;
-    const length = isHeavyBeam ? 44 + pierceLv * 4 : 30 + pierceLv * 2;
-    const width = isHeavyBeam ? 6.2 + pierceLv * 0.55 : 4.4;
+    const length = isHeavyBeam ? 64 + pierceLv * 5 : 44 + pierceLv * 3.5;
+    const width = isHeavyBeam ? 12.5 + pierceLv * 0.9 : 9.2 + pierceLv * 0.6;
 
     const half = (count - 1) * 0.5;
     for (let i = 0; i < count; i++) {
@@ -941,13 +990,14 @@ export class GameSimulation {
         continue;
       }
 
-      // Check 2 sample points along fast bullet segment (midpoint + tip)
-      const bWidth = b.width[i] * 0.75;
+      // Check 3 sample points along fast bullet segment with generous hit radius
+      const bWidth = b.width[i] * 0.9 + 3.2;
       let removed = false;
 
-      for (let sub = 0; sub < 2 && !removed; sub++) {
-        const px = sub === 0 ? (prevX + nx) * 0.5 : nx;
-        const py = sub === 0 ? (prevY + ny) * 0.5 : ny;
+      for (let sub = 0; sub < 3 && !removed; sub++) {
+        const frac = (sub + 1) / 3;
+        const px = prevX + (nx - prevX) * frac;
+        const py = prevY + (ny - prevY) * frac;
         const cx = this.grid.cellX(px);
         const cy = this.grid.cellY(py);
         const minX = cx > 0 ? cx - 1 : 0;
@@ -961,12 +1011,12 @@ export class GameSimulation {
             let e = head[row | gx];
             while (e !== -1) {
               if (ehp[e] > 0 && eid[e] !== b.lastHitId[i]) {
-                const hitR = esize[e] * 0.78 + bWidth;
+                const hitR = esize[e] * 0.84 + bWidth;
                 const dx = ex[e] - px;
                 const dy = ey[e] - py;
                 if (dx * dx + dy * dy <= hitR * hitR) {
-                  const dmg =
-                    ekind[e] === ENEMY_CORE ? b.damage[i] * b.coreBonus[i] : b.damage[i];
+                  const isArmored = ekind[e] === ENEMY_CORE || ekind[e] === ENEMY_HEAVY;
+                  const dmg = isArmored ? b.damage[i] * b.coreBonus[i] : b.damage[i];
                   ehp[e] -= dmg;
                   eflash[e] = 1.0;
                   b.lastHitId[i] = eid[e];
@@ -1055,8 +1105,9 @@ export class GameSimulation {
               eflash[e] = 1.0;
               if (knockback > 0 && ekind[e] !== ENEMY_CORE && d2 > 0.1) {
                 const invD = 1 / Math.sqrt(d2);
-                evx[e] += dx * invD * knockback;
-                evy[e] += dy * invD * knockback;
+                const kbResist = ekind[e] === ENEMY_HEAVY ? 0.22 : ekind[e] === ENEMY_PULSE ? 0.65 : 1.0;
+                evx[e] += dx * invD * knockback * kbResist;
+                evy[e] += dy * invD * knockback * kbResist;
               }
               if (infect && (eflags[e] & FLAG_INFECTED) === 0 && d2 <= r2) {
                 this.infectEnemy(e, 1);
@@ -1200,6 +1251,7 @@ export class GameSimulation {
   private sweepDeadEnemies(isDemo: boolean): void {
     const e = this.enemies;
     let killsThisFrame = 0;
+    let bonusOverdrive = 0;
     let coreShattered = false;
     let coreX = 0;
     let coreY = 0;
@@ -1215,17 +1267,43 @@ export class GameSimulation {
 
       killsThisFrame++;
 
+      // Archetype on-death special behaviors (queued cleanly for post-compaction pass)
+      if (kind === ENEMY_SPLITTER && this.splitQueueCount < MAX_SPLITS_PER_FRAME) {
+        this.splitQueueX[this.splitQueueCount] = x;
+        this.splitQueueY[this.splitQueueCount] = y;
+        this.splitQueueCount++;
+      } else if (kind === ENEMY_PULSE && this.pulseDeathCount < MAX_PULSE_DEATHS_PER_FRAME) {
+        this.pulseDeathX[this.pulseDeathCount] = x;
+        this.pulseDeathY[this.pulseDeathCount] = y;
+        this.pulseDeathCount++;
+      } else if (kind === ENEMY_HEAVY) {
+        bonusOverdrive += 3.2;
+      }
+
       // Burst shards (budgeted so 500-kill chain cascades stay crisp at 60fps)
       if (particleBudget > 0) {
-        const shards = kind === ENEMY_CORE ? 42 : wasInfected ? 4 : 2;
+        const shards =
+          kind === ENEMY_CORE
+            ? 42
+            : kind === ENEMY_HEAVY || kind === ENEMY_SPLITTER || kind === ENEMY_PULSE
+              ? 6
+              : wasInfected
+                ? 4
+                : 2;
         const col =
           kind === ENEMY_CORE
             ? this.theme.coreInner
             : wasInfected
               ? this.theme.enemyInfected
-              : e.colorMix[i] > 0.5
-                ? this.theme.enemySecondary
-                : this.theme.enemyPrimary;
+              : kind === ENEMY_HEAVY
+                ? this.theme.enemyHeavy
+                : kind === ENEMY_SPLITTER
+                  ? this.theme.enemySplitter
+                  : kind === ENEMY_PULSE
+                    ? this.theme.enemyPulse
+                    : e.colorMix[i] > 0.5
+                      ? this.theme.enemySecondary
+                      : this.theme.enemyPrimary;
         for (let s = 0; s < shards && particleBudget > 0; s++) {
           particleBudget--;
           const a = Math.random() * Math.PI * 2;
@@ -1253,21 +1331,27 @@ export class GameSimulation {
           coreShattered = true;
           coreX = x;
           coreY = y;
+        } else if (kind === ENEMY_HEAVY) {
+          const a = Math.random() * Math.PI * 2;
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 12, 1);
+        } else if (kind === ENEMY_PULSE) {
+          const a = Math.random() * Math.PI * 2;
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 7, 1);
+        } else if (kind === ENEMY_SPLITTER) {
+          const a = Math.random() * Math.PI * 2;
+          this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 6, 1);
+        } else if (kind === ENEMY_MITE) {
+          if (Math.random() < 0.1) {
+            const a = Math.random() * Math.PI * 2;
+            this.pickups.spawn(x, y, Math.cos(a) * 45, Math.sin(a) * 45, 1.0, 0);
+          }
         } else {
-          // Drop XP crystals (aggregate slightly when enemy counts are huge)
-          const dropChance = e.count > 4000 ? 0.22 : e.count > 1500 ? 0.42 : 0.65;
+          // Smooth, comfortably paced XP drops from small swarm units
+          const dropChance = e.count > 4000 ? 0.1 : e.count > 1500 ? 0.16 : 0.22;
           if (Math.random() < dropChance) {
-            const xpVal = (kind === ENEMY_HEAVY ? 14 : 6) / dropChance;
             const a = Math.random() * Math.PI * 2;
             const spd = 40 + Math.random() * 65;
-            this.pickups.spawn(
-              x,
-              y,
-              Math.cos(a) * spd,
-              Math.sin(a) * spd,
-              xpVal,
-              kind === ENEMY_HEAVY ? 1 : 0,
-            );
+            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 2.0, 0);
           }
         }
       }
@@ -1294,8 +1378,11 @@ export class GameSimulation {
         this.audio.playChainPop(this.chainCount);
         if (!this.overdriveActive) {
           const chargeRate =
-            (0.42 + this.build.chainAmp * 0.08) * Math.pow(1.24, this.build.overdrive);
-          this.overdriveCharge = Math.min(100, this.overdriveCharge + killsThisFrame * chargeRate);
+            (0.36 + this.build.chainAmp * 0.08) * Math.pow(1.24, this.build.overdrive);
+          this.overdriveCharge = Math.min(
+            100,
+            this.overdriveCharge + killsThisFrame * chargeRate + bonusOverdrive,
+          );
         }
       }
     }
@@ -1321,12 +1408,12 @@ export class GameSimulation {
     this.carveLinearRadius(cx, cy, 360, 120 + this.phaseIndex * 35, 680, true);
 
     // Shower of rich XP + repair crystal
-    for (let k = 0; k < 18; k++) {
-      const a = (k / 18) * Math.PI * 2 + Math.random() * 0.2;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 + Math.random() * 0.2;
       const spd = 120 + Math.random() * 140;
-      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 22, 1);
+      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 14, 1);
     }
-    this.pickups.spawn(cx, cy, 0, 0, 26, 2);
+    this.pickups.spawn(cx, cy, 0, 0, 28, 2);
 
     if (!this.endless && this.coresDestroyed >= TOTAL_CORES_TO_WIN) {
       this.mode = 'victory';
@@ -1419,9 +1506,47 @@ export class GameSimulation {
       const targetSpd = espd[i] * surgeSpeedMult;
 
       // Subtle oceanic swirl component makes hordes move like living currents
-      const swirl = kind === ENEMY_CORE ? 0.06 : 0.22 * swirlDir;
-      const desVx = (nx - ny * swirl) * targetSpd;
-      const desVy = (ny + nx * swirl) * targetSpd;
+      const swirl =
+        kind === ENEMY_CORE || kind === ENEMY_HEAVY
+          ? 0.06
+          : kind === ENEMY_FAST
+            ? 0.34 * swirlDir
+            : 0.22 * swirlDir;
+      let desVx = (nx - ny * swirl) * targetSpd;
+      let desVy = (ny + nx * swirl) * targetSpd;
+
+      // Dart Triangle (锋刃三角): brief telegraph glow -> rapid flanking dash-lunge
+      if (kind === ENEMY_FAST) {
+        const act = e.actionState[i];
+        if (act < 0) {
+          // Telegraph phase: brake slightly & flash brightly before lunging
+          desVx *= 0.35;
+          desVy *= 0.35;
+          eflash[i] = Math.max(eflash[i], 0.55);
+          const nextAct = act + dt;
+          if (nextAct >= 0) {
+            // Launch lunge along facing angle
+            e.actionState[i] = 0.34;
+            const la = Math.atan2(dy, dx);
+            eang[i] = la;
+            evx[i] = Math.cos(la) * targetSpd * 2.75;
+            evy[i] = Math.sin(la) * targetSpd * 2.75;
+          } else {
+            e.actionState[i] = nextAct;
+          }
+        } else if (act > 0) {
+          // Lunge burst
+          e.actionState[i] = Math.max(0, act - dt);
+          desVx = Math.cos(eang[i]) * targetSpd * 2.4;
+          desVy = Math.sin(eang[i]) * targetSpd * 2.4;
+        } else {
+          e.corePulseTimer[i] -= dt;
+          if (e.corePulseTimer[i] <= 0 && d2 < 460 * 460 && d2 > 80 * 80) {
+            e.corePulseTimer[i] = 2.6 + Math.random() * 1.4;
+            e.actionState[i] = -0.36; // 0.36s telegraph
+          }
+        }
+      }
 
       let vx = evx[i] * damp + (desVx - evx[i] * damp) * steerBlend;
       let vy = evy[i] * damp + (desVy - evy[i] * damp) * steerBlend;
@@ -1450,8 +1575,9 @@ export class GameSimulation {
         j = next[j];
       }
 
-      vx += sepX * dt * 16;
-      vy += sepY * dt * 16;
+      const sepWeight = kind === ENEMY_HEAVY ? 0.35 : 1.0;
+      vx += sepX * dt * 16 * sepWeight;
+      vy += sepY * dt * 16 * sepWeight;
 
       let nxPos = x + vx * dt;
       let nyPos = y + vy * dt;
@@ -1467,7 +1593,50 @@ export class GameSimulation {
       ey[i] = nyPos;
       evx[i] = vx;
       evy[i] = vy;
-      eang[i] += eav[i] * dt;
+      if (kind === ENEMY_FAST) {
+        // Point Dart Triangle nose smoothly along travel velocity
+        if (vx * vx + vy * vy > 40) {
+          eang[i] = Math.atan2(vy, vx);
+        }
+      } else {
+        eang[i] += eav[i] * dt;
+      }
+
+      // Pulse Orb (脉动圆环): periodic expanding shockwave ring that pushes nearby swarm & threatens close range
+      if (kind === ENEMY_PULSE) {
+        e.corePulseTimer[i] -= dt;
+        if (e.corePulseTimer[i] <= 0) {
+          e.corePulseTimer[i] = 3.2 + Math.random() * 1.1;
+          const onScreen =
+            Math.abs(nxPos - this.camX) < this.viewHalfW + 120 &&
+            Math.abs(nyPos - this.camY) < this.viewHalfH + 120;
+          if (onScreen) {
+            const pc = this.theme.enemyPulse;
+            this.shockwaves.spawn(nxPos, nyPos, mySize * 0.7, 118, 8, 0.38, pc[0], pc[1], pc[2], 0.78);
+            // Push nearby enemies lightly outward
+            let k = head[cell];
+            let pChecks = 0;
+            while (k !== -1 && pChecks < 10) {
+              if (k !== i && ehp[k] > 0 && ekind[k] !== ENEMY_CORE) {
+                const pdx = ex[k] - nxPos;
+                const pdy = ey[k] - nyPos;
+                const pd2 = pdx * pdx + pdy * pdy;
+                if (pd2 > 1 && pd2 < 120 * 120) {
+                  const inv = 1 / Math.sqrt(pd2);
+                  evx[k] += pdx * inv * 190;
+                  evy[k] += pdy * inv * 190;
+                }
+                pChecks++;
+              }
+              k = next[k];
+            }
+          }
+          // Close-range pulse threatens player if very near
+          if (!isDemo && this.player.invulnTimer <= 0 && d2 < 86 * 86) {
+            tookDamage = Math.max(tookDamage, 10);
+          }
+        }
+      }
 
       // Tide Core periodic pulse & deferred escort spawn
       if (kind === ENEMY_CORE && !isDemo) {
@@ -1486,7 +1655,10 @@ export class GameSimulation {
       if (!isDemo && this.player.invulnTimer <= 0) {
         const hitDist = PLAYER_RADIUS + mySize * 0.52;
         if (d2 < hitDist * hitDist) {
-          tookDamage = Math.max(tookDamage, kind === ENEMY_CORE ? 22 : kind === ENEMY_HEAVY ? 14 : 9);
+          tookDamage = Math.max(
+            tookDamage,
+            kind === ENEMY_CORE ? 22 : kind === ENEMY_HEAVY ? 15 : kind === ENEMY_PULSE ? 12 : 9,
+          );
         }
       }
     }
@@ -1570,7 +1742,8 @@ export class GameSimulation {
     if (this.xp >= this.xpToNext && this.mode === 'playing') {
       this.xp -= this.xpToNext;
       this.level += 1;
-      this.xpToNext = Math.round(52 * Math.pow(1.24, this.level - 1) + this.level * 18);
+      const lvIdx = this.level - 1;
+      this.xpToNext = Math.round(260 + lvIdx * 135 + lvIdx * lvIdx * 36);
       this.audio.playLevelUp();
       const choices = this.rollUpgradeChoices();
       if (choices.length > 0) {

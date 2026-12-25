@@ -31,7 +31,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     track: 'core',
     maxLevel: 8,
     describe: (lv) =>
-      `传染扩散半径 +18%，连锁引爆伤害大幅提高，单次最多感染 ${Math.min(7, 2 + lv)} 个邻近方块。`,
+      `传染扩散半径 +18%，连锁引爆伤害大幅提高，单次最多感染 ${Math.min(5, 1 + lv)} 个邻近敌群。`,
   },
   {
     id: 'pierce',
@@ -41,7 +41,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     track: 'core',
     maxLevel: 8,
     describe: (lv) =>
-      `针束穿透数 +${lv >= 4 ? 3 : 2}，光束加粗并额外对潮核造成 +22% 破甲伤害。`,
+      `光束穿透数 +${lv >= 4 ? 3 : 2}，弹道加粗并额外对重甲与潮核造成 +22% 破甲伤害。`,
   },
   {
     id: 'blades',

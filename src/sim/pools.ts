@@ -5,10 +5,13 @@ export const MAX_SHOCKWAVES = 160;
 export const MAX_PICKUPS = 4096;
 export const MAX_TRAILS = 48;
 
-export const ENEMY_STANDARD = 0;
-export const ENEMY_FAST = 1;
-export const ENEMY_HEAVY = 2;
-export const ENEMY_CORE = 3;
+export const ENEMY_STANDARD = 0; // 潮兵方块 (Square Swarm)
+export const ENEMY_FAST = 1; // 锋刃三角 (Dart Triangle)
+export const ENEMY_HEAVY = 2; // 重甲六棱 (Hex Bastion)
+export const ENEMY_CORE = 3; // 巨型潮核 (Tide Core Boss)
+export const ENEMY_SPLITTER = 4; // 裂变菱晶 (Splitter Diamond)
+export const ENEMY_PULSE = 5; // 脉动圆环 (Pulse Orb)
+export const ENEMY_MITE = 6; // 裂变碎屑 (Tiny Fast Splitter Mite)
 
 export const FLAG_INFECTED = 1;
 
@@ -39,7 +42,8 @@ export class EnemyPool {
   readonly infectedDamage = new Float32Array(MAX_ENEMIES);
   readonly infectedGen = new Uint8Array(MAX_ENEMIES);
   readonly colorMix = new Float32Array(MAX_ENEMIES);
-  readonly corePulseTimer = new Float32Array(MAX_ENEMIES);
+  readonly corePulseTimer = new Float32Array(MAX_ENEMIES); // shared action cooldown (Core pulse / Dart lunge / Pulse orb ring)
+  readonly actionState = new Float32Array(MAX_ENEMIES); // Dart telegraph/lunge timer or Pulse telegraph
   readonly kind = new Uint8Array(MAX_ENEMIES);
   readonly flags = new Uint8Array(MAX_ENEMIES);
 
@@ -78,7 +82,16 @@ export class EnemyPool {
     this.infectedDamage[i] = 0;
     this.infectedGen[i] = 0;
     this.colorMix[i] = colorMix;
-    this.corePulseTimer[i] = kind === ENEMY_CORE ? 4.2 : 0;
+    if (kind === ENEMY_CORE) {
+      this.corePulseTimer[i] = 4.2;
+    } else if (kind === ENEMY_FAST) {
+      this.corePulseTimer[i] = 1.6 + Math.random() * 2.0;
+    } else if (kind === ENEMY_PULSE) {
+      this.corePulseTimer[i] = 2.0 + Math.random() * 1.8;
+    } else {
+      this.corePulseTimer[i] = 0;
+    }
+    this.actionState[i] = 0;
     this.kind[i] = kind;
     this.flags[i] = 0;
     return i;
@@ -104,6 +117,7 @@ export class EnemyPool {
     this.infectedGen[i] = this.infectedGen[last];
     this.colorMix[i] = this.colorMix[last];
     this.corePulseTimer[i] = this.corePulseTimer[last];
+    this.actionState[i] = this.actionState[last];
     this.kind[i] = this.kind[last];
     this.flags[i] = this.flags[last];
   }

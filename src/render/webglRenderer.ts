@@ -4,6 +4,9 @@ import {
   ENEMY_CORE,
   ENEMY_FAST,
   ENEMY_HEAVY,
+  ENEMY_MITE,
+  ENEMY_PULSE,
+  ENEMY_SPLITTER,
   FLAG_INFECTED,
   PARTICLE_GLOW,
   PARTICLE_SPARK,
@@ -196,16 +199,19 @@ void main() {
   }
 
   if (shape < 2.5) {
-    // 2: Neon Needle / Piercing Beam Streak
+    // 2: Bold Luminous Plasma Bolt / Piercing Beam Streak
     vec2 a = abs(v_uv);
-    float taper = max(0.0, 1.0 - a.x * a.x);
-    float halfW = max(0.04, taper);
+    // Rounded lance silhouette: full body width with clean tapered tip & tail
+    float taper = pow(max(0.0, 1.0 - pow(a.x, 2.8)), 0.55);
+    float halfW = max(0.08, taper);
     float distY = a.y / halfW;
     if (distY > 1.0 || a.x > 1.0) discard;
-    float glow = pow(1.0 - distY, 1.8) * (1.0 - a.x * 0.25);
-    float core = smoothstep(0.45, 0.0, distY) * (1.0 - a.x * 0.35);
-    vec3 c = v_color.rgb * glow * 1.15 + vec3(1.0) * core * 0.95;
-    fragColor = vec4(c, v_color.a * glow);
+    float outerHalo = pow(1.0 - distY, 1.35) * (1.0 - a.x * 0.16);
+    float body = smoothstep(0.86, 0.28, distY) * (1.0 - a.x * 0.12);
+    float core = smoothstep(0.56, 0.08, distY) * (1.0 - a.x * 0.22);
+    vec3 c = v_color.rgb * (outerHalo * 1.15 + body * 0.55) + vec3(1.0) * core * 1.05;
+    float alpha = v_color.a * clamp(outerHalo * 0.85 + body * 0.45, 0.0, 1.0);
+    fragColor = vec4(c, alpha);
     return;
   }
 
@@ -253,11 +259,106 @@ void main() {
     return;
   }
 
-  // 6: Soft Radial Glow Orb
-  float r = length(v_uv);
-  if (r > 1.0) discard;
-  float g = pow(1.0 - r, 2.2);
-  fragColor = vec4(v_color.rgb, v_color.a * g);
+  if (shape < 6.5) {
+    // 6: Soft Radial Glow Orb
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float g = pow(1.0 - r, 2.2);
+    fragColor = vec4(v_color.rgb, v_color.a * g);
+    return;
+  }
+
+  if (shape < 7.5) {
+    // 7: Sharp Dart Triangle (锋刃三角, points along +X)
+    float x = v_uv.x;
+    float ay = abs(v_uv.y);
+    // Tip at (+0.96, 0), sleek rear wings at (-0.88, +-0.82)
+    float side = (x + 0.88) * 0.445 + ay - 0.82;
+    float rear = -0.86 - x;
+    float d = max(side, rear);
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    if (param < 0.0) {
+      float borderW = clamp(-param, 0.14, 0.36);
+      float frame = smoothstep(0.0, 0.06, edgeDist) * (1.0 - smoothstep(borderW - 0.04, borderW + 0.04, edgeDist));
+      float fill = 0.14 * smoothstep(0.0, 0.08, edgeDist);
+      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
+      fragColor = vec4(c * (1.15 + frame * 0.5), v_color.a * clamp(frame * 1.15 + fill, 0.0, 1.0));
+    } else {
+      float border = 1.0 - smoothstep(0.04, 0.22, edgeDist);
+      float nose = smoothstep(0.2, 0.9, x);
+      vec3 c = v_color.rgb * (0.62 + 0.45 * border) + vec3(1.0) * (border * 0.24 + nose * 0.25);
+      c = mix(c, vec3(1.0), flash * 0.85);
+      float alpha = v_color.a * smoothstep(0.0, 0.07, edgeDist);
+      fragColor = vec4(c, alpha);
+    }
+    return;
+  }
+
+  if (shape < 8.5) {
+    // 8: Armored Hexagon (重甲六棱)
+    vec2 a = abs(v_uv);
+    float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y);
+    if (hex > 0.94) discard;
+    float normHex = hex / 0.94;
+    if (param < 0.0) {
+      float borderW = clamp(-param, 0.14, 0.34);
+      float outer = smoothstep(1.0, 0.9, normHex);
+      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.08, normHex);
+      float frame = outer * (1.0 - inner);
+      float coreHex = smoothstep(0.48, 0.4, normHex) * (1.0 - smoothstep(0.32, 0.24, normHex)) * 0.75;
+      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
+      fragColor = vec4(c * (1.12 + frame * 0.48), v_color.a * clamp(frame * 1.15 + coreHex + inner * 0.14, 0.0, 1.0));
+    } else {
+      float outerBorder = smoothstep(0.66, 0.9, normHex);
+      float innerRing = smoothstep(0.46, 0.52, normHex) * (1.0 - smoothstep(0.55, 0.61, normHex));
+      float centerCore = smoothstep(0.36, 0.14, normHex);
+      vec3 c = v_color.rgb * (0.48 + outerBorder * 0.65 + innerRing * 0.45) + vec3(1.0) * (outerBorder * 0.22 + centerCore * 0.26);
+      c = mix(c, vec3(1.0), flash * 0.85);
+      float alpha = v_color.a * smoothstep(1.0, 0.88, normHex);
+      fragColor = vec4(c, alpha);
+    }
+    return;
+  }
+
+  if (shape < 9.5) {
+    // 9: Faceted Splitter Diamond (裂变菱晶)
+    vec2 a = abs(v_uv);
+    float d = a.x * 0.84 + a.y * 1.12;
+    if (d > 1.0) discard;
+    float crossLine = min(smoothstep(0.11, 0.02, a.x), smoothstep(0.65, 0.1, a.y))
+                    + min(smoothstep(0.11, 0.02, a.y), smoothstep(0.55, 0.1, a.x));
+    if (param < 0.0) {
+      float borderW = clamp(-param, 0.14, 0.34);
+      float outer = smoothstep(1.0, 0.88, d);
+      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.08, d);
+      float frame = outer * (1.0 - inner);
+      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85 + crossLine * 0.35);
+      fragColor = vec4(c * (1.15 + frame * 0.45), v_color.a * clamp(frame * 1.15 + crossLine * 0.55 + inner * 0.14, 0.0, 1.0));
+    } else {
+      float border = smoothstep(0.64, 0.9, d);
+      float core = smoothstep(0.42, 0.1, d);
+      vec3 c = v_color.rgb * (0.56 + border * 0.55) + vec3(1.0) * (core * 0.42 + crossLine * 0.35 + border * 0.2);
+      c = mix(c, vec3(1.0), flash * 0.85);
+      float alpha = v_color.a * smoothstep(1.0, 0.86, d);
+      fragColor = vec4(c, alpha);
+    }
+    return;
+  }
+
+  // 10: Pulse Ring Orb (脉动圆环)
+  float pr = length(v_uv);
+  if (pr > 1.0) discard;
+  float pulseAmt = abs(param);
+  float ringBand = smoothstep(0.58, 0.72, pr) * smoothstep(1.0, 0.88, pr);
+  float nucleusR = 0.34 + 0.14 * pulseAmt;
+  float nucleus = smoothstep(nucleusR + 0.08, nucleusR - 0.1, pr);
+  float hollowFill = (param < 0.0 ? 0.08 : 0.22) * smoothstep(1.0, 0.6, pr);
+  vec3 pc = v_color.rgb * (0.72 + ringBand * 0.75) + vec3(1.0) * (nucleus * (0.55 + 0.35 * pulseAmt) + ringBand * 0.22);
+  pc = mix(pc, vec3(1.0), flash * 0.85);
+  float pAlpha = v_color.a * clamp(ringBand * 1.1 + nucleus * 0.92 + hollowFill, 0.0, 1.0);
+  if (pAlpha < 0.02) discard;
+  fragColor = vec4(pc, pAlpha);
 }
 `;
 
@@ -542,11 +643,14 @@ export class WebGL2Renderer implements IRenderer {
     const p1 = theme.enemyPrimary;
     const p2 = theme.enemySecondary;
     const ph = theme.enemyHeavy;
+    const ps = theme.enemySplitter;
+    const pp = theme.enemyPulse;
     const pi = theme.enemyInfected;
     const co = theme.coreOuter;
     const ci = theme.coreInner;
     const wireParam = theme.wireframeEnemies ? -0.18 : 0.0;
     const pulse = 0.5 + 0.5 * Math.sin(sim.simTime * 16.0);
+    const orbPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 7.5);
 
     for (let i = 0; i < eCount; i++) {
       const x = ex[i];
@@ -556,14 +660,15 @@ export class WebGL2Renderer implements IRenderer {
       const kind = ekind[i];
       const sz = esize[i];
       const flash = eflash[i];
+      const infected = (eflags[i] & FLAG_INFECTED) !== 0;
 
       if (kind === ENEMY_CORE) {
         // Multi-layered armored rotating Tide Core
         const hpRatio = Math.max(0.05, e.hp[i] / e.maxHp[i]);
         // Outer protective ring
         this.pushInstance(x, y, sz * 2.45, sz * 2.45, 0, 3.0, 0.09, 0, co[0], co[1], co[2], 0.55);
-        // Rotating outer square armor
-        this.pushInstance(x, y, sz * 1.55, sz * 1.55, eang[i], 0.0, -0.16, flash, co[0], co[1], co[2], 0.98);
+        // Rotating outer hexagonal fortress armor
+        this.pushInstance(x, y, sz * 1.7, sz * 1.7, eang[i], 8.0, -0.18, flash, co[0], co[1], co[2], 0.98);
         // Counter-rotating inner fortress square
         this.pushInstance(
           x,
@@ -597,47 +702,107 @@ export class WebGL2Renderer implements IRenderer {
         continue;
       }
 
-      if ((eflags[i] & FLAG_INFECTED) !== 0) {
+      if (kind === ENEMY_FAST) {
+        // 锋刃三角 (Dart Triangle): elongated sleek triangle pointing along velocity
+        const col = infected ? pi : p2;
+        const dartFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.45,
+          sz * 1.02,
+          eang[i],
+          7.0,
+          theme.wireframeEnemies && !infected ? -0.22 : 0.0,
+          dartFlash,
+          col[0],
+          col[1],
+          col[2],
+          col[3],
+        );
+        continue;
+      }
+
+      if (kind === ENEMY_HEAVY) {
+        // 重甲六棱 (Hex Bastion): chunky armored hexagon
+        const col = infected ? pi : ph;
+        const hexFlash = infected ? Math.max(flash, 0.22 + pulse * 0.32) : flash;
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.15,
+          sz * 1.15,
+          eang[i],
+          8.0,
+          theme.wireframeEnemies && !infected ? -0.24 : 0.0,
+          hexFlash,
+          col[0],
+          col[1],
+          col[2],
+          col[3],
+        );
+        continue;
+      }
+
+      if (kind === ENEMY_SPLITTER) {
+        // 裂变菱晶 (Splitter Diamond): radiant faceted diamond
+        const col = infected ? pi : ps;
+        const spFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.32,
+          sz * 1.08,
+          eang[i],
+          9.0,
+          theme.wireframeEnemies && !infected ? -0.22 : 0.0,
+          spFlash,
+          col[0],
+          col[1],
+          col[2],
+          col[3],
+        );
+        continue;
+      }
+
+      if (kind === ENEMY_PULSE) {
+        // 脉动圆环 (Pulse Orb): glowing circular ring + pulsing nucleus
+        const col = infected ? pi : pp;
+        const pFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
+        const pParam = theme.wireframeEnemies && !infected ? -(0.35 + orbPulse * 0.65) : 0.35 + orbPulse * 0.65;
+        this.pushInstance(x, y, sz * 1.16, sz * 1.16, eang[i], 10.0, pParam, pFlash, col[0], col[1], col[2], col[3]);
+        continue;
+      }
+
+      if (infected) {
         this.pushInstance(x, y, sz * 1.18, sz * 1.18, eang[i], 1.0, pulse, flash, pi[0], pi[1], pi[2], 1.0);
         continue;
       }
 
-      let r: number;
-      let g: number;
-      let b: number;
-      let a: number;
-      if (kind === ENEMY_HEAVY) {
-        r = ph[0];
-        g = ph[1];
-        b = ph[2];
-        a = ph[3];
-      } else if (kind === ENEMY_FAST) {
-        r = p2[0];
-        g = p2[1];
-        b = p2[2];
-        a = p2[3];
-      } else {
-        const m = emix[i];
-        r = p1[0] + (p2[0] - p1[0]) * m;
-        g = p1[1] + (p2[1] - p1[1]) * m;
-        b = p1[2] + (p2[2] - p1[2]) * m;
-        a = p1[3];
+      if (kind === ENEMY_MITE) {
+        // Tiny fast splitter shard-mite (small diamond)
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.25,
+          sz * 1.0,
+          eang[i],
+          9.0,
+          theme.wireframeEnemies ? -0.22 : 0.0,
+          flash,
+          ps[0],
+          ps[1],
+          ps[2],
+          0.96,
+        );
+        continue;
       }
 
-      this.pushInstance(
-        x,
-        y,
-        sz,
-        sz,
-        eang[i],
-        0.0,
-        kind === ENEMY_HEAVY && theme.wireframeEnemies ? -0.26 : wireParam,
-        flash,
-        r,
-        g,
-        b,
-        a,
-      );
+      const m = emix[i];
+      const r = p1[0] + (p2[0] - p1[0]) * m;
+      const g = p1[1] + (p2[1] - p1[1]) * m;
+      const b = p1[2] + (p2[2] - p1[2]) * m;
+      this.pushInstance(x, y, sz, sz, eang[i], 0.0, wireParam, flash, r, g, b, p1[3]);
     }
 
     // Subtle dark silhouette disc under the player ship so it stays razor-readable over bright shockwaves
@@ -694,7 +859,7 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(x, y, rad * 2, rad * 2, 0, 3.0, thickNorm, 0, sw.r[i], sw.g[i], sw.b[i], alpha);
     }
 
-    // Bullets (Neon Needles & Piercing Beams)
+    // Bullets (Bold Luminous Plasma Bolts & Piercing Beams)
     const bl = sim.bullets;
     const b1 = theme.bulletPrimary;
     const b2 = theme.bulletPierce;
@@ -708,7 +873,7 @@ export class WebGL2Renderer implements IRenderer {
         x,
         y,
         bl.length[i],
-        bl.width[i] * 2.1,
+        bl.width[i] * 2.25,
         bl.angle[i],
         2.0,
         0,
@@ -826,22 +991,36 @@ export class WebGL2Renderer implements IRenderer {
     }
     this.pushInstance(p.x, p.y, 32, 24, p.angle, 4.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 1.0);
 
-    // Subtle cursor reticle when mouse aiming during active play
-    if (sim.mode === 'playing' && input.useMouseAim) {
-      this.pushInstance(
-        input.mouseWorldX,
-        input.mouseWorldY,
-        22,
-        22,
-        0,
-        3.0,
-        0.12,
-        0,
-        pg[0],
-        pg[1],
-        pg[2],
-        0.52,
-      );
+    // Faint directional aim guide ticks + crisp neon reticle when playing
+    if (sim.mode === 'playing') {
+      const aimCos = Math.cos(p.angle);
+      const aimSin = Math.sin(p.angle);
+      for (let t = 1; t <= 4; t++) {
+        const dist = 34 + t * 34;
+        const tickAlpha = input.useMouseAim ? 0.34 - t * 0.055 : 0.22 - t * 0.038;
+        this.pushInstance(
+          p.x + aimCos * dist,
+          p.y + aimSin * dist,
+          14 - t * 1.4,
+          4.2,
+          p.angle,
+          2.0,
+          0,
+          0,
+          pg[0],
+          pg[1],
+          pg[2],
+          tickAlpha,
+        );
+      }
+
+      if (input.useMouseAim) {
+        const rx = input.mouseWorldX;
+        const ry = input.mouseWorldY;
+        this.pushInstance(rx, ry, 30, 30, 0, 3.0, 0.11, 0, pg[0], pg[1], pg[2], 0.78);
+        this.pushInstance(rx, ry, 14, 14, sim.simTime * 1.8, 9.0, -0.24, 0, pc[0], pc[1], pc[2], 0.86);
+        this.pushInstance(rx, ry, 5.5, 5.5, 0, 6.0, 0, 0, pc[0], pc[1], pc[2], 0.95);
+      }
     }
 
     // Off-screen Tide Core directional indicator chevron
