@@ -2985,14 +2985,29 @@ body.touch-active .touch-layer {
       padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
     }
     .hud-top {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: 4px;
-      align-items: start;
+      grid-template-columns: 1fr auto;
+      grid-template-rows: auto auto;
+      row-gap: 6px;
+      column-gap: 8px;
+      align-items: center;
     }
-    .hud-left,
-    .hud-center,
-    .hud-right {
+    .hud-top-left {
+      grid-column: 1;
+      grid-row: 1;
       min-width: 0;
+    }
+    .hud-top-right {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+      min-width: 0;
+    }
+    .hud-top-center {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-self: center;
+      min-width: 0;
+      width: auto;
     }
     .lv-row {
       gap: 4px;
@@ -3002,7 +3017,7 @@ body.touch-active .touch-layer {
       white-space: nowrap;
     }
     .xp-track {
-      width: 42px;
+      width: 46px;
     }
     .swarm-badge {
       display: none;
@@ -3012,8 +3027,8 @@ body.touch-active .touch-layer {
       padding: 2px 6px;
       font-size: 10px;
     }
-    .hud-center {
-      padding: 4px 7px;
+    .wave-pill {
+      padding: 5px 10px;
     }
     .wave-row {
       font-size: 11.5px;
