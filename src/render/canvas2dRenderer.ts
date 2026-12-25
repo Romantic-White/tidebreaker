@@ -6,12 +6,26 @@ import {
   ENEMY_HEAVY,
   ENEMY_MITE,
   ENEMY_PULSE,
+  ENEMY_SNIPER,
   ENEMY_SPLITTER,
   FLAG_INFECTED,
+  PARTICLE_GLOW,
+  PARTICLE_SHARD,
+  PARTICLE_SPARK,
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
 import { renderVfxCanvas2D } from './vfxRendererExt.ts';
+import {
+  RenderableEnemyBullets,
+  RenderableTelegraphs,
+  RenderExtras,
+} from './webglRenderer.ts';
+
+type SimulationWithEnemyCombat = GameSimulation & {
+  enemyTelegraphs?: RenderableTelegraphs;
+  enemyBullets?: RenderableEnemyBullets;
+};
 
 function rgbaStr(c: RGBA, alphaOverride?: number): string {
   const a = alphaOverride !== undefined ? alphaOverride : c[3];
@@ -36,6 +50,7 @@ export class Canvas2DRenderer implements IRenderer {
   private cssWidth = 1280;
   private cssHeight = 720;
   private dpr = 1;
+  private chromaFlash = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -56,7 +71,23 @@ export class Canvas2DRenderer implements IRenderer {
     }
   }
 
-  render(sim: GameSimulation, theme: ThemePalette, input: InputState): void {
+  /**
+   * No-op / lightweight hook parity with WebGL2Renderer.
+   */
+  triggerDistortion(_worldX: number, _worldY: number, _radius: number, _strength = 0.044): void {
+    // Canvas2D fallback skips full-screen refraction distortion for performance
+  }
+
+  /**
+   * Lightweight radial edge-flash fallback for chromatic aberration bursts.
+   */
+  triggerChroma(amount: number): void {
+    if (amount > 0) {
+      this.chromaFlash = Math.min(0.45, Math.max(this.chromaFlash, amount * 28));
+    }
+  }
+
+  render(sim: GameSimulation, theme: ThemePalette, input: InputState, extras?: RenderExtras): void {
     const ctx = this.ctx;
     const w = this.cssWidth;
     const h = this.cssHeight;
@@ -146,9 +177,11 @@ export class Canvas2DRenderer implements IRenderer {
                 ? colFast
                 : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
                   ? colSplitter
-                  : kind === ENEMY_PULSE
-                    ? colPulse
-                    : colNormal;
+                  : kind === ENEMY_SNIPER
+                    ? 'rgba(245,150,255,0.98)'
+                    : kind === ENEMY_PULSE
+                      ? colPulse
+                      : colNormal;
         const bodyFill = flash
           ? 'rgba(255,255,255,0.65)'
           : infected
@@ -159,9 +192,11 @@ export class Canvas2DRenderer implements IRenderer {
                 ? fillFast
                 : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
                   ? fillSplitter
-                  : kind === ENEMY_PULSE
-                    ? fillPulse
-                    : fillNormal;
+                  : kind === ENEMY_SNIPER
+                    ? 'rgba(54,24,72,0.92)'
+                    : kind === ENEMY_PULSE
+                      ? fillPulse
+                      : fillNormal;
 
         ctx.fillStyle = bodyFill;
         ctx.strokeStyle = strokeCol;
@@ -207,6 +242,39 @@ export class Canvas2DRenderer implements IRenderer {
             else ctx.lineTo(hx, hy);
           }
           ctx.closePath();
+          ctx.stroke();
+
+          // Outer rotating hexagonal energy shield ring around ENEMY_HEAVY
+          ctx.save();
+          ctx.rotate(-e.angle[i] * 1.65 + sim.simTime * 0.9);
+          ctx.strokeStyle = flash
+            ? 'rgba(220,252,255,0.92)'
+            : `rgba(110,235,255,${(0.32 + 0.45 * hpFrac).toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * half * 1.44;
+            const hy = Math.sin(a) * half * 1.44;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        } else if (kind === ENEMY_SNIPER) {
+          ctx.beginPath();
+          ctx.moveTo(half * 1.4, 0);
+          ctx.lineTo(0, half * 0.78);
+          ctx.lineTo(-half * 1.4, 0);
+          ctx.lineTo(0, -half * 0.78);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,190,60,0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 1.32, 0, Math.PI * 2);
           ctx.stroke();
         } else if (kind === ENEMY_SPLITTER || kind === ENEMY_MITE) {
           ctx.beginPath();
@@ -287,6 +355,155 @@ export class Canvas2DRenderer implements IRenderer {
 
     // Render all 10 VFX Systems in world space
     renderVfxCanvas2D(ctx, sim.vfx, theme, sim.simTime);
+
+    // Velocity-stretched light-needle sparks & glowing particles
+    const pt = sim.particles;
+    if (pt.count > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < pt.count; i++) {
+        const x = pt.x[i];
+        const y = pt.y[i];
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+        const t = pt.life[i] / pt.maxLife[i];
+        const alpha = Math.max(0, Math.min(1, t * pt.a[i]));
+        const sz = pt.size[i] * (0.45 + 0.55 * t);
+        const shape = pt.shape[i];
+        const rr = Math.min(255, (pt.r[i] * 255) | 0);
+        const gg = Math.min(255, (pt.g[i] * 255) | 0);
+        const bb = Math.min(255, (pt.b[i] * 255) | 0);
+
+        if (shape === PARTICLE_SPARK || shape === PARTICLE_SHARD) {
+          const vx = pt.vx[i];
+          const vy = pt.vy[i];
+          const speed = Math.hypot(vx, vy);
+          if (speed > 20 || shape === PARTICLE_SPARK) {
+            const len = Math.max(sz * 2.4, Math.min(64, sz * 1.8 + speed * 0.08)) * (0.5 + 0.5 * t);
+            const dx = speed > 10 ? vx / speed : Math.cos(pt.angle[i]);
+            const dy = speed > 10 ? vy / speed : Math.sin(pt.angle[i]);
+            const tx = x - dx * len;
+            const ty = y - dy * len;
+            ctx.strokeStyle = `rgba(${rr},${gg},${bb},${(alpha * 0.85).toFixed(2)})`;
+            ctx.lineWidth = Math.max(1.8, sz * 0.62);
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255,252,245,${(alpha * 0.78).toFixed(2)})`;
+            ctx.lineWidth = Math.max(1, sz * 0.24);
+            ctx.beginPath();
+            ctx.moveTo(x - dx * len * 0.65, y - dy * len * 0.65);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = `rgba(${rr},${gg},${bb},${alpha.toFixed(2)})`;
+            ctx.fillRect(x - sz * 0.5, y - sz * 0.5, sz, sz);
+          }
+        } else if (shape === PARTICLE_GLOW) {
+          ctx.fillStyle = `rgba(${rr},${gg},${bb},${(alpha * 0.5).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, sz * 1.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Optional Enemy Warning Lasers & Enemy Sniper Diamond Bolts
+    const simCombat = sim as SimulationWithEnemyCombat;
+    const telegraphs = extras?.enemyTelegraphs ?? simCombat.enemyTelegraphs ?? null;
+    if (telegraphs && telegraphs.count > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < telegraphs.count; i++) {
+        const x1 = telegraphs.x1[i];
+        const y1 = telegraphs.y1[i];
+        const x2 = telegraphs.x2[i];
+        const y2 = telegraphs.y2[i];
+        let charge = 0.5;
+        if (telegraphs.progress) {
+          charge = telegraphs.progress[i];
+        } else if (telegraphs.timer && telegraphs.maxTimer && telegraphs.maxTimer[i] > 0.0001) {
+          charge = 1 - telegraphs.timer[i] / telegraphs.maxTimer[i];
+        } else if (telegraphs.life && telegraphs.maxLife && telegraphs.maxLife[i] > 0.0001) {
+          charge = 1 - telegraphs.life[i] / telegraphs.maxLife[i];
+        }
+        charge = Math.max(0, Math.min(1, charge));
+        const isFiring = telegraphs.firing ? telegraphs.firing[i] !== 0 : false;
+        const baseW = telegraphs.width ? telegraphs.width[i] : 20;
+        const rr = telegraphs.r ? Math.min(255, (telegraphs.r[i] * 255) | 0) : 255;
+        const gg = telegraphs.g ? Math.min(255, (telegraphs.g[i] * 255) | 0) : 36;
+        const bb = telegraphs.b ? Math.min(255, (telegraphs.b[i] * 255) | 0) : 112;
+
+        if (isFiring) {
+          ctx.strokeStyle = `rgba(${rr},${gg},${bb},0.72)`;
+          ctx.lineWidth = baseW * 1.45;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,245,252,0.96)';
+          ctx.lineWidth = Math.max(2.5, baseW * 0.42);
+          ctx.stroke();
+        } else {
+          const warnW = Math.max(3, baseW * (1.5 - 1.05 * charge));
+          ctx.strokeStyle = `rgba(${rr},${gg},${bb},${(0.28 + 0.55 * charge).toFixed(2)})`;
+          ctx.lineWidth = warnW;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255,235,248,${(0.35 + 0.65 * charge * charge).toFixed(2)})`;
+          ctx.lineWidth = Math.max(1.2, 3.0 * charge);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    const enemyBullets = extras?.enemyBullets ?? simCombat.enemyBullets ?? null;
+    if (enemyBullets && enemyBullets.count > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < enemyBullets.count; i++) {
+        const x = enemyBullets.x[i];
+        const y = enemyBullets.y[i];
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+        const r = enemyBullets.radius ? enemyBullets.radius[i] : enemyBullets.size ? enemyBullets.size[i] * 0.55 : 7.5;
+        const spin = (enemyBullets.angle ? enemyBullets.angle[i] : 0) + sim.simTime * 8.5 + i * 1.17;
+        const rr = enemyBullets.r ? Math.min(255, (enemyBullets.r[i] * 255) | 0) : 255;
+        const gg = enemyBullets.g ? Math.min(255, (enemyBullets.g[i] * 255) | 0) : 72;
+        const bb = enemyBullets.b ? Math.min(255, (enemyBullets.b[i] * 255) | 0) : 26;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(spin);
+        ctx.fillStyle = `rgba(${rr},${gg},${bb},0.92)`;
+        ctx.beginPath();
+        ctx.moveTo(r * 1.35, 0);
+        ctx.lineTo(0, r * 1.35);
+        ctx.lineTo(-r * 1.35, 0);
+        ctx.lineTo(0, -r * 1.35);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255,245,215,0.95)';
+        ctx.beginPath();
+        ctx.moveTo(r * 0.55, 0);
+        ctx.lineTo(0, r * 0.55);
+        ctx.lineTo(-r * 0.55, 0);
+        ctx.lineTo(0, -r * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
 
     // Aim guide & mouse reticle
     if (sim.mode === 'playing') {
@@ -389,6 +606,17 @@ export class Canvas2DRenderer implements IRenderer {
     ctx.restore();
 
     ctx.restore();
+
+    // Subtle Canvas2D rim flash fallback when triggerChroma() is active
+    if (this.chromaFlash > 0.005) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 64, 150, ${this.chromaFlash.toFixed(3)})`;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.restore();
+      this.chromaFlash *= 0.84;
+      if (this.chromaFlash < 0.005) this.chromaFlash = 0;
+    }
   }
 
   dispose(): void {

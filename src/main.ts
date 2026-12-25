@@ -165,7 +165,7 @@ function main(): void {
 
   function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
-    draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 破冰协议`;
+    draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 棱镜协议`;
     draftCards.textContent = '';
 
     choices.forEach((id, i) => {
@@ -255,13 +255,13 @@ function main(): void {
     metaHub.syncEndSettlement(metaState, settled.shardsEarned);
 
     if (won) {
-      endEyebrow.textContent = '破冰达成';
-      endTitle.textContent = '终潮破晓';
-      endDesc.textContent = `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终潮帝核 · 归墟星渊。你可以进入星港强化，或继续潜入无尽深潜。`;
+      endEyebrow.textContent = '狂潮突破';
+      endTitle.textContent = '圣渊破晓';
+      endDesc.textContent = `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核 · 棱镜圣渊。你可以进入星港强化，或继续潜入无尽狂潮。`;
       btnEndless.classList.remove('hidden');
     } else {
-      endEyebrow.textContent = sim.endless ? '无尽深潜终结' : '舰体失压';
-      endTitle.textContent = '航行终止';
+      endEyebrow.textContent = sim.endless ? '无尽狂潮终结' : '舰体失压';
+      endTitle.textContent = '突围终止';
       endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领。`;
       btnEndless.classList.add('hidden');
     }
@@ -279,6 +279,8 @@ function main(): void {
   sim.onLevelUpChoices = openDraftModal;
   sim.onRunEnded = showEndModal;
   sim.onBanner = (title, sub, variant) => hud.showBanner(title, sub, variant);
+  sim.onDistortion = (x, y, r, s) => renderer.triggerDistortion(x, y, r, s);
+  sim.onChroma = (amt) => renderer.triggerChroma(amt);
 
   // Wire buttons
   document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);

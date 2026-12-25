@@ -268,7 +268,7 @@ export class HudController {
     this.btnAutoAim.setAttribute(
       'data-tip',
       enabled
-        ? '自动瞄准已开启 (R) · 只需专注走位，战舰自动索敌开火'
+        ? '自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火'
         : '手动瞄准模式 (R) · 跟随鼠标瞄准，按 R 切回自动索敌',
     );
   }
@@ -535,11 +535,11 @@ export class HudController {
     const odState = snapshot.overdriveActive ? 'active' : odPct >= 100 ? 'ready' : 'charging';
     const odText = snapshot.overdriveActive
       ? snapshot.overdriveTimer !== undefined
-        ? `深潜 ${Math.ceil(snapshot.overdriveTimer)}s`
-        : '深潜激活'
+        ? `过载 ${Math.ceil(snapshot.overdriveTimer)}s`
+        : '过载激活'
       : odPct >= 100
-        ? '深潜就绪'
-        : `深潜 ${odPct}%`;
+        ? '过载就绪'
+        : `过载 ${odPct}%`;
 
     if (odText !== this.lastOdLabel) {
       this.lastOdLabel = odText;

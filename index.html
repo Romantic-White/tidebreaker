@@ -6,16 +6,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.1.0</title>
+    <title>棱镜狂潮 · Prism Surge v0.2.0</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030d12'/%3E%3Cpolygon points='26,16 8,7 12,16 8,25' fill='%2320e3d0' stroke='%23d8ff3c' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23040b14'/%3E%3Cpolygon points='16,4 28,16 16,28 4,16' fill='none' stroke='%2320e3d0' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='25,16 10,8.5 13.5,16 10,23.5' fill='%2320e3d0' stroke='%23d8ff3c' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
   </head>
   <body>
     <div id="app">
-      <canvas id="game-canvas" aria-label="万潮破冰游戏画布"></canvas>
+      <canvas id="game-canvas" aria-label="棱镜狂潮游戏画布"></canvas>
 
       <!-- In-Game HUD -->
       <div id="hud" class="hud hidden" aria-live="polite">
@@ -33,7 +33,7 @@
               </div>
             </div>
             <div class="sub-stat">
-              <span id="hud-shards" class="shards-pill" data-tip="当前潮晶（可用于星港永久强化）">◈ 0 潮晶</span>
+              <span id="hud-shards" class="shards-pill" data-tip="当前潮晶 · 可在星港永久强化">◈ 0 潮晶</span>
               <span id="hud-swarm-count" class="swarm-badge" data-tip="当前战区敌群数量">0 潮</span>
             </div>
           </div>
@@ -84,11 +84,11 @@
               <span id="hud-kills" class="kills-label">击破 0</span>
             </div>
             <div class="right-btn-row">
-              <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 只需专注走位，战舰自动索敌开火">
+              <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火">
                 自瞄 · R
               </button>
-              <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="深潜过载 (T) · 满能后开启全武器超频">
-                深潜 · T
+              <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="棱镜过载 (T) · 满能后开启全武器超频">
+                过载 · T
               </button>
               <button id="btn-theme" class="hud-btn" type="button" data-tip="切换视觉主题 (F)">
                 弦面 · F
@@ -148,7 +148,7 @@
               <!-- Overdrive Tactical Bar -->
               <div class="wing-command od-command">
                 <div class="wing-header">
-                  <span id="hud-od-label" class="od-label">深潜 0%</span>
+                  <span id="hud-od-label" class="od-label">过载 0%</span>
                   <span class="wing-key">T</span>
                 </div>
                 <div class="bar-track od-track">
@@ -181,7 +181,7 @@
           </div>
           <div class="touch-actions">
             <button id="touch-dash" class="touch-btn" type="button">冲刺</button>
-            <button id="touch-od" class="touch-btn touch-btn-od" type="button">深潜</button>
+            <button id="touch-od" class="touch-btn touch-btn-od" type="button">过载</button>
           </div>
         </div>
       </div>
@@ -191,8 +191,8 @@
         <div class="title-card">
           <div class="title-top-row">
             <div class="title-eyebrow">
-              <span>万潮破冰 · 星港出击</span>
-              <span id="version-badge" class="ver-pill">v0.1.0</span>
+              <span>棱镜狂潮 · 星港出击</span>
+              <span id="version-badge" class="ver-pill">v0.2.0</span>
             </div>
             <div id="title-shards-wallet" class="wallet-pill" data-tip="潮晶结余 · 可在星港永久强化战舰">
               <span class="wallet-glyph">◈</span>
@@ -202,10 +202,10 @@
           </div>
 
           <div class="title-hero">
-            <h1 class="game-title">万潮破冰</h1>
-            <div class="game-subtitle">TIDEBREAKER</div>
+            <h1 class="game-title">棱镜狂潮</h1>
+            <div class="game-subtitle">PRISM SURGE</div>
             <p class="game-desc">
-              突入几何潮汐阵线，自由构筑高能特技流派，每三波迎战巨型首领，收集潮晶在星港永久强化战舰。
+              突入几何光潮阵线，自由构筑高能特技流派，每三波迎战巨型首领，收集潮晶在星港永久强化战舰。
             </p>
           </div>
 
@@ -236,7 +236,7 @@
           </div>
 
           <div class="title-actions">
-            <button id="btn-start" class="primary-btn" type="button">开始破冰</button>
+            <button id="btn-start" class="primary-btn" type="button">开始突围</button>
             <button id="btn-open-meta" class="meta-cta-btn" type="button">
               <span>星港强化</span>
               <span id="btn-meta-badge" class="affordable-badge hidden">可强化</span>
@@ -247,8 +247,8 @@
           <div class="controls-legend">
             <span><kbd>WASD</kbd> / <kbd>方向键</kbd> 走位</span>
             <span><kbd>R</kbd> 切换自瞄 / 手瞄</span>
-            <span><kbd>Space</kbd> / <kbd>右键</kbd> 冲刺</span>
-            <span><kbd>T</kbd> 深潜过载</span>
+            <span><kbd>Space</kbd> / <kbd>右键</kbd> 棱镜冲刺</span>
+            <span><kbd>T</kbd> 棱镜过载</span>
             <span><kbd>F</kbd> 主题</span>
           </div>
         </div>
@@ -279,7 +279,7 @@
           <div class="meta-footer">
             <div id="meta-summary-text" class="meta-summary-text">已激活 0 / 38 项星港强化</div>
             <div class="meta-footer-actions">
-              <button id="btn-meta-start" class="primary-btn" type="button">开始破冰</button>
+              <button id="btn-meta-start" class="primary-btn" type="button">开始突围</button>
               <button id="btn-meta-back" class="ghost-btn" type="button">返回</button>
             </div>
           </div>
@@ -290,7 +290,7 @@
       <div id="overlay-levelup" class="overlay overlay-modal hidden">
         <div class="modal-panel draft-panel">
           <div class="modal-eyebrow">构筑升级 · 按 1 / 2 / 3 或点击选择</div>
-          <h2 id="draft-title" class="modal-title">LV 2 破冰协议</h2>
+          <h2 id="draft-title" class="modal-title">LV 2 棱镜协议</h2>
           <div id="draft-cards" class="draft-cards"></div>
         </div>
       </div>
@@ -298,10 +298,10 @@
       <!-- Pause Modal -->
       <div id="overlay-pause" class="overlay overlay-modal hidden">
         <div class="modal-panel compact-panel">
-          <div class="modal-eyebrow">万潮破冰</div>
+          <div class="modal-eyebrow">棱镜狂潮</div>
           <h2 class="modal-title">暂停</h2>
           <div class="modal-btn-col">
-            <button id="btn-resume" class="primary-btn" type="button">继续破冰</button>
+            <button id="btn-resume" class="primary-btn" type="button">继续突围</button>
             <button id="btn-pause-autoaim" class="ghost-btn" type="button">瞄准模式：自动索敌 (R)</button>
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
             <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
@@ -331,7 +331,7 @@
           <div id="end-stats" class="end-stats-grid"></div>
 
           <div class="end-actions">
-            <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽深潜</button>
+            <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽狂潮</button>
             <button id="btn-end-meta" class="meta-cta-btn" type="button">
               <span>星港强化</span>
               <span id="btn-end-meta-badge" class="affordable-badge hidden">可强化</span>

@@ -189,7 +189,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 5,
     description: '拓宽主武器多联装散射扇面，织出密集霓虹弹幕雨。',
     getEffectLine: (lv) =>
-      `每次齐射额外增加 2 枚霓虹针弹（累计 +${lv * 2} 束），全面拓宽破冰扇面火力网。`,
+      `每次齐射额外增加 2 枚霓虹针弹（累计 +${lv * 2} 束），全面拓宽棱镜扇面火力网。`,
   }),
   makeUpgrade({
     id: 'fireRate',
@@ -207,7 +207,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
   }),
   makeUpgrade({
     id: 'dashWave',
-    name: '破冰冲波',
+    name: '棱镜冲波',
     shortName: '冲波',
     tag: '流派',
     badge: '冲刺强化',
@@ -243,7 +243,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     track: 'support',
     accentColor: '#38ef7d',
     maxLevel: 6,
-    description: '加厚破冰舰复合装甲并立即修复船体耐久，同时优化推进机动性。',
+    description: '加厚棱镜战舰复合装甲并立即修复船体耐久，同时优化推进机动性。',
     getEffectLine: () =>
       `生命上限 +25，立即修复 35 点船体耐久并略微提升舰体巡航移速。`,
   }),

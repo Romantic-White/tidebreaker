@@ -7,6 +7,8 @@ export interface IRenderer {
   readonly backend: 'webgl2' | 'canvas2d';
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   render(sim: GameSimulation, theme: ThemePalette, input: InputState): void;
+  triggerDistortion(worldX: number, worldY: number, radius: number, strength?: number): void;
+  triggerChroma(amount: number): void;
   dispose(): void;
 }
 
@@ -14,7 +16,7 @@ export function createRenderer(canvas: HTMLCanvasElement): IRenderer {
   try {
     return new WebGL2Renderer(canvas);
   } catch (err) {
-    console.warn('[Tidebreaker] WebGL2 unavailable, falling back to Canvas2D:', err);
+    console.warn('[PrismSurge] WebGL2 unavailable, falling back to Canvas2D:', err);
     return new Canvas2DRenderer(canvas);
   }
 }

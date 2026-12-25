@@ -5,13 +5,14 @@ export const MAX_SHOCKWAVES = 160;
 export const MAX_PICKUPS = 4096;
 export const MAX_TRAILS = 48;
 
-export const ENEMY_STANDARD = 0; // 潮兵方块 (Square Swarm)
-export const ENEMY_FAST = 1; // 锋刃三角 (Dart Triangle)
-export const ENEMY_HEAVY = 2; // 重甲六棱 (Hex Bastion)
-export const ENEMY_CORE = 3; // 巨型潮核 (Tide Core Boss)
-export const ENEMY_SPLITTER = 4; // 裂变菱晶 (Splitter Diamond)
-export const ENEMY_PULSE = 5; // 脉动圆环 (Pulse Orb)
-export const ENEMY_MITE = 6; // 裂变碎屑 (Tiny Fast Splitter Mite)
+export const ENEMY_STANDARD = 0; // 游弋方阵 (Square Swarm)
+export const ENEMY_FAST = 1; // 掠袭锋刃 (Dart Striker)
+export const ENEMY_HEAVY = 2; // 重甲壁垒 (Hex Bastion)
+export const ENEMY_CORE = 3; // 巨型首领核心 (Wave Boss)
+export const ENEMY_SPLITTER = 4; // 裂变母晶 (Splitter Matrix)
+export const ENEMY_PULSE = 5; // 引力脉动环 (Pulse Vortex)
+export const ENEMY_MITE = 6; // 裂变碎屑 (Fast Homing Shard-Mite)
+export const ENEMY_SNIPER = 7; // 棱镜狙击手 (Prism Sniper)
 
 export const FLAG_INFECTED = 1;
 
@@ -85,9 +86,11 @@ export class EnemyPool {
     if (kind === ENEMY_CORE) {
       this.corePulseTimer[i] = 4.2;
     } else if (kind === ENEMY_FAST) {
-      this.corePulseTimer[i] = 1.6 + Math.random() * 2.0;
+      this.corePulseTimer[i] = 1.6 + Math.random() * 1.8;
+    } else if (kind === ENEMY_SNIPER) {
+      this.corePulseTimer[i] = 1.4 + Math.random() * 1.6;
     } else if (kind === ENEMY_PULSE) {
-      this.corePulseTimer[i] = 2.0 + Math.random() * 1.8;
+      this.corePulseTimer[i] = 2.0 + Math.random() * 1.6;
     } else {
       this.corePulseTimer[i] = 0;
     }

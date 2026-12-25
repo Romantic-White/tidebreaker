@@ -36,6 +36,7 @@ import {
   ENEMY_HEAVY,
   ENEMY_MITE,
   ENEMY_PULSE,
+  ENEMY_SNIPER,
   ENEMY_SPLITTER,
   ENEMY_STANDARD,
   EnemyPool,
@@ -49,6 +50,22 @@ import {
   ShockwavePool,
   TrailPool,
 } from './pools.ts';
+import {
+  calcPulseFriendlyBlastDamage,
+  calcSniperBoltDamage,
+  computeSniperOrbitAngle,
+  ENEMY_BEHAVIOR_CONFIG,
+  ENEMY_BULLET_BOSS_LANCE,
+  ENEMY_BULLET_BOSS_ORB,
+  ENEMY_BULLET_SNIPER,
+  EnemyBulletHitCallback,
+  EnemyBulletPool,
+  EnemyTelegraphPool,
+  isFrontShieldBlocking,
+  TELEGRAPH_BOSS_BEAM,
+  TELEGRAPH_DART_DASH,
+  TELEGRAPH_SNIPER_AIM,
+} from './enemyProjectiles.ts';
 import { GRID_MASK, GRID_SHIFT, SpatialHashGrid } from './spatialHash.ts';
 import {
   getCritBonusFromBuild,
@@ -216,6 +233,8 @@ export class GameSimulation {
   bossShieldSegments = 0;
   private bossPhaseIdx = 0;
   private bossAttackTimer = 3.2;
+  private bossVolleyTimer = 2.6;
+  private bossVolleySpin = 0;
 
   // Meta Bonuses & Starter Drafts
   metaBonuses: MetaBonuses = DEFAULT_META_BONUSES;
@@ -248,11 +267,17 @@ export class GameSimulation {
   private pendingBossAttack = false;
   private pendingBossAttackX = 0;
   private pendingBossAttackY = 0;
+  private pendingBossVolley = false;
+  private pendingBossVolleyX = 0;
+  private pendingBossVolleyY = 0;
+  private pendingBossVolleyId = -1;
 
-  // Event callbacks for UI
+  // Event callbacks for UI & HDR Post-FX
   onLevelUpChoices: ((choices: UpgradeId[], isStarterDraft?: boolean) => void) | null = null;
   onRunEnded: ((won: boolean) => void) | null = null;
   onBanner: ((title: string, subtitle: string, variant?: BannerVariant) => void) | null = null;
+  onDistortion: ((x: number, y: number, radius: number, strength: number) => void) | null = null;
+  onChroma: ((amount: number) => void) | null = null;
 
   readonly player: PlayerState = {
     x: 0,
@@ -276,7 +301,7 @@ export class GameSimulation {
 
   readonly build: ExtendedBuildLevels = createInitialBuildLevels();
 
-  // Fixed-capacity pools, spatial hash & zero-GC VFX manager
+  // Fixed-capacity pools, spatial hash & zero-GC VFX / Enemy Projectile managers
   readonly grid = new SpatialHashGrid(MAX_ENEMIES);
   readonly enemies = new EnemyPool();
   readonly bullets = new BulletPool();
@@ -285,6 +310,10 @@ export class GameSimulation {
   readonly pickups = new PickupPool();
   readonly trails = new TrailPool();
   readonly vfx = new VfxSystemManager();
+  readonly enemyTelegraphs = new EnemyTelegraphPool();
+  readonly enemyBullets = new EnemyBulletPool();
+
+  private readonly onEnemyBulletHit: EnemyBulletHitCallback;
 
   // Pre-allocated scratch buffers (zero GC)
   private readonly detonateQueue = new Int32Array(MAX_DETONATIONS_PER_FRAME);
@@ -321,6 +350,15 @@ export class GameSimulation {
   constructor(audio: SoundSynth, initialTheme: ThemePalette) {
     this.audio = audio;
     this.theme = initialTheme;
+
+    this.onEnemyBulletHit = (damage, hitX, hitY) => {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 220 + Math.random() * 240;
+        this.particles.spawn(hitX, hitY, Math.cos(a) * spd, Math.sin(a) * spd, a, 0, 5.2, 0.24, 1.0, 0.45, 0.2, 0.98, PARTICLE_SPARK);
+      }
+      this.damagePlayer(damage);
+    };
 
     this.vfxCtx = {
       player: this.player,
@@ -570,7 +608,7 @@ export class GameSimulation {
     this.pendingStarterDrafts = metaBonuses.starterDraftPicks;
     this.seedInitialSwarm(145, 320, 920);
     const waveCfg = getWaveConfig(1);
-    this.onBanner?.(waveCfg.label, `每 3 波降临首领 · 击破第 ${CAMPAIGN_FINAL_WAVE} 波终潮帝核通关`, 'default');
+    this.onBanner?.(waveCfg.label, `每 3 波降临首领 · 击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核通关`, 'default');
   }
 
   continueEndless(): void {
@@ -582,7 +620,7 @@ export class GameSimulation {
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 55);
     this.player.invulnTimer = 1.8;
     const waveCfg = getWaveConfig(this.wave);
-    this.onBanner?.(waveCfg.label, '进入无尽深潜 · 潮汐与首领强度持续攀升', 'default');
+    this.onBanner?.(waveCfg.label, '进入无尽狂潮 · 光潮与首领强度持续攀升', 'default');
   }
 
   private resetCommon(metaBonuses: MetaBonuses): void {
@@ -611,6 +649,8 @@ export class GameSimulation {
     this.bossShieldSegments = 0;
     this.bossPhaseIdx = 0;
     this.bossAttackTimer = 3.2;
+    this.bossVolleyTimer = 2.6;
+    this.bossVolleySpin = 0;
     this.pendingStarterDrafts = 0;
     this.isStarterDraftActive = false;
     this.autoTargetActive = false;
@@ -630,6 +670,7 @@ export class GameSimulation {
     this.spawnAccum = 0;
     this.wallTimer = 4.5;
     this.pendingBossAttack = false;
+    this.pendingBossVolley = false;
 
     const startMaxHp = 100 + metaBonuses.maxHpBonus;
     this.player.x = 0;
@@ -660,6 +701,8 @@ export class GameSimulation {
     this.trails.clear();
     this.grid.clear();
     this.vfx.reset();
+    this.enemyTelegraphs.clear();
+    this.enemyBullets.clear();
   }
 
   private seedInitialSwarm(count: number, minR: number, maxR: number): void {
@@ -726,7 +769,10 @@ export class GameSimulation {
       580,
       true,
     );
-    this.onBanner?.('深潜过载', '潮涌倍增 · 全武器超频与特技爆发', 'default');
+    this.enemyBullets.clearRadius(this.player.x, this.player.y, 420);
+    this.onDistortion?.(this.player.x, this.player.y, 480, 0.072);
+    this.onChroma?.(0.013);
+    this.onBanner?.('棱镜过载', '潮涌倍增 · 全武器超频与特技爆发', 'default');
     return true;
   }
 
@@ -803,8 +849,18 @@ export class GameSimulation {
     // 6. Bullets & collision (triggers crit starburst, chain lightning, split prism)
     this.updateBullets(dt);
 
-    // 6b. Update all 10 Zero-GC VFX Systems (lasers, black holes, missiles, frost, wake, drones, slashes)
+    // 6b. Update all 10 Zero-GC VFX Systems + Enemy Warning Lasers & Enemy Projectiles
     this.vfx.update(dt, this.vfxCtx);
+    this.enemyTelegraphs.update(dt);
+    this.enemyBullets.update(
+      dt,
+      this.player.x,
+      this.player.y,
+      PLAYER_RADIUS,
+      this.player.invulnTimer > 0 || isDemo,
+      ARENA_RADIUS,
+      this.onEnemyBulletHit,
+    );
 
     // 7. Contagion fuse detonation pass
     this.updateContagionDetonations(dt);
@@ -821,37 +877,70 @@ export class GameSimulation {
     // 11. Resolve deferred post-compaction spawns & AoE pulses safely
     if (this.pulseDeathCount > 0) {
       const pCol = this.theme.enemyPulse;
-      const pulseDmg = (14 + this.wave * 3) * this.metaBonuses.damageMult * this.getChainDamageBonus();
+      const pvCfg = ENEMY_BEHAVIOR_CONFIG.pulseVortex;
+      const pulseDmg =
+        calcPulseFriendlyBlastDamage(this.wave) * this.metaBonuses.damageMult * this.getChainDamageBonus();
       for (let p = 0; p < this.pulseDeathCount; p++) {
         const px = this.pulseDeathX[p];
         const py = this.pulseDeathY[p];
-        this.shockwaves.spawn(px, py, 14, 132, 12, 0.34, pCol[0], pCol[1], pCol[2], 0.9);
-        this.carveLinearRadius(px, py, 124, pulseDmg, 320, false);
+        this.shockwaves.spawn(px, py, 14, pvCfg.deathBlastRadius, 14, 0.38, pCol[0], pCol[1], pCol[2], 0.96);
+        this.carveLinearRadius(
+          px,
+          py,
+          pvCfg.deathBlastRadius,
+          pulseDmg,
+          pvCfg.deathBlastKnockback,
+          pvCfg.deathChainTrigger,
+        );
+        this.onDistortion?.(px, py, pvCfg.deathBlastRadius * 1.2, 0.048);
+        if (p === 0) this.onChroma?.(0.007);
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 + Math.random() * 0.3;
+          const spd = 240 + Math.random() * 260;
+          this.particles.spawn(px, py, Math.cos(a) * spd, Math.sin(a) * spd, a, 0, 5.5, 0.3, pCol[0], pCol[1], pCol[2], 0.98, PARTICLE_SPARK);
+        }
       }
       this.pulseDeathCount = 0;
     }
 
     if (this.splitQueueCount > 0) {
       const waveCfg = getWaveConfig(isDemo ? 4 : this.wave);
+      const smCfg = ENEMY_BEHAVIOR_CONFIG.splitterMatrix;
       for (let s = 0; s < this.splitQueueCount; s++) {
         const sx = this.splitQueueX[s];
         const sy = this.splitQueueY[s];
-        const mites = 3 + (s & 1);
+        const mites = smCfg.miteCountMin + (s & 1); // 4 or 5 fast homing shard-mites
         for (let m = 0; m < mites; m++) {
-          const ma = (m / mites) * Math.PI * 2 + Math.random() * 0.5;
-          const burst = 220 + Math.random() * 110;
+          const ma = (m / mites) * Math.PI * 2 + Math.random() * 0.45;
+          const burst = smCfg.miteBurstSpeedMin + Math.random() * (smCfg.miteBurstSpeedMax - smCfg.miteBurstSpeedMin);
           this.enemies.spawn(
             sx + Math.cos(ma) * 14,
             sy + Math.sin(ma) * 14,
             Math.cos(ma) * burst,
             Math.sin(ma) * burst,
-            13.2 + Math.random() * 2.4,
-            Math.max(6, waveCfg.enemyHp * 0.42),
-            waveCfg.enemySpeed * 1.48,
+            13.4 + Math.random() * 2.2,
+            Math.max(6, waveCfg.enemyHp * smCfg.miteHpRatio),
+            waveCfg.enemySpeed * smCfg.miteSpeedMult,
             ENEMY_MITE,
             Math.random(),
             ma,
             (Math.random() - 0.5) * 7.0,
+          );
+          const sp = this.theme.enemySplitter;
+          this.particles.spawn(
+            sx,
+            sy,
+            Math.cos(ma) * (burst * 1.15),
+            Math.sin(ma) * (burst * 1.15),
+            ma,
+            0,
+            5.0,
+            0.26,
+            sp[0],
+            sp[1],
+            sp[2],
+            0.96,
+            PARTICLE_SPARK,
           );
         }
       }
@@ -865,6 +954,16 @@ export class GameSimulation {
         this.pendingBossAttackX,
         this.pendingBossAttackY,
         getWaveConfig(this.wave),
+      );
+    }
+
+    if (this.pendingBossVolley && this.activeBossDef) {
+      this.pendingBossVolley = false;
+      this.fireBossVolley(
+        this.activeBossDef,
+        this.pendingBossVolleyX,
+        this.pendingBossVolleyY,
+        this.pendingBossVolleyId,
       );
     }
 
@@ -954,6 +1053,16 @@ export class GameSimulation {
       const waveR = (135 + this.build.dashWave * 36) * this.metaBonuses.vfxRadiusMult;
       this.shockwaves.spawn(p.x, p.y, 14, waveR, 14, 0.28, sw[0], sw[1], sw[2], 0.92);
       this.vfx.onPlayerDash(p.x, p.y, Math.atan2(p.dashDirY, p.dashDirX), this.vfxCtx);
+      // Prism Dash shatters nearby enemy sniper & boss projectiles into glowing sparks!
+      const cleared = this.enemyBullets.clearRadius(p.x, p.y, 145);
+      if (cleared > 0) {
+        const sparkCount = Math.min(18, cleared * 4);
+        for (let k = 0; k < sparkCount; k++) {
+          const a = (k / sparkCount) * Math.PI * 2 + Math.random() * 0.4;
+          const spd = 260 + Math.random() * 260;
+          this.particles.spawn(p.x, p.y, Math.cos(a) * spd, Math.sin(a) * spd, a, 0, 5.4, 0.26, 0.45, 0.96, 1.0, 0.98, PARTICLE_SPARK);
+        }
+      }
       this.carveShockwave(
         p.x,
         p.y,
@@ -970,6 +1079,7 @@ export class GameSimulation {
       const dashSpeed = 980 * this.metaBonuses.moveSpeedMult;
       p.vx = p.dashDirX * dashSpeed;
       p.vy = p.dashDirY * dashSpeed;
+      this.enemyBullets.clearRadius(p.x, p.y, 82);
       this.carveShockwave(
         p.x,
         p.y,
@@ -1291,7 +1401,8 @@ export class GameSimulation {
     let angVel = (Math.random() - 0.5) * 3.0;
 
     const cFast = waveCfg.fastChance;
-    const cHeavy = cFast + waveCfg.heavyChance;
+    const cSniper = cFast + waveCfg.sniperChance;
+    const cHeavy = cSniper + waveCfg.heavyChance;
     const cSplit = cHeavy + waveCfg.splitterChance;
     const cPulse = cSplit + waveCfg.pulseChance;
 
@@ -1300,6 +1411,12 @@ export class GameSimulation {
       size = 22.5 + Math.random() * 3.8;
       hp *= 0.85;
       spd *= 1.38;
+      angVel = 0;
+    } else if (roll < cSniper) {
+      kind = ENEMY_SNIPER;
+      size = 24.5 + Math.random() * 3.5;
+      hp *= 1.45;
+      spd *= 1.08;
       angVel = 0;
     } else if (roll < cHeavy) {
       kind = ENEMY_HEAVY;
@@ -1366,12 +1483,74 @@ export class GameSimulation {
       this.activeBossDef = bossDef;
       this.bossShieldSegments = bossDef.shieldSegments;
       this.bossPhaseIdx = 0;
-      this.bossAttackTimer = 2.8;
+      this.bossAttackTimer = 3.2;
+      this.bossVolleyTimer = Math.max(1.8, bossDef.volley.attackInterval * 0.72);
+      this.bossVolleySpin = 0;
       this.audio.playCoreSpawn();
       this.addTrauma(0.38);
       const c = bossDef.accentRgba;
       this.shockwaves.spawn(sx, sy, 32, 380, 24, 0.68, c[0], c[1], c[2], 1.0);
+      this.onDistortion?.(sx, sy, 420, 0.056);
     }
+  }
+
+  private fireBossVolley(boss: BossDef, bx: number, by: number, bossId: number): void {
+    const v = boss.volley;
+    const c = boss.accentRgba;
+    this.bossVolleySpin += v.spiralStepRad;
+
+    // 1. Radial dodgeable spinning prism orb ring
+    const orbCount = v.orbCount + this.bossPhaseIdx * 2;
+    for (let k = 0; k < orbCount; k++) {
+      const a = this.bossVolleySpin + (k / orbCount) * Math.PI * 2;
+      const sx = bx + Math.cos(a) * (boss.radius * 0.92);
+      const sy = by + Math.sin(a) * (boss.radius * 0.92);
+      this.enemyBullets.spawn(
+        sx,
+        sy,
+        Math.cos(a) * v.orbSpeed,
+        Math.sin(a) * v.orbSpeed,
+        v.orbRadius,
+        v.orbDamage,
+        v.orbLife,
+        ENEMY_BULLET_BOSS_ORB,
+      );
+    }
+
+    // 2. Aimed solar lance salvo fan toward player (fairly spaced for dodging / Prism Dash)
+    if (v.sniperSalvoCount > 0) {
+      const aimBase = Math.atan2(this.player.y - by, this.player.x - bx);
+      const count = v.sniperSalvoCount;
+      const spread = 0.22;
+      const half = (count - 1) * 0.5;
+      for (let s = 0; s < count; s++) {
+        const a = aimBase + (s - half) * spread;
+        this.enemyBullets.spawn(
+          bx + Math.cos(a) * (boss.radius * 0.95),
+          by + Math.sin(a) * (boss.radius * 0.95),
+          Math.cos(a) * v.sniperBoltSpeed,
+          Math.sin(a) * v.sniperBoltSpeed,
+          8.2,
+          v.orbDamage + 2,
+          2.6,
+          ENEMY_BULLET_BOSS_LANCE,
+        );
+      }
+    }
+
+    // 3. Boss beam warning lasers (Wave 6+ Bosses)
+    if (v.beamCount > 0) {
+      const baseA = Math.atan2(this.player.y - by, this.player.x - bx) + this.bossVolleySpin * 0.4;
+      for (let b = 0; b < v.beamCount; b++) {
+        const a = baseA + (b / v.beamCount) * Math.PI * 2;
+        const ex2 = bx + Math.cos(a) * v.beamLength;
+        const ey2 = by + Math.sin(a) * v.beamLength;
+        this.enemyTelegraphs.spawn(bx, by, ex2, ey2, v.beamTelegraphSec, TELEGRAPH_BOSS_BEAM, 22, bossId);
+      }
+    }
+
+    this.shockwaves.spawn(bx, by, boss.radius * 0.75, 220, 12, 0.34, c[0], c[1], c[2], 0.85);
+    this.onDistortion?.(bx, by, 260, 0.035);
   }
 
   private spawnBossAttackFormation(boss: BossDef, bx: number, by: number, waveCfg: WaveConfig): void {
@@ -1619,6 +1798,21 @@ export class GameSimulation {
                   const isCrit = Math.random() < this.vfxCtx.critChance;
                   let dmg = isArmored ? b.damage[i] * b.coreBonus[i] : b.damage[i];
                   if (isCrit) dmg *= this.vfxCtx.critMult;
+                  let shieldBlocked = false;
+                  if (
+                    ekind[e] === ENEMY_HEAVY &&
+                    ehp[e] > this.enemies.maxHp[e] * ENEMY_BEHAVIOR_CONFIG.hexBastion.shieldHpRatio &&
+                    isFrontShieldBlocking(
+                      ex[e],
+                      ey[e],
+                      Math.atan2(this.player.y - ey[e], this.player.x - ex[e]),
+                      prevX,
+                      prevY,
+                    )
+                  ) {
+                    dmg *= 1 - ENEMY_BEHAVIOR_CONFIG.hexBastion.shieldDamageReduction;
+                    shieldBlocked = true;
+                  }
                   ehp[e] -= dmg;
                   eflash[e] = 1.0;
                   b.lastHitId[i] = eid[e];
@@ -1627,29 +1821,34 @@ export class GameSimulation {
                   const allowSplit = b.maxLife[i] > 0.85;
                   this.vfx.onBulletHit(px, py, b.angle[i], e, isCrit, this.vfxCtx, allowSplit);
 
-                  // Crisp impact sparks
-                  if (this.particles.count < 14000) {
-                    const col =
-                      b.kind[i] === BULLET_PIERCE
+                  // Crisp HDR velocity-stretched light-needle impact sparks
+                  if (this.particles.count < 14500) {
+                    const sparkCount = isCrit ? 3 : shieldBlocked ? 2 : 1;
+                    const col = shieldBlocked
+                      ? ([0.42, 0.96, 1.0, 1.0] as const)
+                      : b.kind[i] === BULLET_PIERCE
                         ? this.theme.bulletPierce
                         : this.theme.bulletPrimary;
-                    const a = b.angle[i] + (Math.random() - 0.5) * 1.4;
-                    const spd = 120 + Math.random() * 180;
-                    this.particles.spawn(
-                      px,
-                      py,
-                      Math.cos(a) * spd,
-                      Math.sin(a) * spd,
-                      a,
-                      0,
-                      5.5,
-                      0.18,
-                      col[0],
-                      col[1],
-                      col[2],
-                      0.95,
-                      PARTICLE_SPARK,
-                    );
+                    for (let sp = 0; sp < sparkCount; sp++) {
+                      const a =
+                        (shieldBlocked ? b.angle[i] + Math.PI : b.angle[i]) + (Math.random() - 0.5) * 1.55;
+                      const spd = (isCrit ? 260 : 180) + Math.random() * 240;
+                      this.particles.spawn(
+                        px,
+                        py,
+                        Math.cos(a) * spd,
+                        Math.sin(a) * spd,
+                        a,
+                        0,
+                        isCrit ? 6.2 : 5.4,
+                        isCrit ? 0.26 : 0.2,
+                        col[0],
+                        col[1],
+                        col[2],
+                        0.98,
+                        PARTICLE_SPARK,
+                      );
+                    }
                   }
 
                   b.pierceLeft[i] -= 1;
@@ -1880,6 +2079,9 @@ export class GameSimulation {
       const kind = e.kind[i];
       const wasInfected = (e.flags[i] & FLAG_INFECTED) !== 0;
 
+      // Immediately clear any active warning laser owned by this dead enemy
+      this.enemyTelegraphs.removeByOwner(e.id[i]);
+
       killsThisFrame++;
 
       // Archetype on-death special behaviors (queued cleanly for post-compaction pass)
@@ -1893,18 +2095,25 @@ export class GameSimulation {
         this.pulseDeathCount++;
       } else if (kind === ENEMY_HEAVY) {
         bonusOverdrive += 3.2;
+        const hb = ENEMY_BEHAVIOR_CONFIG.hexBastion;
+        const hCol = this.theme.enemyHeavy;
+        this.shockwaves.spawn(x, y, 16, hb.shatterShockwaveRadius, 12, 0.34, hCol[0], hCol[1], hCol[2], 0.92);
+        this.onDistortion?.(x, y, hb.shatterShockwaveRadius * 1.1, 0.036);
+        this.onChroma?.(0.0055);
       }
 
-      // Burst shards (budgeted so 500-kill chain cascades stay crisp at 60fps)
+      // High-energy HDR light-needle & shard bursts (budgeted so 500-kill cascades stay 60fps)
       if (particleBudget > 0) {
         const shards =
           kind === ENEMY_CORE
-            ? 42
-            : kind === ENEMY_HEAVY || kind === ENEMY_SPLITTER || kind === ENEMY_PULSE
-              ? 6
-              : wasInfected
-                ? 4
-                : 2;
+            ? 48
+            : kind === ENEMY_HEAVY
+              ? 12
+              : kind === ENEMY_SPLITTER || kind === ENEMY_PULSE || kind === ENEMY_SNIPER
+                ? 8
+                : wasInfected
+                  ? 5
+                  : 3;
         const col =
           kind === ENEMY_CORE
             ? this.theme.coreInner
@@ -1912,31 +2121,33 @@ export class GameSimulation {
               ? this.theme.enemyInfected
               : kind === ENEMY_HEAVY
                 ? this.theme.enemyHeavy
-                : kind === ENEMY_SPLITTER
-                  ? this.theme.enemySplitter
-                  : kind === ENEMY_PULSE
-                    ? this.theme.enemyPulse
-                    : e.colorMix[i] > 0.5
-                      ? this.theme.enemySecondary
-                      : this.theme.enemyPrimary;
+                : kind === ENEMY_SNIPER
+                  ? ([0.98, 0.64, 1.0, 1.0] as const)
+                  : kind === ENEMY_SPLITTER
+                    ? this.theme.enemySplitter
+                    : kind === ENEMY_PULSE
+                      ? this.theme.enemyPulse
+                      : e.colorMix[i] > 0.5
+                        ? this.theme.enemySecondary
+                        : this.theme.enemyPrimary;
         for (let s = 0; s < shards && particleBudget > 0; s++) {
           particleBudget--;
           const a = Math.random() * Math.PI * 2;
-          const spd = (kind === ENEMY_CORE ? 220 : 90) + Math.random() * 240;
+          const spd = (kind === ENEMY_CORE ? 320 : 165) + Math.random() * 310;
           this.particles.spawn(
             x,
             y,
             Math.cos(a) * spd,
             Math.sin(a) * spd,
-            Math.random() * Math.PI * 2,
+            a,
             (Math.random() - 0.5) * 10,
-            kind === ENEMY_CORE ? 14 : 6.5 + Math.random() * 4.5,
-            kind === ENEMY_CORE ? 0.62 : 0.28 + Math.random() * 0.16,
+            kind === ENEMY_CORE ? 11.5 : 5.4 + Math.random() * 3.8,
+            kind === ENEMY_CORE ? 0.62 : 0.3 + Math.random() * 0.18,
             col[0],
             col[1],
             col[2],
-            0.95,
-            s % 2 === 0 ? PARTICLE_SHARD : PARTICLE_SPARK,
+            0.98,
+            s % 3 === 0 ? PARTICLE_SHARD : PARTICLE_SPARK,
           );
         }
       }
@@ -2031,9 +2242,12 @@ export class GameSimulation {
     this.bossShieldSegments = 0;
     this.bossesDefeated += 1;
     this.coresDestroyed += 1;
-    this.hitStopTimer = 0.08;
-    this.addTrauma(0.72);
+    this.hitStopTimer = 0.035;
+    this.addTrauma(0.75);
     this.audio.playCoreShatter();
+    this.enemyBullets.clearRadius(cx, cy, 2400);
+    this.onDistortion?.(cx, cy, 560, 0.082);
+    this.onChroma?.(0.015);
 
     const c1 = defeatedBoss ? defeatedBoss.accentRgba : this.theme.coreOuter;
     const c2 = this.theme.coreInner;
@@ -2166,41 +2380,150 @@ export class GameSimulation {
       let desVx = (nx - ny * swirl) * targetSpd;
       let desVy = (ny + nx * swirl) * targetSpd;
 
-      // Dart Triangle (锋刃三角): brief telegraph glow -> rapid flanking dash-lunge
+      // 2. 掠袭锋刃 (Dart Striker): 0.45s crimson warning laser -> blazing 3.15x supersonic dash-lunge
       if (kind === ENEMY_FAST) {
+        const dsCfg = ENEMY_BEHAVIOR_CONFIG.dartStriker;
         const act = e.actionState[i];
         if (act < 0) {
-          // Telegraph phase: brake slightly & flash brightly before lunging
-          desVx *= 0.35;
-          desVy *= 0.35;
-          eflash[i] = Math.max(eflash[i], 0.55);
+          // Telegraph phase: brake & maintain locked crimson laser sightline
+          desVx *= 0.25;
+          desVy *= 0.25;
+          eflash[i] = Math.max(eflash[i], 0.58);
+          const lockAng = eang[i];
+          this.enemyTelegraphs.updateByOwner(
+            e.id[i],
+            x,
+            y,
+            x + Math.cos(lockAng) * dsCfg.telegraphLength,
+            y + Math.sin(lockAng) * dsCfg.telegraphLength,
+          );
           const nextAct = act + dt;
           if (nextAct >= 0) {
-            // Launch lunge along facing angle
-            e.actionState[i] = 0.34;
-            const la = Math.atan2(dy, dx);
-            eang[i] = la;
-            evx[i] = Math.cos(la) * targetSpd * 2.75;
-            evy[i] = Math.sin(la) * targetSpd * 2.75;
+            this.enemyTelegraphs.removeByOwner(e.id[i]);
+            e.actionState[i] = dsCfg.lungeDuration;
+            evx[i] = Math.cos(lockAng) * targetSpd * dsCfg.lungeSpeedMult;
+            evy[i] = Math.sin(lockAng) * targetSpd * dsCfg.lungeSpeedMult;
           } else {
             e.actionState[i] = nextAct;
           }
         } else if (act > 0) {
-          // Lunge burst
+          // Supersonic piercing lunge trailing HDR light-needle sparks
           e.actionState[i] = Math.max(0, act - dt);
-          desVx = Math.cos(eang[i]) * targetSpd * 2.4;
-          desVy = Math.sin(eang[i]) * targetSpd * 2.4;
+          desVx = Math.cos(eang[i]) * targetSpd * dsCfg.lungeSpeedMult;
+          desVy = Math.sin(eang[i]) * targetSpd * dsCfg.lungeSpeedMult;
+          if (this.particles.count < 14500 && Math.random() < 0.65) {
+            const backA = eang[i] + Math.PI + (Math.random() - 0.5) * 0.45;
+            this.particles.spawn(
+              x,
+              y,
+              Math.cos(backA) * 190,
+              Math.sin(backA) * 190,
+              backA,
+              0,
+              4.6,
+              0.2,
+              1.0,
+              0.24,
+              0.52,
+              0.92,
+              PARTICLE_SPARK,
+            );
+          }
         } else {
           e.corePulseTimer[i] -= dt;
-          if (e.corePulseTimer[i] <= 0 && d2 < 460 * 460 && d2 > 80 * 80) {
-            e.corePulseTimer[i] = 2.6 + Math.random() * 1.4;
-            e.actionState[i] = -0.36; // 0.36s telegraph
+          const minD2 = dsCfg.triggerMinDist * dsCfg.triggerMinDist;
+          const maxD2 = dsCfg.triggerMaxDist * dsCfg.triggerMaxDist;
+          if (e.corePulseTimer[i] <= 0 && d2 < maxD2 && d2 > minD2) {
+            e.corePulseTimer[i] = dsCfg.cooldownMin + Math.random() * (dsCfg.cooldownMax - dsCfg.cooldownMin);
+            e.actionState[i] = -dsCfg.telegraphDuration;
+            const lockAng = Math.atan2(dy, dx);
+            eang[i] = lockAng;
+            this.enemyTelegraphs.spawn(
+              x,
+              y,
+              x + Math.cos(lockAng) * dsCfg.telegraphLength,
+              y + Math.sin(lockAng) * dsCfg.telegraphLength,
+              dsCfg.telegraphDuration,
+              TELEGRAPH_DART_DASH,
+              5.2,
+              e.id[i],
+            );
+          }
+        }
+      } else if (kind === ENEMY_SNIPER) {
+        // 3. 棱镜狙击手 (Prism Sniper): 320-460px orbit strafing + 0.65s aim laser -> fast diamond bolt
+        const snCfg = ENEMY_BEHAVIOR_CONFIG.prismSniper;
+        const strafeSign = (e.id[i] & 1) === 0 ? 1 : -1;
+        const orbitAng = computeSniperOrbitAngle(x, y, px, py, strafeSign);
+        desVx = Math.cos(orbitAng) * targetSpd * snCfg.strafeSpeedFactor;
+        desVy = Math.sin(orbitAng) * targetSpd * snCfg.strafeSpeedFactor;
+
+        const act = e.actionState[i];
+        if (act < 0) {
+          // Aiming telegraph: brake smoothly, track during first 0.4s then lock final 0.25s
+          desVx *= 0.35;
+          desVy *= 0.35;
+          eflash[i] = Math.max(eflash[i], 0.45);
+          if (act < -0.25) {
+            eang[i] = Math.atan2(dy, dx);
+          }
+          const aimA = eang[i];
+          this.enemyTelegraphs.updateByOwner(
+            e.id[i],
+            x,
+            y,
+            x + Math.cos(aimA) * snCfg.telegraphLength,
+            y + Math.sin(aimA) * snCfg.telegraphLength,
+          );
+          const nextAct = act + dt;
+          if (nextAct >= 0) {
+            e.actionState[i] = 0;
+            this.enemyTelegraphs.removeByOwner(e.id[i]);
+            this.enemyBullets.spawn(
+              x + Math.cos(aimA) * 18,
+              y + Math.sin(aimA) * 18,
+              Math.cos(aimA) * snCfg.bulletSpeed,
+              Math.sin(aimA) * snCfg.bulletSpeed,
+              snCfg.bulletRadius,
+              calcSniperBoltDamage(this.wave),
+              snCfg.bulletLife,
+              ENEMY_BULLET_SNIPER,
+            );
+            for (let k = 0; k < 4; k++) {
+              const sa = aimA + (Math.random() - 0.5) * 0.7;
+              this.particles.spawn(x, y, Math.cos(sa) * 240, Math.sin(sa) * 240, sa, 0, 4.4, 0.2, 1.0, 0.72, 0.22, 0.96, PARTICLE_SPARK);
+            }
+          } else {
+            e.actionState[i] = nextAct;
+          }
+        } else {
+          eang[i] = Math.atan2(dy, dx);
+          e.corePulseTimer[i] -= dt;
+          const onScreen =
+            Math.abs(x - this.camX) < this.viewHalfW + 80 &&
+            Math.abs(y - this.camY) < this.viewHalfH + 80;
+          if (e.corePulseTimer[i] <= 0 && onScreen && d2 < 640 * 640 && d2 > 140 * 140) {
+            e.corePulseTimer[i] = snCfg.cooldownMin + Math.random() * (snCfg.cooldownMax - snCfg.cooldownMin);
+            e.actionState[i] = -snCfg.telegraphDuration;
+            const aimA = Math.atan2(dy, dx);
+            eang[i] = aimA;
+            this.enemyTelegraphs.spawn(
+              x,
+              y,
+              x + Math.cos(aimA) * snCfg.telegraphLength,
+              y + Math.sin(aimA) * snCfg.telegraphLength,
+              snCfg.telegraphDuration,
+              TELEGRAPH_SNIPER_AIM,
+              3.8,
+              e.id[i],
+            );
           }
         }
       }
 
-      let vx = evx[i] * damp + (desVx - evx[i] * damp) * steerBlend;
-      let vy = evy[i] * damp + (desVy - evy[i] * damp) * steerBlend;
+      const localSteer = kind === ENEMY_MITE ? Math.min(1, dt * 8.5) : steerBlend;
+      let vx = evx[i] * damp + (desVx - evx[i] * damp) * localSteer;
+      let vy = evy[i] * damp + (desVy - evy[i] * damp) * localSteer;
 
       // Bounded local crowd separation via Spatial Hash (O(1) per enemy, capped at 6 checks)
       const cell = cellOf[i];
@@ -2245,15 +2568,29 @@ export class GameSimulation {
       evx[i] = vx;
       evy[i] = vy;
       if (kind === ENEMY_FAST) {
-        // Point Dart Triangle nose smoothly along travel velocity
-        if (vx * vx + vy * vy > 40) {
+        // Keep locked angle during telegraph; align smoothly along travel velocity otherwise
+        if (e.actionState[i] >= 0 && vx * vx + vy * vy > 40) {
           eang[i] = Math.atan2(vy, vx);
         }
-      } else {
+      } else if (kind !== ENEMY_SNIPER) {
         eang[i] += eav[i] * dt;
       }
 
-      // Pulse Orb (脉动圆环): periodic expanding shockwave ring that pushes nearby swarm & threatens close range
+      // 4. 重甲壁垒 (Hex Bastion): softly hastes nearby small swarmers (+18%)
+      if (kind === ENEMY_HEAVY) {
+        let h = head[cell];
+        let hChecks = 0;
+        while (h !== -1 && hChecks < 6) {
+          if (h !== i && ehp[h] > 0 && (ekind[h] === ENEMY_STANDARD || ekind[h] === ENEMY_MITE)) {
+            evx[h] *= 1 + 0.18 * dt * 4;
+            evy[h] *= 1 + 0.18 * dt * 4;
+            hChecks++;
+          }
+          h = next[h];
+        }
+      }
+
+      // 6. 引力脉动环 (Pulse Vortex): periodic expanding distortion ring that pushes nearby swarm
       if (kind === ENEMY_PULSE) {
         e.corePulseTimer[i] -= dt;
         if (e.corePulseTimer[i] <= 0) {
@@ -2263,7 +2600,8 @@ export class GameSimulation {
             Math.abs(nyPos - this.camY) < this.viewHalfH + 120;
           if (onScreen) {
             const pc = this.theme.enemyPulse;
-            this.shockwaves.spawn(nxPos, nyPos, mySize * 0.7, 118, 8, 0.38, pc[0], pc[1], pc[2], 0.78);
+            this.shockwaves.spawn(nxPos, nyPos, mySize * 0.7, 136, 9, 0.4, pc[0], pc[1], pc[2], 0.82);
+            this.onDistortion?.(nxPos, nyPos, 180, 0.028);
             // Push nearby enemies lightly outward
             let k = head[cell];
             let pChecks = 0;
@@ -2312,10 +2650,20 @@ export class GameSimulation {
 
         this.bossAttackTimer -= dt;
         if (this.bossAttackTimer <= 0) {
-          this.bossAttackTimer = Math.max(2.6, 4.4 - this.bossPhaseIdx * 0.5);
+          this.bossAttackTimer = Math.max(3.2, 5.0 - this.bossPhaseIdx * 0.5);
           this.pendingBossAttack = true;
           this.pendingBossAttackX = nxPos;
           this.pendingBossAttackY = nyPos;
+        }
+
+        this.bossVolleyTimer -= dt;
+        if (this.bossVolleyTimer <= 0) {
+          const tempo = 1 + this.bossPhaseIdx * (boss.volley.phaseTempoBoost - 1);
+          this.bossVolleyTimer = Math.max(1.35, boss.volley.attackInterval / tempo);
+          this.pendingBossVolley = true;
+          this.pendingBossVolleyX = nxPos;
+          this.pendingBossVolleyY = nyPos;
+          this.pendingBossVolleyId = e.id[i];
         }
       }
 
@@ -2375,6 +2723,9 @@ export class GameSimulation {
     const sw = this.theme.overdriveAura;
     this.shockwaves.spawn(p.x, p.y, 16, 250, 16, 0.34, sw[0], sw[1], sw[2], 0.94);
     this.carveShockwave(p.x, p.y, 240, 22, 860, false);
+    this.enemyBullets.clearRadius(p.x, p.y, 180);
+    this.onDistortion?.(p.x, p.y, 260, 0.046);
+    this.onChroma?.(0.011);
 
     if (p.hp <= 0) {
       this.mode = 'gameover';
