@@ -121,7 +121,8 @@ export function calcRunShardsReward(stats: RunShardStats): number {
   const kills = Math.max(0, Math.floor(stats.kills));
   const mult = Math.max(1, stats.shardGainMult ?? 1);
 
-  if (wave === 0 && bosses === 0 && kills === 0) {
+  // Do not grant shards before the player actually defeats an enemy, boss, or clears wave 1
+  if (kills === 0 && bosses === 0 && wave <= 1 && !stats.won) {
     return 0;
   }
 
@@ -138,24 +139,26 @@ export function calcRunShardsReward(stats: RunShardStats): number {
 export function commitRunToMeta(
   state: MetaState,
   stats: RunShardStats,
-): { state: MetaState; shardsEarned: number } {
+  alreadyClaimedShards = 0,
+): { state: MetaState; shardsEarned: number; totalRunShards: number } {
   const bonuses = computeMetaBonuses(state);
-  const shardsEarned = calcRunShardsReward({
+  const totalRunShards = calcRunShardsReward({
     ...stats,
     shardGainMult: stats.shardGainMult ?? bonuses.shardGainMult,
   });
+  const shardsEarned = Math.max(0, totalRunShards - Math.max(0, Math.floor(alreadyClaimedShards)));
 
   const nextState: MetaState = {
     ...state,
     shards: state.shards + shardsEarned,
     totalShardsEarned: state.totalShardsEarned + shardsEarned,
-    totalRuns: state.totalRuns + 1,
+    totalRuns: alreadyClaimedShards > 0 ? state.totalRuns : state.totalRuns + 1,
     bestWave: Math.max(state.bestWave, Math.floor(stats.wave)),
     bestKills: Math.max(state.bestKills, Math.floor(stats.kills)),
     bestBosses: Math.max(state.bestBosses, Math.floor(stats.bossesDefeated)),
   };
   saveMeta(nextState);
-  return { state: nextState, shardsEarned };
+  return { state: nextState, shardsEarned, totalRunShards };
 }
 
 export function countAffordableMetaUpgrades(state: MetaState): number {

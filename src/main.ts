@@ -140,9 +140,44 @@ function main(): void {
     hud.setVisible(m !== 'title');
   }
 
+  let activeRunClaimedShards = 0;
+
+  function settleActiveRun(won = false): number {
+    if (sim.mode === 'title') return 0;
+    if (sim.kills === 0 && sim.bossesDefeated === 0 && sim.wave <= 1 && !won) {
+      return 0;
+    }
+
+    records = commitRunStats(records, {
+      kills: sim.kills,
+      timeSec: sim.runTime,
+      maxChain: sim.maxChain,
+      cores: sim.bossesDefeated,
+      won,
+    });
+
+    const settled = commitRunToMeta(
+      metaState,
+      {
+        wave: sim.wave,
+        bossesDefeated: sim.bossesDefeated,
+        kills: sim.kills,
+        timeSec: sim.runTime,
+        maxChain: sim.maxChain,
+        won,
+      },
+      activeRunClaimedShards,
+    );
+    metaState = settled.state;
+    activeRunClaimedShards = settled.totalRunShards;
+    metaHub.syncTitleHub(metaState);
+    return settled.shardsEarned;
+  }
+
   function startRunWithMeta(): void {
     audio.unlock();
     metaHub.closeMetaModal();
+    activeRunClaimedShards = 0;
     hud.reset();
     const bonuses = computeMetaBonuses(metaState);
     sim.startNewRun(bonuses, metaState.shards);
@@ -231,26 +266,8 @@ function main(): void {
   }
 
   function showEndModal(won: boolean): void {
-    records = commitRunStats(records, {
-      kills: sim.kills,
-      timeSec: sim.runTime,
-      maxChain: sim.maxChain,
-      cores: sim.bossesDefeated,
-      won,
-    });
-
-    const settled = commitRunToMeta(metaState, {
-      wave: sim.wave,
-      bossesDefeated: sim.bossesDefeated,
-      kills: sim.kills,
-      timeSec: sim.runTime,
-      maxChain: sim.maxChain,
-      won,
-    });
-    metaState = settled.state;
-    sim.setWalletShards(metaState.shards);
-    metaHub.syncTitleHub(metaState);
-    metaHub.syncEndSettlement(metaState, settled.shardsEarned);
+    const shardsEarned = settleActiveRun(won);
+    metaHub.syncEndSettlement(metaState, shardsEarned);
 
     if (won) {
       endEyebrow.textContent = '狂潮突破';
@@ -320,12 +337,20 @@ function main(): void {
       syncOverlays();
     }
   });
-  document.getElementById('btn-pause-restart')!.addEventListener('click', startRunWithMeta);
+  document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
+    settleActiveRun(false);
+    startRunWithMeta();
+  });
   document.getElementById('btn-pause-title')!.addEventListener('click', () => {
+    settleActiveRun(false);
+    sim.setWalletShards(metaState.shards);
     hud.reset();
     sim.startTitleDemo();
     metaHub.syncTitleHub(metaState);
     syncOverlays();
+  });
+  window.addEventListener('beforeunload', () => {
+    settleActiveRun(false);
   });
   btnEndless.addEventListener('click', () => {
     audio.unlock();
