@@ -6,7 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.1.0</title>
+    <title>万潮破冰 · Tidebreaker v0.1.1</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030d12'/%3E%3Cpolygon points='26,16 8,7 12,16 8,25' fill='%2320e3d0' stroke='%23d8ff3c' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
   </head>
   <body>
     <div id="app">
@@ -140,18 +145,21 @@
           <div class="title-header">
             <div class="title-eyebrow">
               <span>WEBGL2 SWARM ACTION</span>
-              <span id="version-badge" class="ver-pill">v0.1.0</span>
+              <span id="version-badge" class="ver-pill">v0.1.1</span>
               <span id="backend-badge" class="ver-pill subtle">WebGL2</span>
             </div>
             <h1 class="game-title">万潮破冰</h1>
             <div class="game-subtitle">TIDEBREAKER</div>
             <p class="game-desc">
-              在万级几何方阵潮汐中穿行破冰，构筑传染链爆、极光贯穿与等离子旋刃，击破五枚潮核或坠入无尽深潜。
+              穿行万级几何方阵潮汐，构筑传染链爆、极光贯穿与等离子旋刃，击破五枚潮核或坠入无尽深潜。
             </p>
           </div>
 
           <div class="theme-preview-section">
-            <div class="section-label">实时主题预览 · 按 F 随时切换</div>
+            <div class="section-header">
+              <div class="section-label">实时主题预览 · 按 F 随时切换</div>
+              <div id="title-theme-tagline" class="theme-tagline"></div>
+            </div>
             <div id="title-theme-grid" class="theme-grid"></div>
           </div>
 
@@ -164,10 +172,10 @@
 
           <div class="controls-legend">
             <span><kbd>WASD</kbd> / <kbd>方向键</kbd> 移动</span>
-            <span><kbd>鼠标</kbd> 或自动索敌射击</span>
-            <span><kbd>Space</kbd> / <kbd>Shift</kbd> / <kbd>右键</kbd> 冲刺</span>
+            <span><kbd>鼠标</kbd> 或自动索敌</span>
+            <span><kbd>Space</kbd> / <kbd>右键</kbd> 冲刺</span>
             <span><kbd>T</kbd> 深潜过载</span>
-            <span><kbd>F</kbd> 切换主题</span>
+            <span><kbd>F</kbd> 主题</span>
           </div>
         </div>
       </div>

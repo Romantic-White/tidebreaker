@@ -28,6 +28,7 @@ function main(): void {
   const overlayPause = document.getElementById('overlay-pause')!;
   const overlayEnd = document.getElementById('overlay-end')!;
   const titleThemeGrid = document.getElementById('title-theme-grid')!;
+  const titleThemeTagline = document.getElementById('title-theme-tagline')!;
   const titleRecords = document.getElementById('title-records')!;
   const draftTitle = document.getElementById('draft-title')!;
   const draftCards = document.getElementById('draft-cards')!;
@@ -38,6 +39,7 @@ function main(): void {
   const btnEndless = document.getElementById('btn-endless')!;
   const btnTitleMute = document.getElementById('btn-title-mute')!;
   const btnPauseMute = document.getElementById('btn-pause-mute')!;
+  const btnPauseTheme = document.getElementById('btn-pause-theme')!;
   const versionBadge = document.getElementById('version-badge')!;
   const backendBadge = document.getElementById('backend-badge')!;
 
@@ -63,6 +65,8 @@ function main(): void {
   let touchMoveY = 0;
 
   function renderThemePreviewButtons(): void {
+    titleThemeTagline.textContent = currentTheme.tagline;
+    btnPauseTheme.textContent = `视觉主题：${currentTheme.zhName} (F)`;
     titleThemeGrid.innerHTML = '';
     for (const theme of THEMES) {
       const btn = document.createElement('button');
@@ -213,7 +217,7 @@ function main(): void {
     audio.unlock();
     setThemeByIndex(themeIndex + 1);
   });
-  document.getElementById('btn-pause-theme')!.addEventListener('click', () => {
+  btnPauseTheme.addEventListener('click', () => {
     setThemeByIndex(themeIndex + 1);
   });
   document.getElementById('btn-overdrive')!.addEventListener('click', () => {
@@ -353,9 +357,24 @@ function main(): void {
   let stickOriginX = 0;
   let stickOriginY = 0;
 
-  if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+  // Only enable on-screen touch controls for coarse-pointer devices or actual touch input
+  const isCoarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  if (isCoarsePointer) {
     touchLayer.classList.remove('hidden');
   }
+  window.addEventListener(
+    'touchstart',
+    () => {
+      touchLayer.classList.remove('hidden');
+    },
+    { passive: true },
+  );
+  window.addEventListener('keydown', () => {
+    if (!touchLayer.classList.contains('hidden')) {
+      touchLayer.classList.add('hidden');
+    }
+  });
 
   stickZone.addEventListener(
     'touchstart',

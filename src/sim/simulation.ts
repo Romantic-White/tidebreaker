@@ -211,20 +211,22 @@ export class GameSimulation {
   startTitleDemo(): void {
     this.resetCommon();
     this.mode = 'title';
-    this.build.contagion = 3;
+    this.build.contagion = 1;
     this.build.pierce = 2;
     this.build.blades = 3;
-    this.build.multishot = 2;
-    this.build.fireRate = 2;
+    this.build.multishot = 1;
+    this.build.fireRate = 1;
     this.overdriveCharge = 68;
-    // Seed a dramatic immediate tidal swarm around the center
-    this.seedInitialSwarm(2400, 320, 1250);
+    this.wallTimer = 1.8;
+    // Seed a rich surrounding neon tidal swarm visible immediately around the title card
+    this.seedInitialSwarm(1800, 170, 960);
   }
 
   startNewRun(): void {
     this.resetCommon();
     this.mode = 'playing';
-    this.seedInitialSwarm(320, 420, 960);
+    this.wallTimer = 2.6;
+    this.seedInitialSwarm(480, 260, 820);
     this.onBanner?.('01 初潮', '破冰行动启动 · 击破五枚潮核');
   }
 
@@ -428,7 +430,7 @@ export class GameSimulation {
     this.updateContagionDetonations(dt);
 
     // 8. Spread contagion from freshly killed enemies (spatial hash still valid!)
-    this.spreadContagionFromDead();
+    this.spreadContagionFromDead(isDemo);
 
     // 9. Move live enemies with fluid separation & player collision (spatial hash still valid!)
     this.updateEnemiesMovement(dt, isDemo);
@@ -691,9 +693,9 @@ export class GameSimulation {
     );
 
     if (this.enemies.count < targetCap) {
-      const rate = (isDemo ? 260 : phase.spawnPerSec) * (this.overdriveActive ? 2.15 : 1.0);
+      const rate = (isDemo ? 480 : phase.spawnPerSec) * (this.overdriveActive ? 2.15 : 1.0);
       this.spawnAccum += rate * dt;
-      const toSpawn = Math.min(180, this.spawnAccum | 0);
+      const toSpawn = Math.min(220, this.spawnAccum | 0);
       if (toSpawn > 0) {
         this.spawnAccum -= toSpawn;
         this.spawnEdgeCluster(toSpawn, phase);
@@ -703,10 +705,10 @@ export class GameSimulation {
     // Periodic Tidal Wall surges
     this.wallTimer -= dt * (this.overdriveActive ? 1.65 : 1.0);
     if (this.wallTimer <= 0) {
-      this.wallTimer = isDemo ? 5.2 : phase.wallInterval;
+      this.wallTimer = isDemo ? 3.2 : phase.wallInterval;
       const count = Math.min(
         MAX_ENEMIES - 128 - this.enemies.count,
-        Math.round((isDemo ? 340 : phase.wallCount) * (this.overdriveActive ? 1.45 : 1.0)),
+        Math.round((isDemo ? 420 : phase.wallCount) * (this.overdriveActive ? 1.45 : 1.0)),
       );
       if (count > 24) {
         this.spawnTidalWall(count, phase);
@@ -1105,8 +1107,7 @@ export class GameSimulation {
     if (qCount === 0) return;
 
     const blastR =
-      (74 + this.build.contagion * 14) * (this.overdriveActive ? 1.45 : 1.0);
-    const maxGen = 2 + Math.min(4, Math.floor(this.build.contagion * 0.65));
+      (64 + this.build.contagion * 12) * (this.overdriveActive ? 1.38 : 1.0);
     const infCol = this.theme.enemyInfected;
 
     for (let q = 0; q < qCount; q++) {
@@ -1126,7 +1127,8 @@ export class GameSimulation {
         e.hp[idx] = 0;
       }
 
-      this.applyCircleDamage(dx0, dy0, blastR, dmg, 0.9, 260, gen < maxGen);
+      // Contagion propagation is governed cleanly by spreadContagionFromDead's cap
+      this.applyCircleDamage(dx0, dy0, blastR, dmg, 0.9, 260, false);
 
       if (q < 18) {
         this.shockwaves.spawn(
@@ -1148,19 +1150,19 @@ export class GameSimulation {
     }
   }
 
-  private spreadContagionFromDead(): void {
+  private spreadContagionFromDead(isDemo: boolean): void {
     if (this.build.contagion <= 0) return;
     const e = this.enemies;
     const n = e.count;
     const spreadR =
-      (84 + this.build.contagion * 16) * (this.overdriveActive ? 1.45 : 1.0);
+      (58 + this.build.contagion * 11) * (this.overdriveActive ? 1.38 : 1.0);
     const spreadR2 = spreadR * spreadR;
-    const spreadLimit = Math.min(7, 2 + this.build.contagion);
-    const maxGen = 2 + Math.min(5, Math.floor(this.build.contagion * 0.75));
+    const spreadLimit = Math.min(5, 1 + this.build.contagion);
+    const maxGen = 1 + Math.min(4, Math.floor(this.build.contagion * 0.7));
     const head = this.grid.head;
     const next = this.grid.next;
 
-    let spreadBudget = 320;
+    let spreadBudget = isDemo ? 24 : 96;
     for (let i = 0; i < n && spreadBudget > 0; i++) {
       if (e.hp[i] > 0) continue;
       const prevGen = (e.flags[i] & FLAG_INFECTED) !== 0 ? e.infectedGen[i] : 0;

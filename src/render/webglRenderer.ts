@@ -159,22 +159,22 @@ void main() {
 
     if (param < 0.0) {
       // Crisp hollow wireframe square (UMBRA mode)
-      float borderW = clamp(-param, 0.08, 0.32);
-      float outer = smoothstep(1.0, 0.9, edge);
-      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.1, edge);
+      float borderW = clamp(-param, 0.1, 0.34);
+      float outer = smoothstep(1.0, 0.88, edge);
+      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.09, edge);
       float frame = outer * (1.0 - inner);
-      float fill = inner * 0.12;
-      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.82);
-      float alpha = v_color.a * clamp(frame + fill + flash * 0.5 * outer, 0.0, 1.0);
+      float fill = inner * 0.14;
+      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
+      float alpha = v_color.a * clamp(frame * 1.15 + fill + flash * 0.5 * outer, 0.0, 1.0);
       if (alpha < 0.02) discard;
-      fragColor = vec4(c * (1.05 + frame * 0.35), alpha);
+      fragColor = vec4(c * (1.12 + frame * 0.45), alpha);
     } else {
-      // Luminous bordered neon square with rich dark-tinted inner depth
-      float border = smoothstep(0.68, 0.92, edge);
-      float innerCore = 0.42 + 0.58 * border;
-      vec3 c = v_color.rgb * innerCore + v_color.rgb * border * 0.45;
+      // Luminous bordered neon square with rich jewel-like inner depth
+      float border = smoothstep(0.64, 0.9, edge);
+      float innerCore = 0.58 + 0.42 * border;
+      vec3 c = v_color.rgb * innerCore + v_color.rgb * border * 0.42 + vec3(1.0) * border * 0.18;
       c = mix(c, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * smoothstep(1.0, 0.88, edge);
+      float alpha = v_color.a * smoothstep(1.0, 0.86, edge);
       fragColor = vec4(c, alpha);
     }
     return;
@@ -639,6 +639,22 @@ export class WebGL2Renderer implements IRenderer {
         a,
       );
     }
+
+    // Subtle dark silhouette disc under the player ship so it stays razor-readable over bright shockwaves
+    this.pushInstance(
+      sim.player.x,
+      sim.player.y,
+      46,
+      46,
+      0,
+      6.0,
+      0,
+      0,
+      theme.bgOuter[0],
+      theme.bgOuter[1],
+      theme.bgOuter[2],
+      0.82,
+    );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 
