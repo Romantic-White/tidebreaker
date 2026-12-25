@@ -1,3 +1,5 @@
+import { stripRichMarkup } from '../ui/richText.ts';
+
 export type UpgradeId =
   | 'contagion'
   | 'pierce'
@@ -22,19 +24,18 @@ export type UpgradeId =
 
 export type UpgradeTrack = 'core' | 'support' | 'vfx';
 
-export type UpgradeTag = '核心特效' | '流派' | '武器' | '生存';
+export type UpgradeTag = '输出' | '群伤' | '控场' | '生存';
 
 export interface UpgradeDef {
   readonly id: UpgradeId;
   readonly name: string;
   readonly shortName: string;
   readonly tag: UpgradeTag;
-  readonly badge: string;
   readonly glyph: string;
   readonly track: UpgradeTrack;
   readonly accentColor: string;
   readonly maxLevel: number;
-  readonly description: string;
+  readonly getEffectLines: (nextLevel: number) => readonly string[];
   readonly getEffectLine: (nextLevel: number) => string;
   readonly describe: (nextLevel: number) => string;
 }
@@ -110,313 +111,329 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.critStarburst = 0;
 }
 
+/** Convert internal simulation distance (px) into intuitive in-game meters (1 米 = 50px). */
+function toMeters(px: number): string {
+  const m = Math.round((px / 50) * 10) / 10;
+  return Number.isInteger(m) ? `${m} 米` : `${m.toFixed(1)} 米`;
+}
+
 function makeUpgrade(
-  spec: Omit<UpgradeDef, 'describe'>,
+  spec: Omit<UpgradeDef, 'getEffectLine' | 'describe'>,
 ): UpgradeDef {
+  const getEffectLine = (lv: number): string =>
+    spec.getEffectLines(lv).map(stripRichMarkup).join('；');
   return {
     ...spec,
-    describe: spec.getEffectLine,
+    getEffectLine,
+    describe: getEffectLine,
   };
 }
 
 export const UPGRADE_DEFS: readonly UpgradeDef[] = [
-  // ==================== 原版 10 大强化（全面强化视觉反馈） ====================
+  // ==================== 基础构筑 ====================
   makeUpgrade({
     id: 'contagion',
     name: '传染脉冲',
     shortName: '传染',
-    tag: '流派',
-    badge: '传染核心',
+    tag: '群伤',
     glyph: '◈',
     track: 'core',
     accentColor: '#ff3df0',
     maxLevel: 8,
-    description: '击破感染体时拉出高能霓虹连线向四周传染引爆，织出连环殉爆潮网。',
-    getEffectLine: (lv) =>
-      `传染扩散半径 +18%，连线殉爆伤害大增，单次最多感染 ${Math.min(6, 1 + lv)} 个邻近敌群。`,
+    getEffectLines: (lv) => [
+      `[传染] 扩散范围 {+18%}`,
+      `击破触发 [殉爆]，最多传染 {${Math.min(6, 1 + lv)} 目标}`,
+    ],
   }),
   makeUpgrade({
     id: 'pierce',
     name: '贯穿极光',
     shortName: '贯穿',
-    tag: '武器',
-    badge: '贯穿核心',
+    tag: '输出',
     glyph: '⟐',
     track: 'core',
     accentColor: '#63f0ff',
     maxLevel: 8,
-    description: '将主炮进化为加粗高能贯穿光束，洞穿纵深潮墙并撕裂重甲。',
-    getEffectLine: (lv) =>
-      `光束穿透数 +${lv >= 4 ? 3 : 2}，弹道加粗并额外对重甲与潮核造成 +22% 破甲伤害。`,
+    getEffectLines: (lv) => [
+      `主炮 [贯穿] 目标 {+${lv >= 4 ? 3 : 2}}`,
+      `对重甲与首领 [破甲] 伤害 {+22%}`,
+    ],
   }),
   makeUpgrade({
     id: 'blades',
     name: '旋刃阵列',
     shortName: '旋刃',
-    tag: '流派',
-    badge: '旋刃核心',
+    tag: '群伤',
     glyph: '✦',
     track: 'core',
     accentColor: '#ff70c8',
     maxLevel: 8,
-    description: '展开高速旋转的等离子环绕飞刃与光环，绞杀一切逼近船体的敌潮。',
-    getEffectLine: (lv) =>
-      `环绕等离子旋刃增至 ${Math.min(10, lv + 1)} 枚，同步提升转速、切削半径与近身伤害。`,
+    getEffectLines: (lv) => [
+      `环绕 [旋刃] 增至 {${Math.min(10, lv + 1)} 枚}`,
+      `同步提升转速、切削半径与近身 [伤害]`,
+    ],
   }),
   makeUpgrade({
     id: 'chainAmp',
     name: '连锁共振',
     shortName: '共振',
-    tag: '流派',
-    badge: '连锁核心',
+    tag: '输出',
     glyph: '∞',
     track: 'core',
     accentColor: '#ffd166',
     maxLevel: 6,
-    description: '延长高连击共振时间并增幅全武器连锁倍率与核心辉光。',
-    getEffectLine: (lv) =>
-      `连锁衰减窗口 +0.7s（共 +${(lv * 0.7).toFixed(1)}s），连锁伤害倍率与过载充能同步飙升。`,
+    getEffectLines: (lv) => [
+      `[连锁] 保持时间 {+0.7 秒}（共 {+${(lv * 0.7).toFixed(1)} 秒}）`,
+      `[连锁] 增伤倍率与 [过载] 充能大幅提升`,
+    ],
   }),
   makeUpgrade({
     id: 'multishot',
     name: '分束齐射',
     shortName: '齐射',
-    tag: '武器',
-    badge: '火力强化',
+    tag: '输出',
     glyph: '⫸',
     track: 'support',
     accentColor: '#ff9f43',
     maxLevel: 5,
-    description: '拓宽主武器多联装散射扇面，织出密集霓虹弹幕雨。',
-    getEffectLine: (lv) =>
-      `每次齐射额外增加 2 枚霓虹针弹（累计 +${lv * 2} 束），全面拓宽棱镜扇面火力网。`,
+    getEffectLines: (lv) => [
+      `主炮 [齐射] 数量 {+2 束}`,
+      `累计额外增加 {+${lv * 2} 束} 扇面弹幕`,
+    ],
   }),
   makeUpgrade({
     id: 'fireRate',
     name: '高频脉冲',
     shortName: '射速',
-    tag: '武器',
-    badge: '射速强化',
+    tag: '输出',
     glyph: '⚡',
     track: 'support',
     accentColor: '#ffe066',
     maxLevel: 6,
-    description: '超频主武器脉冲发射频率与初速，以暴风火力正面压制潮墙。',
-    getEffectLine: (lv) =>
-      `主武器射速 +20%（当前 +${lv * 20}%），弹道飞行速度 +12%，持续压制前排潮墙。`,
+    getEffectLines: (lv) => [
+      `主炮 [射速] {+20%}（累计 {+${lv * 20}%}）`,
+      `[弹速] {+12%}`,
+    ],
   }),
   makeUpgrade({
     id: 'dashWave',
     name: '棱镜冲波',
     shortName: '冲波',
-    tag: '流派',
-    badge: '冲刺强化',
+    tag: '控场',
     glyph: '»',
     track: 'support',
     accentColor: '#38bdf8',
     maxLevel: 5,
-    description: '大幅压缩冲刺冷却并在冲刺落点炸开双层环形冲击波并引燃传染。',
-    getEffectLine: (lv) =>
-      `冲刺冷却 -15%（LV ${lv}），冲刺终结释放更强震荡冲波并向周围引燃传染。`,
+    getEffectLines: () => [
+      `[冲刺冷却] {-15%}`,
+      `[冲刺] 终点震爆并向周围扩散 [传染]`,
+    ],
   }),
   makeUpgrade({
     id: 'magnet',
     name: '引力虹吸',
     shortName: '虹吸',
     tag: '生存',
-    badge: '收集强化',
     glyph: '◎',
     track: 'support',
     accentColor: '#2ee6a6',
     maxLevel: 5,
-    description: '扩张远程经验磁吸场并提升结晶能量转化效率，高速滚雪球升级。',
-    getEffectLine: (lv) =>
-      `经验结晶吸附半径 +38%，击破获取经验值 +15%（累计 +${lv * 15}%）。`,
+    getEffectLines: (lv) => [
+      `[磁吸] 范围 {+38%}`,
+      `[经验] 获取 {+15%}（累计 {+${lv * 15}%}）`,
+    ],
   }),
   makeUpgrade({
     id: 'hull',
     name: '船体扩容',
     shortName: '船体',
     tag: '生存',
-    badge: '生存强化',
     glyph: '✚',
     track: 'support',
     accentColor: '#38ef7d',
     maxLevel: 6,
-    description: '加厚棱镜战舰复合装甲并立即修复船体耐久，同时优化推进机动性。',
-    getEffectLine: () =>
-      `生命上限 +25，立即修复 35 点船体耐久并略微提升舰体巡航移速。`,
+    getEffectLines: () => [
+      `[生命上限] {+25}`,
+      `立即 [生命回复] {+35}`,
+      `[移速] {+10}`,
+    ],
   }),
   makeUpgrade({
     id: 'overdrive',
     name: '深潜反应堆',
     shortName: '深潜',
     tag: '生存',
-    badge: '过载强化',
     glyph: '❖',
     track: 'support',
     accentColor: '#ff477e',
     maxLevel: 5,
-    description: '强化深潜过载反应堆，延长爆发时长并放大过载瞬间释放的清屏新星。',
-    getEffectLine: (lv) =>
-      `过载充能速率 +24%，深潜持续 +1.8s（共 +${(lv * 1.8).toFixed(1)}s），爆发射速更高。`,
+    getEffectLines: (lv) => [
+      `[过载] 充能速率 {+24%}`,
+      `[过载] 持续 {+1.8 秒}（共 {+${(lv * 1.8).toFixed(1)} 秒}）`,
+    ],
   }),
 
-  // ==================== 10 大全新高视觉冲击特效升级 ====================
+  // ==================== 进阶技能 ====================
   makeUpgrade({
     id: 'chainLightning',
     name: '弧光电网',
     shortName: '电弧',
-    tag: '核心特效',
-    badge: '弧光特效',
+    tag: '群伤',
     glyph: '↯',
     track: 'vfx',
     accentColor: '#38e8ff',
     maxLevel: 6,
-    description: '命中触发锯齿状高压霓虹电弧，在密集敌群间高速弹射并爆出电光节点。',
-    getEffectLine: (lv) =>
-      `命中触发锯齿电弧连锁跳跃 ${Math.min(8, 2 + lv)} 个目标，链距 ${150 + lv * 22}px，伤害随等级大幅跃升。`,
+    getEffectLines: (lv) => [
+      `命中触发 [电弧] [连锁] 跳跃 {${Math.min(8, 2 + lv)} 目标}`,
+      `跳跃距离 {${toMeters(150 + lv * 22)}} · 随等级提升 [伤害]`,
+    ],
   }),
   makeUpgrade({
     id: 'orbitalLaser',
     name: '轨道扫射激光',
     shortName: '激光',
-    tag: '核心特效',
-    badge: '光束特效',
+    tag: '群伤',
     glyph: '✴',
     track: 'vfx',
     accentColor: '#ff3b6b',
     maxLevel: 6,
-    description: '周期性发射粗壮高能轨道扫射激光，绕舰横扫全场并灼烧出漫天火星。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const beams = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
       const cd = Math.max(2.6, 6.2 - lv * 0.58).toFixed(1);
-      return `每 ${cd}s 发射 ${beams} 道旋转扫射激光（射程 ${520 + lv * 75}px），持续炙烤路径全部敌潮。`;
+      return [
+        `每 {${cd} 秒} 发射 {${beams} 道} 旋转 [激光]`,
+        `射程 {${toMeters(520 + lv * 75)}} · 持续 [灼烧] 路径敌群`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'singularity',
     name: '引力奇点黑洞',
     shortName: '黑洞',
-    tag: '核心特效',
-    badge: '奇点特效',
+    tag: '控场',
     glyph: '◉',
     track: 'vfx',
     accentColor: '#a855f7',
     maxLevel: 5,
-    description: '周期投射旋转吸积盘黑洞，强力卷吸四周潮群后坍缩引爆超新星震荡。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const cd = Math.max(4.5, 9.5 - lv * 0.9).toFixed(1);
-      return `每 ${cd}s 发射奇点黑洞，引力涡旋半径 ${185 + lv * 28}px，坍缩时触发巨型超新星爆破。`;
+      return [
+        `每 {${cd} 秒} 投射 [黑洞] 卷吸四周敌群`,
+        `[引力] 半径 {${toMeters(185 + lv * 28)}} · 结束触发范围 [爆破]`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'homingMissiles',
     name: '追踪棱镜导弹',
     shortName: '导弹',
-    tag: '核心特效',
-    badge: '追踪特效',
+    tag: '输出',
     glyph: '❖',
     track: 'vfx',
     accentColor: '#ff7b2e',
     maxLevel: 6,
-    description: '成排齐射拖拽彩光弧线的菱形追踪导弹，自动锁敌并炸开彩色冲击环。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const count = 2 + lv;
       const cd = Math.max(1.15, 2.8 - lv * 0.28).toFixed(1);
-      return `每 ${cd}s 齐射 ${count} 枚霓虹追踪导弹，尾迹彩带锁敌爆破并造成范围溅射伤害。`;
+      return [
+        `每 {${cd} 秒} 自动锁敌齐射 {${count} 枚} [导弹]`,
+        `命中造成范围 [溅射] 伤害`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'frostNova',
     name: '极寒六角冰环',
     shortName: '冰环',
-    tag: '核心特效',
-    badge: '极寒特效',
+    tag: '控场',
     glyph: '❄',
     track: 'vfx',
     accentColor: '#67e8f9',
     maxLevel: 5,
-    description: '周期向外扩散锐利六角几何冰霜脉冲，冻结减速敌群并令寒霜敌体迸裂晶屑。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const cd = Math.max(2.4, 5.4 - lv * 0.55).toFixed(1);
-      return `每 ${cd}s 释放 ${210 + lv * 42}px 六角冰环，令敌群减速 ${Math.min(72, 34 + lv * 8)}% 并附着冰晶碎裂特效。`;
+      return [
+        `每 {${cd} 秒} 释放 [冰环]，半径 {${toMeters(210 + lv * 42)}}`,
+        `令范围内敌群 [减速] {${Math.min(72, 34 + lv * 8)}%}`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'plasmaWake',
     name: '熔光尾迹',
     shortName: '熔尾',
-    tag: '核心特效',
-    badge: '尾迹特效',
+    tag: '群伤',
     glyph: '〰',
     track: 'vfx',
     accentColor: '#ff9e2c',
     maxLevel: 5,
-    description: '巡航与冲刺在舰尾持续铺设炽热熔光等离子带，灼烧追击潮群并溅起余烬火花。',
-    getEffectLine: (lv) =>
-      `移动与冲刺留下持续 ${(2.4 + lv * 0.55).toFixed(1)}s 的炽热熔光尾迹（宽度 ${38 + lv * 7}px），灼烧沿途追兵。`,
+    getEffectLines: (lv) => [
+      `移动与 [冲刺] 留下 {${(2.4 + lv * 0.55).toFixed(1)} 秒} 高温 [尾迹]`,
+      `宽度 {${toMeters(38 + lv * 7)}} · 持续 [灼烧] 追击敌人`,
+    ],
   }),
   makeUpgrade({
     id: 'splitPrism',
     name: '折射分裂弹',
     shortName: '折射',
-    tag: '武器',
-    badge: '分裂特效',
+    tag: '输出',
     glyph: '✧',
     track: 'vfx',
     accentColor: '#f472b6',
     maxLevel: 5,
-    description: '主炮命中敌体瞬间折射出多道彩色次级棱镜光弹，向四周弹射清扫残潮。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const bolts = lv >= 4 ? 4 : lv >= 2 ? 3 : 2;
       const pct = Math.round((0.42 + lv * 0.08) * 100);
-      return `子弹命中折射分裂出 ${bolts} 枚彩色棱镜弹，继承 ${pct}% 主炮威力并向两侧弹射。`;
+      return [
+        `主炮命中 [折射] 分裂出 {${bolts} 枚} 次级光弹`,
+        `每枚继承主炮 {${pct}%} [伤害]`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'wingmanDrones',
     name: '伴飞浮游子机',
     shortName: '子机',
-    tag: '核心特效',
-    badge: '浮游特效',
+    tag: '输出',
     glyph: '◈',
     track: 'vfx',
     accentColor: '#5eead4',
     maxLevel: 4,
-    description: '部署自主伴飞的几何浮游子机编队，独立锁定周边敌潮并高频点射激光束。',
-    getEffectLine: (lv) =>
-      `部署 ${Math.min(4, lv)} 架自主浮游子机，独立索敌高频发射激光束（攻击间隔 ${Math.max(0.22, 0.52 - lv * 0.06).toFixed(2)}s）。`,
+    getEffectLines: (lv) => [
+      `部署 {${Math.min(4, lv)} 架} 自主锁敌 [浮游机]`,
+      `点射间隔 {${Math.max(0.22, 0.52 - lv * 0.06).toFixed(2)} 秒}`,
+    ],
   }),
   makeUpgrade({
     id: 'supernovaSlash',
     name: '超新星月牙斩',
     shortName: '月斩',
-    tag: '核心特效',
-    badge: '斩击特效',
+    tag: '群伤',
     glyph: '☽',
     track: 'vfx',
     accentColor: '#facc15',
     maxLevel: 6,
-    description: '周期、冲刺与深潜过载时横斩出宽幅辉光月牙气浪，一刀切开整片敌潮。',
-    getEffectLine: (lv) => {
+    getEffectLines: (lv) => {
       const cd = Math.max(1.4, 3.6 - lv * 0.36).toFixed(1);
-      return `每 ${cd}s 及冲刺时斩出 ${120 + lv * 22}px 宽幅月牙斩波，穿透切裂整排敌群。`;
+      return [
+        `每 {${cd} 秒} 及 [冲刺] 斩出 [月牙斩]`,
+        `斩击宽度 {${toMeters(120 + lv * 22)}} · [贯穿] 整排敌群`,
+      ];
     },
   }),
   makeUpgrade({
     id: 'critStarburst',
     name: '会心十字爆星',
     shortName: '爆星',
-    tag: '核心特效',
-    badge: '会心特效',
+    tag: '输出',
     glyph: '✦',
     track: 'vfx',
     accentColor: '#fde047',
     maxLevel: 6,
-    description: '大幅提升会心率与爆伤，每次会心命中绽放夺目十字爆星与星屑范围溅射。',
-    getEffectLine: (lv) =>
-      `会心率 +${lv * 8}%，会心伤害 +${lv * 28}%，会心命中炸开炫目十字星芒与范围星屑溅射。`,
+    getEffectLines: (lv) => [
+      `[暴击率] {+${lv * 8}%} · [暴击伤害] {+${lv * 28}%}`,
+      `暴击命中触发 [爆星] 范围 [溅射]`,
+    ],
   }),
 ];
 

@@ -21,6 +21,7 @@ import {
   MetaHubController,
   renderThemeButtons,
 } from './ui/hud.ts';
+import { setRichText } from './ui/richText.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 
 function main(): void {
@@ -181,23 +182,15 @@ function main(): void {
       const top = document.createElement('div');
       top.className = 'draft-card-top';
 
-      const tagGroup = document.createElement('span');
-      tagGroup.className = 'draft-tag-group';
-
       const tagPill = document.createElement('span');
       tagPill.className = 'draft-tag-pill';
       tagPill.textContent = def.tag;
-
-      const badgeText = document.createElement('span');
-      badgeText.textContent = def.badge;
-
-      tagGroup.append(tagPill, badgeText);
 
       const keyEl = document.createElement('span');
       keyEl.className = 'draft-key';
       keyEl.textContent = String(i + 1);
 
-      top.append(tagGroup, keyEl);
+      top.append(tagPill, keyEl);
 
       const glyphEl = document.createElement('div');
       glyphEl.className = 'draft-glyph';
@@ -211,11 +204,16 @@ function main(): void {
       lvEl.className = 'draft-lv';
       lvEl.textContent = curLv === 0 ? `新解锁 · LV 1` : `LV ${curLv} → LV ${nextLv}`;
 
-      const descEl = document.createElement('div');
-      descEl.className = 'draft-desc';
-      descEl.textContent = def.getEffectLine(nextLv);
+      const descList = document.createElement('ul');
+      descList.className = 'draft-bullet-list';
+      for (const line of def.getEffectLines(nextLv)) {
+        const li = document.createElement('li');
+        li.className = 'draft-bullet-item';
+        setRichText(li, line);
+        descList.appendChild(li);
+      }
 
-      card.append(top, glyphEl, nameEl, lvEl, descEl);
+      card.append(top, glyphEl, nameEl, lvEl, descList);
       card.addEventListener('click', () => pickUpgrade(i));
       draftCards.appendChild(card);
     });

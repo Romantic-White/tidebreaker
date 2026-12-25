@@ -54,13 +54,13 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#36f2b4',
     maxLevel: 5,
     costs: [20, 45, 85, 145, 230],
-    summary: '每级 +20 生命上限，+0.4/秒 船体自愈',
+    summary: '每级 [生命上限] {+20} · [自愈] {+0.4/秒}',
     describeCurrent: (lv) =>
       lv <= 0
         ? '未强化'
-        : `生命上限 +${lv * 20} · 自愈 +${(lv * 0.4).toFixed(1)} HP/s`,
+        : `[生命上限] {+${lv * 20}} · [自愈] {+${(lv * 0.4).toFixed(1)}/秒}`,
     describeNext: (nextLv) =>
-      `生命上限 +${nextLv * 20} · 自愈 +${(nextLv * 0.4).toFixed(1)} HP/s`,
+      `[生命上限] {+${nextLv * 20}} · [自愈] {+${(nextLv * 0.4).toFixed(1)}/秒}`,
   },
   {
     id: 'firepower',
@@ -71,9 +71,9 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#ff5d8f',
     maxLevel: 5,
     costs: [25, 55, 100, 170, 265],
-    summary: '每级 +12% 主武器与全部特效基础伤害',
-    describeCurrent: (lv) => (lv <= 0 ? '未强化' : `全伤害 +${lv * 12}%`),
-    describeNext: (nextLv) => `全伤害 +${nextLv * 12}%`,
+    summary: '每级 [全伤害] {+12%}',
+    describeCurrent: (lv) => (lv <= 0 ? '未强化' : `[全伤害] {+${lv * 12}%}`),
+    describeNext: (nextLv) => `[全伤害] {+${nextLv * 12}%}`,
   },
   {
     id: 'fireRate',
@@ -84,9 +84,9 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#ffd166',
     maxLevel: 5,
     costs: [25, 55, 100, 170, 265],
-    summary: '每级 +8% 主武器基础射速',
-    describeCurrent: (lv) => (lv <= 0 ? '未强化' : `基础射速 +${lv * 8}%`),
-    describeNext: (nextLv) => `基础射速 +${nextLv * 8}%`,
+    summary: '每级主炮 [射速] {+8%}',
+    describeCurrent: (lv) => (lv <= 0 ? '未强化' : `[射速] {+${lv * 8}%}`),
+    describeNext: (nextLv) => `[射速] {+${nextLv * 8}%}`,
   },
   {
     id: 'critCore',
@@ -97,11 +97,11 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#ff9642',
     maxLevel: 5,
     costs: [30, 65, 115, 190, 290],
-    summary: '每级 +5% 暴击率，+15% 暴击伤害',
+    summary: '每级 [暴击率] {+5%} · [暴伤] {+15%}',
     describeCurrent: (lv) =>
-      lv <= 0 ? '未强化' : `暴击率 +${lv * 5}% · 暴伤 +${lv * 15}%`,
+      lv <= 0 ? '未强化' : `[暴击率] {+${lv * 5}%} · [暴伤] {+${lv * 15}%}`,
     describeNext: (nextLv) =>
-      `暴击率 +${nextLv * 5}% · 暴伤 +${nextLv * 15}%`,
+      `[暴击率] {+${nextLv * 5}%} · [暴伤] {+${nextLv * 15}%}`,
   },
   {
     id: 'thruster',
@@ -112,25 +112,25 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#48e5ff',
     maxLevel: 5,
     costs: [20, 45, 85, 145, 225],
-    summary: '每级 +6% 移动速度，-8% 冲刺冷却',
+    summary: '每级 [移速] {+6%} · [冲刺冷却] {-8%}',
     describeCurrent: (lv) =>
-      lv <= 0 ? '未强化' : `移速 +${lv * 6}% · 冲刺冷却 -${lv * 8}%`,
+      lv <= 0 ? '未强化' : `[移速] {+${lv * 6}%} · [冲刺冷却] {-${lv * 8}%}`,
     describeNext: (nextLv) =>
-      `移速 +${nextLv * 6}% · 冲刺冷却 -${nextLv * 8}%`,
+      `[移速] {+${nextLv * 6}%} · [冲刺冷却] {-${nextLv * 8}%}`,
   },
   {
     id: 'vfxAmp',
-    name: '特效共振',
+    name: '技能共振',
     enName: 'RESONANCE',
     glyph: '✦',
     category: 'offense',
     accentColor: '#d06bff',
     maxLevel: 5,
     costs: [35, 75, 130, 210, 320],
-    summary: '每级 +14% 全部特技触发威力与波及半径',
+    summary: '每级 [技能威力] 与 [范围] {+14%}',
     describeCurrent: (lv) =>
-      lv <= 0 ? '未强化' : `特效威力与范围 +${lv * 14}%`,
-    describeNext: (nextLv) => `特效威力与范围 +${nextLv * 14}%`,
+      lv <= 0 ? '未强化' : `[技能威力] 与 [范围] {+${lv * 14}%}`,
+    describeNext: (nextLv) => `[技能威力] 与 [范围] {+${nextLv * 14}%}`,
   },
   {
     id: 'xpMagnet',
@@ -141,11 +141,11 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#a6ff4d',
     maxLevel: 5,
     costs: [20, 45, 80, 135, 210],
-    summary: '每级 +10% 经验获取，+20% 结晶磁吸半径',
+    summary: '每级 [经验] {+10%} · [磁吸] 范围 {+20%}',
     describeCurrent: (lv) =>
-      lv <= 0 ? '未强化' : `经验 +${lv * 10}% · 磁吸范围 +${lv * 20}%`,
+      lv <= 0 ? '未强化' : `[经验] {+${lv * 10}%} · [磁吸] {+${lv * 20}%}`,
     describeNext: (nextLv) =>
-      `经验 +${nextLv * 10}% · 磁吸范围 +${nextLv * 20}%`,
+      `[经验] {+${nextLv * 10}%} · [磁吸] {+${nextLv * 20}%}`,
   },
   {
     id: 'starterDraft',
@@ -156,13 +156,13 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#ff52c8',
     maxLevel: 3,
     costs: [50, 130, 260],
-    summary: '每级开局立获 +1 次免费构筑自选，潮晶收获 +10%',
+    summary: '每级开局 [免费自选] {+1 次} · [潮晶] {+10%}',
     describeCurrent: (lv) =>
       lv <= 0
         ? '未强化'
-        : `开局免费自选 +${lv} 次 · 潮晶收获 +${lv * 10}%`,
+        : `开局 [免费自选] {+${lv} 次} · [潮晶] {+${lv * 10}%}`,
     describeNext: (nextLv) =>
-      `开局免费自选 +${nextLv} 次 · 潮晶收获 +${nextLv * 10}%`,
+      `开局 [免费自选] {+${nextLv} 次} · [潮晶] {+${nextLv * 10}%}`,
   },
 ];
 

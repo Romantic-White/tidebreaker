@@ -1586,6 +1586,106 @@ kbd {
   color: var(--muted);
 }
 
+.draft-bullet-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.draft-bullet-item {
+  position: relative;
+  padding-left: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: rgba(232, 241, 255, 0.86);
+  text-align: left;
+}
+
+.draft-bullet-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.68em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--card-accent, var(--accent));
+  box-shadow: 0 0 6px var(--card-accent, var(--accent));
+}
+
+/* Highlighted keyword chips & stat values across draft + meta cards */
+.kw {
+  display: inline-block;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 5px;
+  font-size: 0.92em;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  vertical-align: baseline;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.kw-hp {
+  color: #4ade80;
+}
+
+.kw-arc {
+  color: #38e8ff;
+}
+
+.kw-laser {
+  color: #ff5c8a;
+}
+
+.kw-contagion {
+  color: #f472ff;
+}
+
+.kw-frost {
+  color: #7dd3fc;
+}
+
+.kw-fire {
+  color: #fb923c;
+}
+
+.kw-void {
+  color: #c084fc;
+}
+
+.kw-crit {
+  color: #facc15;
+}
+
+.kw-speed {
+  color: #5eead4;
+}
+
+.kw-weapon {
+  color: #fde68a;
+}
+
+.stat-val {
+  color: #ffffff;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.28);
+}
+
+.meta-card-summary .kw,
+.meta-effect-lines .kw {
+  padding: 0 4px;
+  font-size: 0.94em;
+  line-height: 1.35;
+}
+
 /* End Modal */
 .end-desc {
   margin: -8px 0 16px;

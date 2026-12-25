@@ -4,6 +4,7 @@ import {
   MetaUpgradeId,
 } from '../config/metaUpgrades.ts';
 import { THEMES, ThemePalette } from '../config/themes.ts';
+import { setRichText } from './richText.ts';
 import {
   countAffordableMetaUpgrades,
   getMetaTotalProgress,
@@ -806,7 +807,7 @@ export class MetaHubController {
       nameEl.textContent = def.name;
       const summaryEl = document.createElement('div');
       summaryEl.className = 'meta-card-summary';
-      summaryEl.textContent = def.summary;
+      setRichText(summaryEl, def.summary);
       textWrap.append(nameEl, summaryEl);
 
       identity.append(glyph, textWrap);
@@ -832,13 +833,13 @@ export class MetaHubController {
       effectLines.className = 'meta-effect-lines';
       const curLine = document.createElement('span');
       curLine.className = 'meta-effect-cur';
-      curLine.textContent = `当前：${def.describeCurrent(level)}`;
+      setRichText(curLine, `当前：${def.describeCurrent(level)}`);
       effectLines.appendChild(curLine);
 
       if (!isMaxed) {
         const nextLine = document.createElement('span');
         nextLine.className = 'meta-effect-next';
-        nextLine.textContent = `下级：${def.describeNext(level + 1)}`;
+        setRichText(nextLine, `下级：${def.describeNext(level + 1)}`);
         effectLines.appendChild(nextLine);
       }
 
