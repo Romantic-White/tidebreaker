@@ -192,7 +192,6 @@ function main(): void {
   let activeRunClaimedShards = 0;
   let activeRunId = createRunId();
   let lastSettledEntry: LeaderboardRunEntry | null = null;
-  let lastSettledRank: number | null = null;
 
   function buildCurrentRunEntry(won: boolean): LeaderboardRunEntry {
     return {
@@ -251,9 +250,8 @@ function main(): void {
     metaHub.syncTitleHub(metaState);
 
     const entry = buildCurrentRunEntry(won);
-    const saved = recordLeaderboardRun(entry);
+    recordLeaderboardRun(entry);
     lastSettledEntry = entry;
-    lastSettledRank = saved.rank;
     return settled.shardsEarned;
   }
 
@@ -265,7 +263,6 @@ function main(): void {
     activeRunClaimedShards = 0;
     activeRunId = createRunId();
     lastSettledEntry = null;
-    lastSettledRank = null;
     hud.reset();
     const bonuses = computeMetaBonuses(metaState);
     sim.startNewRun(bonuses, metaState.shards);
@@ -301,7 +298,6 @@ function main(): void {
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
       lastSettledEntry = null;
-      lastSettledRank = null;
       hud.reset();
       sim.startTitleDemo();
       syncOverlays();
@@ -453,11 +449,6 @@ function main(): void {
     openLeaderboardModal(lastSettledEntry?.id ?? null),
   );
   document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => leaderboardModal.close());
-  document.getElementById('btn-end-poster')!.addEventListener('click', () => {
-    const entry = lastSettledEntry ?? buildCurrentRunEntry(sim.mode === 'victory');
-    const rank = lastSettledRank ?? getLeaderboardRank(loadLeaderboard(), entry.id);
-    exportPosterWithToast(entry, rank);
-  });
 
   btnTitleMute.addEventListener('click', toggleMute);
   btnPauseMute.addEventListener('click', toggleMute);

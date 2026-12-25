@@ -240,9 +240,9 @@ export class LeaderboardModalController {
 
     const posterBtn = document.createElement('button');
     posterBtn.type = 'button';
-    posterBtn.className = 'primary-btn lb-poster-btn';
-    posterBtn.textContent = '生成分享海报 PNG';
-    posterBtn.setAttribute('data-tip', '导出 1200×680 霓虹高清战报分享图');
+    posterBtn.className = 'ghost-btn lb-poster-btn';
+    posterBtn.textContent = '保存战绩图';
+    posterBtn.setAttribute('data-tip', '导出本局 1200×680 战报 PNG 图片');
     posterBtn.addEventListener('click', () => {
       this.onExportPoster?.(entry, overallRank);
     });

@@ -2641,9 +2641,22 @@ body.touch-active .touch-layer {
 }
 
 .lb-poster-btn {
-  padding: 9px 16px;
-  font-size: 13px;
+  padding: 5px 11px;
+  min-height: 30px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lb-poster-btn:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .lb-kpi-grid {
@@ -3219,6 +3232,11 @@ body.touch-active .touch-layer {
     max-height: none;
     overflow: visible;
     padding: 13px 12px;
+  }
+  .lb-poster-btn {
+    min-height: 32px;
+    padding: 5px 11px;
+    font-size: 12px;
   }
   .lb-kpi-grid {
     grid-template-columns: repeat(2, 1fr);
