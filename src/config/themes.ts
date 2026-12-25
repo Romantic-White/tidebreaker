@@ -27,6 +27,9 @@ export interface ThemePalette {
   readonly bulletPierce: RGBA;
   readonly bladeColor: RGBA;
   readonly playerColor: RGBA;
+  readonly playerHull: RGBA;
+  readonly playerTrim: RGBA;
+  readonly playerCore: RGBA;
   readonly playerGlow: RGBA;
   readonly pickupColor: RGBA;
   readonly shockwaveColor: RGBA;
@@ -74,6 +77,9 @@ export const THEMES: readonly ThemePalette[] = [
     bulletPierce: [1.0, 0.62, 0.92, 1.0],
     bladeColor: [1.0, 0.72, 0.88, 1.0],
     playerColor: [1.0, 0.96, 0.98, 1.0],
+    playerHull: [0.07, 0.04, 0.1, 1.0],
+    playerTrim: [1.0, 0.86, 0.36, 1.0],
+    playerCore: [0.28, 0.96, 1.0, 1.0],
     playerGlow: [1.0, 0.28, 0.64, 0.85],
     pickupColor: [1.0, 0.82, 0.45, 0.95],
     shockwaveColor: [1.0, 0.32, 0.75, 0.95],
@@ -117,6 +123,9 @@ export const THEMES: readonly ThemePalette[] = [
     bulletPierce: [0.85, 1.0, 1.0, 1.0],
     bladeColor: [0.48, 0.94, 1.0, 1.0],
     playerColor: [0.92, 0.99, 1.0, 1.0],
+    playerHull: [0.05, 0.05, 0.12, 1.0],
+    playerTrim: [0.38, 0.96, 1.0, 1.0],
+    playerCore: [1.0, 0.78, 0.24, 1.0],
     playerGlow: [0.42, 0.92, 1.0, 0.88],
     pickupColor: [0.64, 0.98, 0.92, 0.95],
     shockwaveColor: [0.52, 0.95, 1.0, 0.95],
@@ -160,6 +169,9 @@ export const THEMES: readonly ThemePalette[] = [
     bulletPierce: [1.0, 0.98, 0.88, 1.0],
     bladeColor: [1.0, 0.82, 0.38, 1.0],
     playerColor: [1.0, 0.98, 0.92, 1.0],
+    playerHull: [0.035, 0.035, 0.045, 1.0],
+    playerTrim: [1.0, 0.96, 0.86, 1.0],
+    playerCore: [1.0, 0.68, 0.16, 1.0],
     playerGlow: [1.0, 0.76, 0.28, 0.85],
     pickupColor: [1.0, 0.84, 0.38, 0.95],
     shockwaveColor: [1.0, 0.82, 0.36, 0.95],
@@ -203,6 +215,9 @@ export const THEMES: readonly ThemePalette[] = [
     bulletPierce: [0.94, 1.0, 0.56, 1.0],
     bladeColor: [0.78, 1.0, 0.36, 1.0],
     playerColor: [0.94, 1.0, 0.96, 1.0],
+    playerHull: [0.03, 0.07, 0.12, 1.0],
+    playerTrim: [0.86, 1.0, 0.28, 1.0],
+    playerCore: [1.0, 0.26, 0.68, 1.0],
     playerGlow: [0.84, 1.0, 0.28, 0.88],
     pickupColor: [0.84, 1.0, 0.34, 0.95],
     shockwaveColor: [1.0, 0.24, 0.64, 0.95],

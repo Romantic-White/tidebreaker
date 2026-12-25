@@ -17,6 +17,13 @@ function rgbaStr(c: RGBA, alphaOverride?: number): string {
   return `rgba(${(c[0] * 255) | 0},${(c[1] * 255) | 0},${(c[2] * 255) | 0},${a.toFixed(3)})`;
 }
 
+function darkFillStr(c: RGBA, scale: number, alpha: number): string {
+  const r = Math.min(255, ((c[0] * scale + 0.015) * 255) | 0);
+  const g = Math.min(255, ((c[1] * scale + 0.02) * 255) | 0);
+  const b = Math.min(255, ((c[2] * scale + 0.03) * 255) | 0);
+  return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+}
+
 /**
  * Lightweight Canvas2D fallback renderer when WebGL2 is unavailable.
  */
@@ -79,14 +86,20 @@ export class Canvas2DRenderer implements IRenderer {
     const minY = camY - halfH - 60;
     const maxY = camY + halfH + 60;
 
-    // Enemies (culled)
+    // Enemies (culled, layered two-tone vector styling)
     const e = sim.enemies;
-    const colNormal = rgbaStr(theme.enemyPrimary, 0.92);
-    const colFast = rgbaStr(theme.enemySecondary, 0.95);
-    const colHeavy = rgbaStr(theme.enemyHeavy, 0.96);
-    const colSplitter = rgbaStr(theme.enemySplitter, 0.96);
-    const colPulse = rgbaStr(theme.enemyPulse, 0.96);
+    const colNormal = rgbaStr(theme.enemyPrimary, 0.96);
+    const fillNormal = darkFillStr(theme.enemyPrimary, theme.wireframeEnemies ? 0.09 : 0.22, 0.88);
+    const colFast = rgbaStr(theme.enemySecondary, 0.98);
+    const fillFast = darkFillStr(theme.enemySecondary, theme.wireframeEnemies ? 0.09 : 0.22, 0.9);
+    const colHeavy = rgbaStr(theme.enemyHeavy, 0.98);
+    const fillHeavy = darkFillStr(theme.enemyHeavy, theme.wireframeEnemies ? 0.08 : 0.2, 0.92);
+    const colSplitter = rgbaStr(theme.enemySplitter, 0.98);
+    const fillSplitter = darkFillStr(theme.enemySplitter, theme.wireframeEnemies ? 0.09 : 0.22, 0.9);
+    const colPulse = rgbaStr(theme.enemyPulse, 0.98);
+    const fillPulse = darkFillStr(theme.enemyPulse, theme.wireframeEnemies ? 0.08 : 0.2, 0.9);
     const colInf = rgbaStr(theme.enemyInfected, 1.0);
+    const fillInf = darkFillStr(theme.enemyInfected, 0.3, 0.92);
     const colCore = rgbaStr(theme.coreOuter, 1.0);
 
     for (let i = 0; i < e.count; i++) {
@@ -96,85 +109,140 @@ export class Canvas2DRenderer implements IRenderer {
       const sz = e.size[i];
       const half = sz * 0.5;
       const kind = e.kind[i];
+      const hpFrac = Math.max(0.15, Math.min(1, e.hp[i] / e.maxHp[i]));
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(e.angle[i]);
       if (kind === ENEMY_CORE) {
+        ctx.fillStyle = darkFillStr(theme.coreOuter, 0.18, 0.92);
         ctx.strokeStyle = colCore;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
         for (let k = 0; k < 6; k++) {
           const a = (k / 6) * Math.PI * 2;
-          const hx = Math.cos(a) * sz * 0.85;
-          const hy = Math.sin(a) * sz * 0.85;
+          const hx = Math.cos(a) * sz * 0.84;
+          const hy = Math.sin(a) * sz * 0.84;
           if (k === 0) ctx.moveTo(hx, hy);
           else ctx.lineTo(hx, hy);
         }
         ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = rgbaStr(theme.coreInner, 0.85);
-        ctx.fillRect(-sz * 0.36, -sz * 0.36, sz * 0.72, sz * 0.72);
+        ctx.fillStyle = rgbaStr(theme.coreInner, 0.9);
+        const innerSz = sz * 0.44 * (0.45 + 0.55 * hpFrac);
+        ctx.fillRect(-innerSz * 0.5, -innerSz * 0.5, innerSz, innerSz);
       } else {
         const infected = (e.flags[i] & FLAG_INFECTED) !== 0;
-        const col =
-          e.hitFlash[i] > 0.3
-            ? '#ffffff'
-            : infected
-              ? colInf
-              : kind === ENEMY_HEAVY
-                ? colHeavy
-                : kind === ENEMY_FAST
-                  ? colFast
-                  : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
-                    ? colSplitter
-                    : kind === ENEMY_PULSE
-                      ? colPulse
-                      : colNormal;
-        const wire = theme.wireframeEnemies && !infected;
-        ctx.fillStyle = col;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = kind === ENEMY_HEAVY ? 2.6 : 1.8;
+        const flash = e.hitFlash[i] > 0.3;
+        const strokeCol = flash
+          ? '#ffffff'
+          : infected
+            ? colInf
+            : kind === ENEMY_HEAVY
+              ? colHeavy
+              : kind === ENEMY_FAST
+                ? colFast
+                : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
+                  ? colSplitter
+                  : kind === ENEMY_PULSE
+                    ? colPulse
+                    : colNormal;
+        const bodyFill = flash
+          ? 'rgba(255,255,255,0.65)'
+          : infected
+            ? fillInf
+            : kind === ENEMY_HEAVY
+              ? fillHeavy
+              : kind === ENEMY_FAST
+                ? fillFast
+                : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
+                  ? fillSplitter
+                  : kind === ENEMY_PULSE
+                    ? fillPulse
+                    : fillNormal;
+
+        ctx.fillStyle = bodyFill;
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = kind === ENEMY_HEAVY ? 3.2 : 2.4;
 
         if (kind === ENEMY_FAST) {
           ctx.beginPath();
           ctx.moveTo(sz * 0.72, 0);
-          ctx.lineTo(-sz * 0.55, sz * 0.44);
-          ctx.lineTo(-sz * 0.55, -sz * 0.44);
+          ctx.lineTo(-sz * 0.62, sz * 0.48);
+          ctx.lineTo(-sz * 0.38, 0);
+          ctx.lineTo(-sz * 0.62, -sz * 0.48);
           ctx.closePath();
-          if (wire) ctx.stroke();
-          else ctx.fill();
+          ctx.fill();
+          ctx.stroke();
+          // Forward energy chevron
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(sz * 0.28, 0);
+          ctx.lineTo(-sz * 0.08, sz * 0.2);
+          ctx.moveTo(sz * 0.28, 0);
+          ctx.lineTo(-sz * 0.08, -sz * 0.2);
+          ctx.stroke();
         } else if (kind === ENEMY_HEAVY) {
           ctx.beginPath();
           for (let k = 0; k < 6; k++) {
             const a = (k / 6) * Math.PI * 2;
-            const hx = Math.cos(a) * half * 1.1;
-            const hy = Math.sin(a) * half * 1.1;
+            const hx = Math.cos(a) * half * 1.12;
+            const hy = Math.sin(a) * half * 1.12;
             if (k === 0) ctx.moveTo(hx, hy);
             else ctx.lineTo(hx, hy);
           }
           ctx.closePath();
-          if (wire) ctx.stroke();
-          else ctx.fill();
+          ctx.fill();
+          ctx.stroke();
+          // Concentric inner hex ring
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * half * 0.62;
+            const hy = Math.sin(a) * half * 0.62;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.stroke();
         } else if (kind === ENEMY_SPLITTER || kind === ENEMY_MITE) {
           ctx.beginPath();
-          ctx.moveTo(half * 1.25, 0);
-          ctx.lineTo(0, half * 0.92);
-          ctx.lineTo(-half * 1.25, 0);
-          ctx.lineTo(0, -half * 0.92);
+          ctx.moveTo(half * 1.24, 0);
+          ctx.lineTo(0, half * 0.94);
+          ctx.lineTo(-half * 1.24, 0);
+          ctx.lineTo(0, -half * 0.94);
           ctx.closePath();
-          if (wire) ctx.stroke();
-          else ctx.fill();
+          ctx.fill();
+          ctx.stroke();
+          // Split-seam fracture cross
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-half * 0.9, 0);
+          ctx.lineTo(half * 0.9, 0);
+          ctx.moveTo(0, -half * 0.68);
+          ctx.lineTo(0, half * 0.68);
+          ctx.stroke();
         } else if (kind === ENEMY_PULSE) {
           ctx.beginPath();
-          ctx.arc(0, 0, half * 0.98, 0, Math.PI * 2);
+          ctx.arc(0, 0, half * 1.02, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(0, 0, half * 0.4, 0, Math.PI * 2);
+          ctx.arc(0, 0, half * 0.6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = strokeCol;
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 0.26, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          if (wire) ctx.strokeRect(-half, -half, sz, sz);
-          else ctx.fillRect(-half, -half, sz, sz);
+          ctx.fillRect(-half, -half, sz, sz);
+          ctx.strokeRect(-half, -half, sz, sz);
+          const pip = sz * (0.22 + 0.12 * hpFrac);
+          ctx.fillStyle = strokeCol;
+          ctx.fillRect(-pip * 0.5, -pip * 0.5, pip, pip);
         }
       }
       ctx.restore();
@@ -237,17 +305,61 @@ export class Canvas2DRenderer implements IRenderer {
       }
     }
 
-    // Player chevron
+    // Enlarged Multi-Layered Player Icebreaker Craft
     const p = sim.player;
+    const speedNorm = Math.min(1, Math.hypot(p.vx, p.vy) / 340);
+    const plumeLen = 16 + speedNorm * 18 + (p.dashTimer > 0 ? 18 : 0);
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
-    ctx.fillStyle = rgbaStr(theme.playerColor, 1);
+
+    // Twin thruster plumes
+    ctx.fillStyle = rgbaStr(p.dashTimer > 0 ? theme.playerCore : theme.playerTrim, 0.85);
+    for (const sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-14, sign * 7);
+      ctx.lineTo(-14 - plumeLen, sign * 10);
+      ctx.lineTo(-14, sign * 13);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Obsidian inner hull + contrasting neon twin-wing trim
+    ctx.fillStyle = rgbaStr(theme.playerHull, 0.98);
+    ctx.strokeStyle = rgbaStr(theme.playerTrim, 1.0);
+    ctx.lineWidth = 3.0;
     ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(-12, 10);
-    ctx.lineTo(-6, 0);
-    ctx.lineTo(-12, -10);
+    ctx.moveTo(28, 0);
+    ctx.lineTo(4, 9);
+    ctx.lineTo(-22, 22);
+    ctx.lineTo(-26, 20);
+    ctx.lineTo(-15, 8);
+    ctx.lineTo(-16, 0);
+    ctx.lineTo(-15, -8);
+    ctx.lineTo(-26, -20);
+    ctx.lineTo(-22, -22);
+    ctx.lineTo(4, -9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner metallic-white spine chevron
+    ctx.fillStyle = rgbaStr(theme.playerColor, 0.95);
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(0, 5.5);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(0, -5.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Contrasting central energy core
+    ctx.fillStyle = rgbaStr(sim.overdriveActive ? theme.overdriveAura : theme.playerCore, 1.0);
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(-3, 6.5);
+    ctx.lineTo(-10, 0);
+    ctx.lineTo(-3, -6.5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();

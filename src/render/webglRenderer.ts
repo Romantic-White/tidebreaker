@@ -147,6 +147,8 @@ in vec2 v_uv;
 in vec4 v_color;
 in vec3 v_meta; // x=shapeType, y=param, z=flash
 
+uniform float u_time;
+
 out vec4 fragColor;
 
 void main() {
@@ -155,53 +157,73 @@ void main() {
   float flash = v_meta.z;
 
   if (shape < 0.5) {
-    // 0: Rotated Neon Geometric Square (solid glow or UMBRA hollow wireframe if param < 0)
+    // 0: Layered Chamfered Geometric Square (deep matte fill + thick luminous stroke + HP-scaled core pip)
     vec2 a = abs(v_uv);
-    float edge = max(a.x, a.y);
+    float edge = max(max(a.x, a.y), (a.x + a.y) * 0.56);
     if (edge > 1.0) discard;
 
-    if (param < 0.0) {
-      // Crisp hollow wireframe square (UMBRA mode)
-      float borderW = clamp(-param, 0.1, 0.34);
-      float outer = smoothstep(1.0, 0.88, edge);
-      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.09, edge);
-      float frame = outer * (1.0 - inner);
-      float fill = inner * 0.14;
-      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * clamp(frame * 1.15 + fill + flash * 0.5 * outer, 0.0, 1.0);
-      if (alpha < 0.02) discard;
-      fragColor = vec4(c * (1.12 + frame * 0.45), alpha);
-    } else {
-      // Luminous bordered neon square with rich jewel-like inner depth
-      float border = smoothstep(0.64, 0.9, edge);
-      float innerCore = 0.58 + 0.42 * border;
-      vec3 c = v_color.rgb * innerCore + v_color.rgb * border * 0.42 + vec3(1.0) * border * 0.18;
-      c = mix(c, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * smoothstep(1.0, 0.86, edge);
+    bool isWire = param < -0.005;
+    float hpFrac = abs(param) < 0.005 ? 1.0 : clamp(abs(param), 0.12, 1.0);
+    float outerAA = smoothstep(1.0, 0.9, edge);
+
+    if (isWire) {
+      // UMBRA: obsidian dark interior + razor-sharp luminous double frame + inner core pip
+      float frame = smoothstep(0.75, 0.84, edge) * outerAA;
+      float innerLine = smoothstep(0.56, 0.61, edge) * (1.0 - smoothstep(0.64, 0.69, edge)) * 0.45;
+      float pipR = 0.22 + 0.1 * hpFrac;
+      float pip = smoothstep(pipR + 0.05, pipR - 0.03, max(a.x, a.y));
+      vec3 darkFill = vec3(0.03, 0.03, 0.038) + v_color.rgb * 0.08;
+      vec3 brightEdge = v_color.rgb * 1.24 + vec3(0.22) * smoothstep(0.84, 0.94, edge);
+      vec3 c = mix(darkFill, brightEdge, clamp(frame + innerLine + pip * 0.78, 0.0, 1.0));
+      c = mix(c, vec3(1.0), flash * 0.88);
+      float alpha = v_color.a * outerAA * clamp(0.68 + frame * 0.32 + pip * 0.25 + flash * 0.3, 0.0, 1.0);
       fragColor = vec4(c, alpha);
+    } else {
+      // Two-tone layered geometric tile: dark matte tinted interior + thick neon border + crisp center pip
+      float stroke = smoothstep(0.68, 0.78, edge);
+      float rimHighlight = smoothstep(0.83, 0.93, edge) * (1.0 - smoothstep(0.95, 1.0, edge));
+      float innerBevel = smoothstep(0.52, 0.57, edge) * (1.0 - smoothstep(0.6, 0.65, edge));
+      float pipR = 0.22 + 0.12 * hpFrac;
+      float pip = smoothstep(pipR + 0.05, pipR - 0.03, max(a.x, a.y));
+
+      vec3 fillCol = v_color.rgb * (0.21 + 0.13 * (1.0 - hpFrac)) + vec3(0.015, 0.02, 0.03);
+      vec3 strokeCol = v_color.rgb * 1.18 + vec3(0.26) * rimHighlight;
+      vec3 pipCol = mix(v_color.rgb * 1.15, vec3(1.0), 0.32);
+
+      vec3 c = fillCol + v_color.rgb * innerBevel * 0.22;
+      c = mix(c, pipCol, pip * 0.9);
+      c = mix(c, strokeCol, stroke);
+      c = mix(c, vec3(1.0), flash * 0.86);
+      fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
   }
 
   if (shape < 1.5) {
-    // 1: Contagion-Infected Square (blazing neon square + pulsing inner diamond)
+    // 1: Contagion-Infected Host (blazing neon chamfered frame + pulsing inner hazard diamond & cross)
     vec2 a = abs(v_uv);
-    float edge = max(a.x, a.y);
+    float edge = max(max(a.x, a.y), (a.x + a.y) * 0.56);
     if (edge > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.9, edge);
+    float pulse = 0.5 + 0.5 * sin(u_time * 18.0 + param * 6.283);
+    float stroke = smoothstep(0.66, 0.78, edge);
     float diamond = a.x + a.y;
-    float border = smoothstep(0.62, 0.94, edge);
-    float coreMarker = smoothstep(0.76, 0.42, diamond);
-    vec3 c = v_color.rgb * (0.75 + border * 0.65) + vec3(1.0, 0.86, 0.96) * coreMarker * (0.65 + param * 0.35);
-    c = mix(c, vec3(1.0), flash * 0.6);
-    float alpha = v_color.a * smoothstep(1.0, 0.88, edge);
-    fragColor = vec4(c, alpha);
+    float coreDiamond = smoothstep(0.58 + pulse * 0.14, 0.38, diamond);
+    float crossHair = max(
+      smoothstep(0.09, 0.02, a.x) * smoothstep(0.68, 0.2, a.y),
+      smoothstep(0.09, 0.02, a.y) * smoothstep(0.68, 0.2, a.x)
+    );
+    vec3 fillCol = v_color.rgb * (0.28 + 0.16 * pulse);
+    vec3 c = mix(fillCol, v_color.rgb * 1.32 + vec3(0.25), stroke);
+    c += vec3(1.0, 0.88, 0.98) * clamp(coreDiamond * 0.72 + crossHair * 0.45, 0.0, 1.0);
+    c = mix(c, vec3(1.0), flash * 0.65);
+    fragColor = vec4(c, v_color.a * outerAA);
     return;
   }
 
   if (shape < 2.5) {
     // 2: Bold Luminous Plasma Bolt / Piercing Beam Streak
     vec2 a = abs(v_uv);
-    // Rounded lance silhouette: full body width with clean tapered tip & tail
     float taper = pow(max(0.0, 1.0 - pow(a.x, 2.8)), 0.55);
     float halfW = max(0.08, taper);
     float distY = a.y / halfW;
@@ -230,13 +252,11 @@ void main() {
   }
 
   if (shape < 4.5) {
-    // 4: Neon Chevron Arrow Ship (points along +X)
+    // 4: Crisp Directional Chevron Indicator (used for off-screen Core pointer)
     float x = v_uv.x;
     float ay = abs(v_uv.y);
-    // Outer triangle: tip at (+1, 0), wings at (-0.95, +-0.85)
     float outer = (x + 0.95) * 0.44 + ay - 0.85;
     float backCap = smoothstep(-0.98, -0.92, x);
-    // Sleek V-notch carved from the rear center (-0.22, 0) to wingtips
     float notchDist = ay - (-0.22 - x) * 1.12;
     float wingMask = smoothstep(-0.05, 0.05, notchDist);
     float mask = smoothstep(0.06, -0.04, outer) * wingMask * backCap;
@@ -248,7 +268,7 @@ void main() {
   }
 
   if (shape < 5.5) {
-    // 5: Orbiting Plasma Blade / Diamond Crystal
+    // 5: Orbiting Plasma Blade / Diamond Crystal / Wingtip Accent
     vec2 a = abs(v_uv);
     float d = a.x * 0.72 + a.y * 1.15;
     if (d > 1.0) discard;
@@ -269,96 +289,233 @@ void main() {
   }
 
   if (shape < 7.5) {
-    // 7: Sharp Dart Triangle (锋刃三角, points along +X)
+    // 7: Layered Dart Triangle (锋刃三角, points along +X, dark matte body + neon stroke + forward energy chevron)
     float x = v_uv.x;
     float ay = abs(v_uv.y);
-    // Tip at (+0.96, 0), sleek rear wings at (-0.88, +-0.82)
-    float side = (x + 0.88) * 0.445 + ay - 0.82;
-    float rear = -0.86 - x;
+    float side = (x + 0.88) * 0.473 + ay - 0.88;
+    float rear = -0.54 - x - ay * 0.38;
     float d = max(side, rear);
     if (d > 0.0) discard;
     float edgeDist = -d;
-    if (param < 0.0) {
-      float borderW = clamp(-param, 0.14, 0.36);
-      float frame = smoothstep(0.0, 0.06, edgeDist) * (1.0 - smoothstep(borderW - 0.04, borderW + 0.04, edgeDist));
-      float fill = 0.14 * smoothstep(0.0, 0.08, edgeDist);
-      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
-      fragColor = vec4(c * (1.15 + frame * 0.5), v_color.a * clamp(frame * 1.15 + fill, 0.0, 1.0));
+    float outerAA = smoothstep(0.0, 0.065, edgeDist);
+    bool isWire = param < -0.005;
+    float hpFrac = abs(param) < 0.005 ? 1.0 : clamp(abs(param), 0.12, 1.0);
+
+    float stroke = 1.0 - smoothstep(0.14, 0.22, edgeDist);
+    float rimHot = 1.0 - smoothstep(0.05, 0.12, edgeDist);
+    // Forward energy chevron etched inside fuselage
+    float chev = smoothstep(0.08, 0.02, abs(x + ay * 1.25 - 0.36))
+               * smoothstep(-0.26, -0.08, x)
+               * smoothstep(0.16, 0.24, edgeDist);
+    float spine = smoothstep(0.06, 0.015, ay) * smoothstep(-0.22, 0.05, x) * smoothstep(0.55, 0.25, x);
+
+    if (isWire) {
+      vec3 darkFill = vec3(0.03, 0.03, 0.038) + v_color.rgb * 0.09;
+      vec3 bright = v_color.rgb * 1.25 + vec3(0.24) * rimHot;
+      vec3 c = mix(darkFill, bright, clamp(stroke + chev * 0.85 + spine * 0.6, 0.0, 1.0));
+      c = mix(c, vec3(1.0), flash * 0.88);
+      fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + stroke * 0.28 + chev * 0.22, 0.0, 1.0));
     } else {
-      float border = 1.0 - smoothstep(0.04, 0.22, edgeDist);
-      float nose = smoothstep(0.2, 0.9, x);
-      vec3 c = v_color.rgb * (0.62 + 0.45 * border) + vec3(1.0) * (border * 0.24 + nose * 0.25);
-      c = mix(c, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * smoothstep(0.0, 0.07, edgeDist);
-      fragColor = vec4(c, alpha);
+      vec3 fillCol = v_color.rgb * (0.2 + 0.12 * (1.0 - hpFrac)) + vec3(0.015, 0.02, 0.03);
+      vec3 strokeCol = v_color.rgb * 1.2 + vec3(0.28) * rimHot;
+      vec3 chevCol = mix(v_color.rgb * 1.25, vec3(1.0), 0.45);
+      vec3 c = mix(fillCol, chevCol, clamp(chev * 0.92 + spine * 0.55, 0.0, 1.0));
+      c = mix(c, strokeCol, stroke);
+      c = mix(c, vec3(1.0), flash * 0.86);
+      fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
   }
 
   if (shape < 8.5) {
-    // 8: Armored Hexagon (重甲六棱)
+    // 8: Armored Hex Bastion (重甲六棱, dark plated hex + thick outer armor + concentric inner hex ring + ribs)
     vec2 a = abs(v_uv);
     float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y);
-    if (hex > 0.94) discard;
-    float normHex = hex / 0.94;
-    if (param < 0.0) {
-      float borderW = clamp(-param, 0.14, 0.34);
-      float outer = smoothstep(1.0, 0.9, normHex);
-      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.08, normHex);
-      float frame = outer * (1.0 - inner);
-      float coreHex = smoothstep(0.48, 0.4, normHex) * (1.0 - smoothstep(0.32, 0.24, normHex)) * 0.75;
-      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85);
-      fragColor = vec4(c * (1.12 + frame * 0.48), v_color.a * clamp(frame * 1.15 + coreHex + inner * 0.14, 0.0, 1.0));
+    float normHex = hex / 0.96;
+    if (normHex > 1.0) discard;
+
+    float outerAA = smoothstep(1.0, 0.91, normHex);
+    bool isWire = param < -0.005;
+    float hpFrac = abs(param) < 0.005 ? 1.0 : clamp(abs(param), 0.12, 1.0);
+
+    float outerStroke = smoothstep(0.74, 0.83, normHex);
+    float rimHot = smoothstep(0.86, 0.94, normHex) * (1.0 - smoothstep(0.96, 1.0, normHex));
+    float innerRing = smoothstep(0.45, 0.51, normHex) * (1.0 - smoothstep(0.56, 0.62, normHex));
+    float centerCore = smoothstep(0.28, 0.18, normHex);
+    // 6 subtle radial armor ribs linking inner ring to outer bastion wall
+    float ribLine = max(
+      smoothstep(0.042, 0.012, a.y),
+      smoothstep(0.042, 0.012, abs(a.x * 0.8660254 - a.y * 0.5))
+    ) * smoothstep(0.54, 0.6, normHex) * (1.0 - smoothstep(0.76, 0.82, normHex));
+
+    if (isWire) {
+      vec3 darkFill = vec3(0.025, 0.028, 0.036) + v_color.rgb * 0.08;
+      vec3 bright = v_color.rgb * 1.24 + vec3(0.22) * rimHot;
+      float structure = clamp(outerStroke + innerRing * (0.55 + 0.45 * hpFrac) + ribLine * 0.65 + centerCore * 0.85, 0.0, 1.0);
+      vec3 c = mix(darkFill, bright, structure);
+      c = mix(c, vec3(1.0), flash * 0.88);
+      fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + structure * 0.28, 0.0, 1.0));
     } else {
-      float outerBorder = smoothstep(0.66, 0.9, normHex);
-      float innerRing = smoothstep(0.46, 0.52, normHex) * (1.0 - smoothstep(0.55, 0.61, normHex));
-      float centerCore = smoothstep(0.36, 0.14, normHex);
-      vec3 c = v_color.rgb * (0.48 + outerBorder * 0.65 + innerRing * 0.45) + vec3(1.0) * (outerBorder * 0.22 + centerCore * 0.26);
-      c = mix(c, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * smoothstep(1.0, 0.88, normHex);
-      fragColor = vec4(c, alpha);
+      vec3 fillCol = v_color.rgb * (0.18 + 0.12 * (1.0 - hpFrac)) + vec3(0.015, 0.02, 0.032);
+      vec3 armorCol = v_color.rgb * 1.18 + vec3(0.26) * rimHot;
+      vec3 ringCol = mix(v_color.rgb * 1.1, vec3(1.0), 0.25) * (0.55 + 0.45 * hpFrac);
+      vec3 c = fillCol;
+      c = mix(c, ringCol, clamp(innerRing * 0.92 + ribLine * 0.6, 0.0, 1.0));
+      c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.45), centerCore * 0.95);
+      c = mix(c, armorCol, outerStroke);
+      c = mix(c, vec3(1.0), flash * 0.86);
+      fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
   }
 
   if (shape < 9.5) {
-    // 9: Faceted Splitter Diamond (裂变菱晶)
+    // 9: Faceted Splitter Diamond (裂变菱晶, crystalline facets + glowing split-seam fracture cross + core)
     vec2 a = abs(v_uv);
-    float d = a.x * 0.84 + a.y * 1.12;
+    float d = a.x * 0.84 + a.y * 1.08;
     if (d > 1.0) discard;
-    float crossLine = min(smoothstep(0.11, 0.02, a.x), smoothstep(0.65, 0.1, a.y))
-                    + min(smoothstep(0.11, 0.02, a.y), smoothstep(0.55, 0.1, a.x));
-    if (param < 0.0) {
-      float borderW = clamp(-param, 0.14, 0.34);
-      float outer = smoothstep(1.0, 0.88, d);
-      float inner = smoothstep(1.0 - borderW, 1.0 - borderW - 0.08, d);
-      float frame = outer * (1.0 - inner);
-      vec3 c = mix(v_color.rgb, vec3(1.0), flash * 0.85 + crossLine * 0.35);
-      fragColor = vec4(c * (1.15 + frame * 0.45), v_color.a * clamp(frame * 1.15 + crossLine * 0.55 + inner * 0.14, 0.0, 1.0));
+
+    float outerAA = smoothstep(1.0, 0.9, d);
+    bool isWire = param < -0.005;
+    float hpFrac = abs(param) < 0.005 ? 1.0 : clamp(abs(param), 0.12, 1.0);
+
+    float stroke = smoothstep(0.72, 0.82, d);
+    float rimHot = smoothstep(0.85, 0.94, d) * (1.0 - smoothstep(0.96, 1.0, d));
+    float seamShimmer = 0.72 + 0.28 * sin(u_time * 9.0 + d * 4.0);
+    float seam = max(
+      smoothstep(0.075, 0.018, a.x) * smoothstep(0.85, 0.12, a.y),
+      smoothstep(0.075, 0.018, a.y) * smoothstep(0.92, 0.12, a.x)
+    ) * (1.0 - smoothstep(0.78, 0.88, d));
+    float core = smoothstep(0.32, 0.14, d);
+    // Subtle crystalline facet shading across quadrants
+    float facet = 0.88 + 0.16 * sign(v_uv.x * v_uv.y);
+
+    if (isWire) {
+      vec3 darkFill = vec3(0.028, 0.03, 0.04) + v_color.rgb * 0.09;
+      vec3 bright = v_color.rgb * 1.26 + vec3(0.24) * rimHot;
+      float structure = clamp(stroke + seam * 0.82 * seamShimmer + core * 0.9, 0.0, 1.0);
+      vec3 c = mix(darkFill, bright, structure);
+      c = mix(c, vec3(1.0), flash * 0.88 + core * 0.28);
+      fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + structure * 0.28, 0.0, 1.0));
     } else {
-      float border = smoothstep(0.64, 0.9, d);
-      float core = smoothstep(0.42, 0.1, d);
-      vec3 c = v_color.rgb * (0.56 + border * 0.55) + vec3(1.0) * (core * 0.42 + crossLine * 0.35 + border * 0.2);
-      c = mix(c, vec3(1.0), flash * 0.85);
-      float alpha = v_color.a * smoothstep(1.0, 0.86, d);
-      fragColor = vec4(c, alpha);
+      vec3 fillCol = v_color.rgb * (0.21 + 0.11 * (1.0 - hpFrac)) * facet + vec3(0.015, 0.02, 0.03);
+      vec3 seamCol = mix(v_color.rgb * 1.25, vec3(1.0), 0.55) * seamShimmer;
+      vec3 strokeCol = v_color.rgb * 1.2 + vec3(0.28) * rimHot;
+      vec3 c = mix(fillCol, seamCol, clamp(seam * 0.88 + core * 0.92, 0.0, 1.0));
+      c = mix(c, strokeCol, stroke);
+      c = mix(c, vec3(1.0), flash * 0.86);
+      fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
   }
 
-  // 10: Pulse Ring Orb (脉动圆环)
-  float pr = length(v_uv);
-  if (pr > 1.0) discard;
-  float pulseAmt = abs(param);
-  float ringBand = smoothstep(0.58, 0.72, pr) * smoothstep(1.0, 0.88, pr);
-  float nucleusR = 0.34 + 0.14 * pulseAmt;
-  float nucleus = smoothstep(nucleusR + 0.08, nucleusR - 0.1, pr);
-  float hollowFill = (param < 0.0 ? 0.08 : 0.22) * smoothstep(1.0, 0.6, pr);
-  vec3 pc = v_color.rgb * (0.72 + ringBand * 0.75) + vec3(1.0) * (nucleus * (0.55 + 0.35 * pulseAmt) + ringBand * 0.22);
-  pc = mix(pc, vec3(1.0), flash * 0.85);
-  float pAlpha = v_color.a * clamp(ringBand * 1.1 + nucleus * 0.92 + hollowFill, 0.0, 1.0);
-  if (pAlpha < 0.02) discard;
-  fragColor = vec4(pc, pAlpha);
+  if (shape < 10.5) {
+    // 10: Dual-Ring Harmonic Pulse Orb (脉动圆环)
+    float pr = length(v_uv);
+    if (pr > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.91, pr);
+    bool isWire = param < -0.005;
+    float phase = abs(param);
+    float wave = 0.5 + 0.5 * sin(u_time * 6.5 + phase * 6.283);
+
+    float outerRing = smoothstep(0.74, 0.83, pr);
+    float rimHot = smoothstep(0.86, 0.94, pr) * (1.0 - smoothstep(0.96, 1.0, pr));
+    float midR = 0.46 + 0.11 * wave;
+    float midRing = smoothstep(midR - 0.06, midR - 0.015, pr) * (1.0 - smoothstep(midR + 0.015, midR + 0.06, pr));
+    float nucleus = smoothstep(0.27 + 0.04 * wave, 0.16, pr);
+
+    vec3 darkFill = isWire
+      ? (vec3(0.028, 0.03, 0.038) + v_color.rgb * 0.08)
+      : (v_color.rgb * 0.19 + vec3(0.015, 0.02, 0.032));
+    vec3 ringCol = v_color.rgb * 1.2 + vec3(0.26) * rimHot;
+    vec3 midCol = mix(v_color.rgb * 1.15, vec3(1.0), 0.35);
+    vec3 nucCol = mix(v_color.rgb * 1.2, vec3(1.0), 0.55 + 0.25 * wave);
+
+    vec3 pc = darkFill;
+    pc = mix(pc, midCol, midRing * 0.88);
+    pc = mix(pc, nucCol, nucleus * 0.95);
+    pc = mix(pc, ringCol, outerRing);
+    pc = mix(pc, vec3(1.0), flash * 0.86);
+    float alpha = v_color.a * outerAA * (isWire ? clamp(0.68 + outerRing * 0.32 + midRing * 0.24 + nucleus * 0.3, 0.0, 1.0) : 1.0);
+    fragColor = vec4(pc, alpha);
+    return;
+  }
+
+  if (shape < 11.5) {
+    // 11: Multi-Faceted Icebreaker Twin-Wing Player Craft (+X forward)
+    float x = v_uv.x;
+    float ay = abs(v_uv.y);
+
+    // Central lance prow fuselage: sharp tip at (+1.0, 0), shoulders at (+0.05, +-0.38), tail at (-0.62, +-0.38)
+    float dLance = max(max((x - 1.0) * 0.4 + ay, ay - 0.38), -0.62 - x);
+    // Chunky swept armored twin delta wings with bold wingtip chord & sleek rear engine bay notch
+    float leadWing = (x - 0.56) * 0.68 + ay;
+    float wingBack = (-0.56 - ay * 0.42) - x;
+    float dWings = max(max(leadWing, wingBack), max(ay - 0.9, -0.94 - x));
+    float dShip = min(dLance, dWings);
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.042, edgeDist);
+
+    if (param < -0.5) {
+      // Ghost trail hollow silhouette (Pass 3 Additive)
+      float outline = outerAA * (1.0 - smoothstep(0.08, 0.16, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.25, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    if (param < 0.5) {
+      // Dark obsidian/metallic inner chassis hull with sculpted directional bevel facets
+      float facetLight = 0.88 + 0.28 * smoothstep(-0.45, 0.7, x) + 0.18 * (1.0 - smoothstep(0.0, 0.4, ay));
+      float wingFold = smoothstep(0.042, 0.012, abs(ay - 0.38)) * smoothstep(-0.66, -0.48, x) * smoothstep(0.24, 0.04, x);
+      vec3 c = v_color.rgb * facetLight + vec3(0.07, 0.1, 0.14) * wingFold;
+      c = mix(c, vec3(1.0), flash * 0.82);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Thick contrasting neon armored outer wing trim, sharp forward lance prow & wing-fold seam accents
+    float outerRim = outerAA * (1.0 - smoothstep(0.082, 0.145, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.025, 0.07, edgeDist));
+    float lanceEdge = outerAA * smoothstep(0.26, 0.72, x) * (1.0 - smoothstep(0.11, 0.2, edgeDist));
+    float wingSeam = smoothstep(0.042, 0.012, abs(ay - 0.38))
+                   * smoothstep(-0.66, -0.48, x)
+                   * smoothstep(0.24, 0.04, x)
+                   * smoothstep(0.06, 0.13, edgeDist);
+    float mask = clamp(outerRim + lanceEdge * 0.65 + wingSeam * 0.85, 0.0, 1.0);
+    if (mask < 0.02) discard;
+    vec3 c = v_color.rgb * 1.2 + vec3(0.32) * (rimSpec + lanceEdge * 0.45);
+    c = mix(c, vec3(1.0), flash * 0.85);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape < 12.5) {
+    // 12: Dynamic Twin Thruster Plasma Plume (nozzle at +X, tapered exhaust tail toward -X)
+    float t = clamp((1.0 - v_uv.x) * 0.5, 0.0, 1.0);
+    float flicker = 0.84 + 0.16 * sin(u_time * 42.0 + param * 11.0);
+    float halfW = max(0.04, pow(1.0 - t, 0.78) * flicker);
+    float dy = abs(v_uv.y) / halfW;
+    if (dy > 1.0 || abs(v_uv.x) > 1.0) discard;
+    float outerFlame = pow(1.0 - dy, 1.4) * (1.0 - t * 0.72);
+    float hotCore = smoothstep(0.55, 0.08, dy) * smoothstep(0.75, 0.05, t);
+    vec3 c = v_color.rgb * (outerFlame * 1.25) + vec3(1.0, 0.98, 0.94) * hotCore * 1.15;
+    float alpha = v_color.a * clamp(outerFlame * 0.95 + hotCore * 0.45, 0.0, 1.0);
+    fragColor = vec4(c, alpha);
+    return;
+  }
+
+  // 13: Segmented Geometric Build-Identity Halo Ring (6 crisp rotating arcs)
+  float hr = length(v_uv);
+  if (hr > 1.0 || hr < 0.76) discard;
+  float hBand = smoothstep(0.8, 0.87, hr) * smoothstep(1.0, 0.93, hr);
+  float hang = atan(v_uv.y, v_uv.x);
+  float seg = smoothstep(-0.08, 0.16, cos(hang * 6.0));
+  float hAlpha = v_color.a * hBand * seg;
+  if (hAlpha < 0.01) discard;
+  fragColor = vec4(v_color.rgb * 1.2, hAlpha);
 }
 `;
 
@@ -422,11 +579,13 @@ export class WebGL2Renderer implements IRenderer {
   private readonly instLoc: {
     camPos: WebGLUniformLocation | null;
     invViewHalf: WebGLUniformLocation | null;
+    time: WebGLUniformLocation | null;
   };
 
   // Single pre-allocated typed array shared across passes (zero per-frame allocations)
   private readonly instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
   private instanceCount = 0;
+  private currentTime = 0;
 
   private cssWidth = 1280;
   private cssHeight = 720;
@@ -469,6 +628,7 @@ export class WebGL2Renderer implements IRenderer {
     this.instLoc = {
       camPos: gl.getUniformLocation(this.instProgram, 'u_camPos'),
       invViewHalf: gl.getUniformLocation(this.instProgram, 'u_invViewHalf'),
+      time: gl.getUniformLocation(this.instProgram, 'u_time'),
     };
 
     const instVao = gl.createVertexArray();
@@ -570,6 +730,7 @@ export class WebGL2Renderer implements IRenderer {
     gl.useProgram(this.instProgram);
     gl.uniform2f(this.instLoc.camPos, camX, camY);
     gl.uniform2f(this.instLoc.invViewHalf, invHalfW, invHalfH);
+    gl.uniform1f(this.instLoc.time, this.currentTime);
 
     gl.bindVertexArray(this.instVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instVbo);
@@ -590,6 +751,7 @@ export class WebGL2Renderer implements IRenderer {
     const camY = sim.camY + sim.shakeOffsetY;
     const invHalfW = 1 / halfW;
     const invHalfH = 1 / halfH;
+    this.currentTime = sim.simTime;
 
     // Pass 1: Background & Arena Perimeter
     gl.disable(gl.BLEND);
@@ -627,7 +789,7 @@ export class WebGL2Renderer implements IRenderer {
     const minY = camY - halfH - 96;
     const maxY = camY + halfH + 96;
 
-    // Pass 2: Alpha-blended Horde Squares & Armored Tide Cores
+    // Pass 2: Alpha-blended Layered Geometric Enemies & Armored Tide Cores
     this.instanceCount = 0;
     const e = sim.enemies;
     const eCount = e.count;
@@ -639,6 +801,8 @@ export class WebGL2Renderer implements IRenderer {
     const eflags = e.flags;
     const eflash = e.hitFlash;
     const emix = e.colorMix;
+    const ehp = e.hp;
+    const emaxHp = e.maxHp;
 
     const p1 = theme.enemyPrimary;
     const p2 = theme.enemySecondary;
@@ -648,9 +812,8 @@ export class WebGL2Renderer implements IRenderer {
     const pi = theme.enemyInfected;
     const co = theme.coreOuter;
     const ci = theme.coreInner;
-    const wireParam = theme.wireframeEnemies ? -0.18 : 0.0;
+    const wireSign = theme.wireframeEnemies ? -1.0 : 1.0;
     const pulse = 0.5 + 0.5 * Math.sin(sim.simTime * 16.0);
-    const orbPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 7.5);
 
     for (let i = 0; i < eCount; i++) {
       const x = ex[i];
@@ -661,35 +824,36 @@ export class WebGL2Renderer implements IRenderer {
       const sz = esize[i];
       const flash = eflash[i];
       const infected = (eflags[i] & FLAG_INFECTED) !== 0;
+      const hpRatio = ehp[i] / emaxHp[i];
+      const hpParam = hpRatio < 0.12 ? 0.12 : hpRatio > 1.0 ? 1.0 : hpRatio;
 
       if (kind === ENEMY_CORE) {
-        // Multi-layered armored rotating Tide Core
-        const hpRatio = Math.max(0.05, e.hp[i] / e.maxHp[i]);
+        // Multi-layered armored rotating Tide Core fortress
         // Outer protective ring
-        this.pushInstance(x, y, sz * 2.45, sz * 2.45, 0, 3.0, 0.09, 0, co[0], co[1], co[2], 0.55);
+        this.pushInstance(x, y, sz * 2.35, sz * 2.35, 0, 3.0, 0.085, 0, co[0], co[1], co[2], 0.55);
         // Rotating outer hexagonal fortress armor
-        this.pushInstance(x, y, sz * 1.7, sz * 1.7, eang[i], 8.0, -0.18, flash, co[0], co[1], co[2], 0.98);
-        // Counter-rotating inner fortress square
+        this.pushInstance(x, y, sz * 1.66, sz * 1.66, eang[i], 8.0, hpParam * wireSign, flash, co[0], co[1], co[2], 0.98);
+        // Counter-rotating inner citadel square
         this.pushInstance(
           x,
           y,
-          sz * 1.02,
-          sz * 1.02,
+          sz * 0.98,
+          sz * 0.98,
           -eang[i] * 1.4,
           0.0,
-          0.0,
+          hpParam,
           flash,
           ci[0],
           ci[1],
           ci[2],
-          0.95,
+          0.96,
         );
-        // Health proportion inner crystal
+        // Health-proportional inner crystal core
         this.pushInstance(
           x,
           y,
-          sz * 0.55 * (0.4 + 0.6 * hpRatio),
-          sz * 0.55 * (0.4 + 0.6 * hpRatio),
+          sz * 0.5 * (0.42 + 0.58 * hpParam),
+          sz * 0.5 * (0.42 + 0.58 * hpParam),
           eang[i] * 2.2,
           5.0,
           0.0,
@@ -703,17 +867,17 @@ export class WebGL2Renderer implements IRenderer {
       }
 
       if (kind === ENEMY_FAST) {
-        // 锋刃三角 (Dart Triangle): elongated sleek triangle pointing along velocity
+        // 锋刃三角 (Dart Triangle): layered swept spear-dart pointing along velocity
         const col = infected ? pi : p2;
         const dartFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
         this.pushInstance(
           x,
           y,
-          sz * 1.45,
-          sz * 1.02,
+          sz * 1.48,
+          sz * 1.08,
           eang[i],
           7.0,
-          theme.wireframeEnemies && !infected ? -0.22 : 0.0,
+          infected ? hpParam : hpParam * wireSign,
           dartFlash,
           col[0],
           col[1],
@@ -724,17 +888,17 @@ export class WebGL2Renderer implements IRenderer {
       }
 
       if (kind === ENEMY_HEAVY) {
-        // 重甲六棱 (Hex Bastion): chunky armored hexagon
+        // 重甲六棱 (Hex Bastion): monumental double-ring armored hexagon
         const col = infected ? pi : ph;
         const hexFlash = infected ? Math.max(flash, 0.22 + pulse * 0.32) : flash;
         this.pushInstance(
           x,
           y,
-          sz * 1.15,
-          sz * 1.15,
+          sz * 1.16,
+          sz * 1.16,
           eang[i],
           8.0,
-          theme.wireframeEnemies && !infected ? -0.24 : 0.0,
+          infected ? hpParam : hpParam * wireSign,
           hexFlash,
           col[0],
           col[1],
@@ -745,7 +909,7 @@ export class WebGL2Renderer implements IRenderer {
       }
 
       if (kind === ENEMY_SPLITTER) {
-        // 裂变菱晶 (Splitter Diamond): radiant faceted diamond
+        // 裂变菱晶 (Splitter Diamond): radiant faceted split-seam crystal
         const col = infected ? pi : ps;
         const spFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
         this.pushInstance(
@@ -755,7 +919,7 @@ export class WebGL2Renderer implements IRenderer {
           sz * 1.08,
           eang[i],
           9.0,
-          theme.wireframeEnemies && !infected ? -0.22 : 0.0,
+          infected ? hpParam : hpParam * wireSign,
           spFlash,
           col[0],
           col[1],
@@ -766,34 +930,47 @@ export class WebGL2Renderer implements IRenderer {
       }
 
       if (kind === ENEMY_PULSE) {
-        // 脉动圆环 (Pulse Orb): glowing circular ring + pulsing nucleus
+        // 脉动圆环 (Pulse Orb): dual harmonic rings + pulsing nucleus
         const col = infected ? pi : pp;
         const pFlash = infected ? Math.max(flash, 0.25 + pulse * 0.35) : flash;
-        const pParam = theme.wireframeEnemies && !infected ? -(0.35 + orbPulse * 0.65) : 0.35 + orbPulse * 0.65;
-        this.pushInstance(x, y, sz * 1.16, sz * 1.16, eang[i], 10.0, pParam, pFlash, col[0], col[1], col[2], col[3]);
+        const phaseParam = 0.15 + emix[i] * 0.85;
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.16,
+          sz * 1.16,
+          eang[i],
+          10.0,
+          infected ? phaseParam : phaseParam * wireSign,
+          pFlash,
+          col[0],
+          col[1],
+          col[2],
+          col[3],
+        );
         continue;
       }
 
       if (infected) {
-        this.pushInstance(x, y, sz * 1.18, sz * 1.18, eang[i], 1.0, pulse, flash, pi[0], pi[1], pi[2], 1.0);
+        this.pushInstance(x, y, sz * 1.16, sz * 1.16, eang[i], 1.0, emix[i], flash, pi[0], pi[1], pi[2], 1.0);
         continue;
       }
 
       if (kind === ENEMY_MITE) {
-        // Tiny fast splitter shard-mite (small diamond)
+        // Fast splitter shard-mite (crisp faceted mini-diamond)
         this.pushInstance(
           x,
           y,
-          sz * 1.25,
-          sz * 1.0,
+          sz * 1.24,
+          sz * 1.02,
           eang[i],
           9.0,
-          theme.wireframeEnemies ? -0.22 : 0.0,
+          hpParam * wireSign,
           flash,
           ps[0],
           ps[1],
           ps[2],
-          0.96,
+          0.98,
         );
         continue;
       }
@@ -802,15 +979,15 @@ export class WebGL2Renderer implements IRenderer {
       const r = p1[0] + (p2[0] - p1[0]) * m;
       const g = p1[1] + (p2[1] - p1[1]) * m;
       const b = p1[2] + (p2[2] - p1[2]) * m;
-      this.pushInstance(x, y, sz, sz, eang[i], 0.0, wireParam, flash, r, g, b, p1[3]);
+      this.pushInstance(x, y, sz, sz, eang[i], 0.0, hpParam * wireSign, flash, r, g, b, p1[3]);
     }
 
-    // Subtle dark silhouette disc under the player ship so it stays razor-readable over bright shockwaves
+    // Soft dark contrast cushion beneath the hero craft so it commands the screen cleanly
     this.pushInstance(
       sim.player.x,
       sim.player.y,
-      46,
-      46,
+      82,
+      82,
       0,
       6.0,
       0,
@@ -818,12 +995,12 @@ export class WebGL2Renderer implements IRenderer {
       theme.bgOuter[0],
       theme.bgOuter[1],
       theme.bgOuter[2],
-      0.82,
+      0.86,
     );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 
-    // Pass 3: Additive Neon Glow Layer (Pickups, Trails, Bullets, Blades, Shockwaves, Particles, Player)
+    // Pass 3: Additive Neon Glow Layer (Pickups, Trails, Shockwaves, Bullets, Blades, Particles, Craft Under-FX)
     const pk = sim.pickups;
     const pkCol = theme.pickupColor;
     for (let i = 0; i < pk.count; i++) {
@@ -831,20 +1008,38 @@ export class WebGL2Renderer implements IRenderer {
       const y = pk.y[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const isHeal = pk.kind[i] === 2;
-      const sz = isHeal ? 16 : pk.kind[i] === 1 ? 11.5 : 8.0;
+      const sz = isHeal ? 20 : pk.kind[i] === 1 ? 14.5 : 10.5;
       const r = isHeal ? 0.35 : pkCol[0];
       const g = isHeal ? 1.0 : pkCol[1];
       const b = isHeal ? 0.65 : pkCol[2];
       this.pushInstance(x, y, sz, sz, sim.simTime * 2.5 + i, 5.0, 0, 0, r, g, b, 0.92);
     }
 
-    // Player Trails
+    // Player Ghost Trails (crisp swept twin-wing outlines matching the upgraded craft)
     const tr = sim.trails;
     const pg = theme.playerGlow;
+    const pTrim = theme.playerTrim;
+    const pCore = theme.playerCore;
     for (let i = 0; i < tr.count; i++) {
-      const alpha = (tr.life[i] / tr.maxLife[i]) * (tr.isDash[i] ? 0.72 : 0.35);
-      const sz = tr.size[i] * (0.65 + 0.35 * (tr.life[i] / tr.maxLife[i]));
-      this.pushInstance(tr.x[i], tr.y[i], sz * 1.9, sz * 1.5, tr.angle[i], 4.0, 0, 0, pg[0], pg[1], pg[2], alpha);
+      const lifeFrac = tr.life[i] / tr.maxLife[i];
+      const isDash = tr.isDash[i] !== 0;
+      const alpha = lifeFrac * (isDash ? 0.66 : 0.28);
+      const scale = (tr.size[i] / 21) * (0.72 + 0.28 * lifeFrac);
+      const tc = isDash ? pCore : pTrim;
+      this.pushInstance(
+        tr.x[i],
+        tr.y[i],
+        52 * scale,
+        44 * scale,
+        tr.angle[i],
+        11.0,
+        -1.0,
+        0,
+        tc[0],
+        tc[1],
+        tc[2],
+        alpha,
+      );
     }
 
     // Shockwaves
@@ -896,7 +1091,7 @@ export class WebGL2Renderer implements IRenderer {
         blades.radius * 2,
         0,
         3.0,
-        0.03,
+        0.025,
         0,
         blCol[0],
         blCol[1],
@@ -908,8 +1103,8 @@ export class WebGL2Renderer implements IRenderer {
         this.pushInstance(
           blades.x[i],
           blades.y[i],
-          28,
-          14,
+          32,
+          16,
           a,
           5.0,
           0,
@@ -922,8 +1117,8 @@ export class WebGL2Renderer implements IRenderer {
         this.pushInstance(
           blades.x[i],
           blades.y[i],
-          36,
-          36,
+          40,
+          40,
           0,
           6.0,
           0,
@@ -980,36 +1175,209 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Arrow Ship + Halo Aura
+    // Player Under-Craft Energy: Ambient Aura, Build-Identity Segmented Halo & Dynamic Twin Thruster Plumes
     const p = sim.player;
     const pc = theme.playerColor;
+    const pHull = theme.playerHull;
+    const cosA = Math.cos(p.angle);
+    const sinA = Math.sin(p.angle);
+    const speedNorm = Math.min(1, Math.hypot(p.vx, p.vy) / 340);
+    const isDashing = p.dashTimer > 0;
+    const odFrac = sim.overdriveCharge * 0.01;
+    const chainNorm = Math.min(1, sim.chainCount / 96);
     const odGlow = sim.overdriveActive ? theme.overdriveAura : pg;
-    const auraSize = sim.overdriveActive ? 74 + Math.sin(sim.simTime * 12) * 10 : 54;
-    this.pushInstance(p.x, p.y, auraSize, auraSize, 0, 6.0, 0, 0, odGlow[0], odGlow[1], odGlow[2], 0.44);
-    if (p.invulnTimer > 0) {
-      this.pushInstance(p.x, p.y, 44, 44, 0, 3.0, 0.11, 0, pc[0], pc[1], pc[2], 0.55);
+
+    // Soft breathing aura
+    const auraSize = sim.overdriveActive ? 124 + Math.sin(sim.simTime * 12) * 14 : 94 + chainNorm * 16;
+    this.pushInstance(p.x, p.y, auraSize, auraSize, 0, 6.0, 0, 0, odGlow[0], odGlow[1], odGlow[2], 0.36);
+
+    // Subtle rotating geometric build-identity halo ring (reflects overdrive charge & build tier)
+    const haloCol = sim.overdriveActive ? theme.overdriveAura : pTrim;
+    const haloAlpha = sim.overdriveActive ? 0.56 : 0.22 + odFrac * 0.24;
+    this.pushInstance(
+      p.x,
+      p.y,
+      88,
+      88,
+      sim.simTime * 0.65,
+      13.0,
+      0,
+      0,
+      haloCol[0],
+      haloCol[1],
+      haloCol[2],
+      haloAlpha,
+    );
+    if (sim.build.blades >= 2 || sim.overdriveActive) {
+      this.pushInstance(
+        p.x,
+        p.y,
+        104,
+        104,
+        -sim.simTime * 0.45,
+        13.0,
+        0,
+        0,
+        theme.bladeColor[0],
+        theme.bladeColor[1],
+        theme.bladeColor[2],
+        sim.overdriveActive ? 0.34 : 0.18,
+      );
     }
-    this.pushInstance(p.x, p.y, 32, 24, p.angle, 4.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 1.0);
+
+    // Subtle forward lance shimmer when pierce build is upgraded or overdrive is active
+    if (sim.build.pierce >= 2 || sim.overdriveActive) {
+      const lx = p.x + cosA * 22;
+      const ly = p.y + sinA * 22;
+      const lanceCol = sim.overdriveActive ? theme.overdriveAura : theme.bulletPierce;
+      this.pushInstance(lx, ly, 30, 8.5, p.angle, 2.0, 0, 0, lanceCol[0], lanceCol[1], lanceCol[2], 0.48);
+    }
+
+    // Dynamic Twin Thruster Energy Plumes behind rear wing nacelles
+    const plumeLen = 24 + speedNorm * 26 + (isDashing ? 28 : 0) + (sim.overdriveActive ? 12 : 0);
+    const plumeWid = 11.5 + speedNorm * 3.0 + (isDashing ? 5.0 : 0);
+    const thrustCol = isDashing ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
+    const thrustAlpha = 0.72 + speedNorm * 0.24 + (isDashing ? 0.14 : 0);
+    const engLocalX = -19.5 - plumeLen * 0.46;
+    const engOffsetY = 12.2;
+    this.pushInstance(
+      p.x + engLocalX * cosA - engOffsetY * sinA,
+      p.y + engLocalX * sinA + engOffsetY * cosA,
+      plumeLen,
+      plumeWid,
+      p.angle,
+      12.0,
+      0.2,
+      0,
+      thrustCol[0],
+      thrustCol[1],
+      thrustCol[2],
+      thrustAlpha,
+    );
+    this.pushInstance(
+      p.x + engLocalX * cosA + engOffsetY * sinA,
+      p.y + engLocalX * sinA - engOffsetY * cosA,
+      plumeLen,
+      plumeWid,
+      p.angle,
+      12.0,
+      1.7,
+      0,
+      thrustCol[0],
+      thrustCol[1],
+      thrustCol[2],
+      thrustAlpha,
+    );
+
+    this.flushInstances(camX, camY, invHalfW, invHalfH, true);
+
+    // Pass 4: Alpha-Blended Multi-Layered Hero Icebreaker Craft (razor-sharp silhouette over all glow)
+    const craftW = 64;
+    const craftH = 56;
+
+    // 4a. Dark metallic obsidian inner chassis hull
+    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, 11.0, 0.0, p.hitFlash, pHull[0], pHull[1], pHull[2], 0.99);
+
+    // 4b. Contrasting neon armored twin wings, wing-fold seams & forward lance nose
+    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, 11.0, 1.0, p.hitFlash, pTrim[0], pTrim[1], pTrim[2], 1.0);
+
+    // 4c. Inner armored cockpit spine chevron (layered metallic-white nose ridge)
+    const spineX = p.x + cosA * 6.0;
+    const spineY = p.y + sinA * 6.0;
+    this.pushInstance(spineX, spineY, 28, 15, p.angle, 7.0, 0.95, p.hitFlash, pc[0], pc[1], pc[2], 0.96);
+
+    // 4d. Contrasting wingtip accent nodes
+    const tipLocalX = -22.5;
+    const tipLocalY = 20.5;
+    this.pushInstance(
+      p.x + tipLocalX * cosA - tipLocalY * sinA,
+      p.y + tipLocalX * sinA + tipLocalY * cosA,
+      10.5,
+      7.2,
+      p.angle,
+      5.0,
+      0,
+      p.hitFlash,
+      pCore[0],
+      pCore[1],
+      pCore[2],
+      0.98,
+    );
+    this.pushInstance(
+      p.x + tipLocalX * cosA + tipLocalY * sinA,
+      p.y + tipLocalX * sinA - tipLocalY * cosA,
+      10.5,
+      7.2,
+      p.angle,
+      5.0,
+      0,
+      p.hitFlash,
+      pCore[0],
+      pCore[1],
+      pCore[2],
+      0.98,
+    );
+
+    // 4e. Luminous contrasting central energy core (pulses with chain combo & overdrive charge)
+    const corePulse = 0.5 + 0.5 * Math.sin(sim.simTime * (5.2 + chainNorm * 7.5 + (sim.overdriveActive ? 6.0 : 0)));
+    const coreSz = 16.5 + corePulse * 3.4 + chainNorm * 2.8 + (sim.overdriveActive ? 2.4 : 0);
+    const coreX = p.x - cosA * 3.2;
+    const coreY = p.y - sinA * 3.2;
+    const activeCoreCol = sim.overdriveActive ? theme.overdriveAura : pCore;
+    this.pushInstance(
+      coreX,
+      coreY,
+      coreSz,
+      coreSz,
+      p.angle + sim.simTime * (1.4 + chainNorm * 2.8),
+      9.0,
+      1.0,
+      Math.max(p.hitFlash, corePulse * 0.28 + odFrac * 0.18),
+      activeCoreCol[0],
+      activeCoreCol[1],
+      activeCoreCol[2],
+      1.0,
+    );
+
+    this.flushInstances(camX, camY, invHalfW, invHalfH, false);
+
+    // Pass 5: Additive Hero Core Specular Bloom, Invuln Shield, Aim Ticks, Reticle & Core Pointer
+    this.pushInstance(
+      coreX,
+      coreY,
+      24 + corePulse * 8,
+      24 + corePulse * 8,
+      0,
+      6.0,
+      0,
+      0,
+      activeCoreCol[0],
+      activeCoreCol[1],
+      activeCoreCol[2],
+      0.52 + chainNorm * 0.25 + odFrac * 0.15,
+    );
+
+    if (p.invulnTimer > 0) {
+      this.pushInstance(p.x, p.y, 72, 72, 0, 3.0, 0.09, 0, pc[0], pc[1], pc[2], 0.58);
+    }
 
     // Faint directional aim guide ticks + crisp neon reticle when playing
     if (sim.mode === 'playing') {
-      const aimCos = Math.cos(p.angle);
-      const aimSin = Math.sin(p.angle);
       for (let t = 1; t <= 4; t++) {
-        const dist = 34 + t * 34;
-        const tickAlpha = input.useMouseAim ? 0.34 - t * 0.055 : 0.22 - t * 0.038;
+        const dist = 48 + t * 34;
+        const tickAlpha = input.useMouseAim ? 0.36 - t * 0.055 : 0.24 - t * 0.04;
         this.pushInstance(
-          p.x + aimCos * dist,
-          p.y + aimSin * dist,
+          p.x + cosA * dist,
+          p.y + sinA * dist,
           14 - t * 1.4,
-          4.2,
+          4.4,
           p.angle,
           2.0,
           0,
           0,
-          pg[0],
-          pg[1],
-          pg[2],
+          pTrim[0],
+          pTrim[1],
+          pTrim[2],
           tickAlpha,
         );
       }
@@ -1017,9 +1385,9 @@ export class WebGL2Renderer implements IRenderer {
       if (input.useMouseAim) {
         const rx = input.mouseWorldX;
         const ry = input.mouseWorldY;
-        this.pushInstance(rx, ry, 30, 30, 0, 3.0, 0.11, 0, pg[0], pg[1], pg[2], 0.78);
-        this.pushInstance(rx, ry, 14, 14, sim.simTime * 1.8, 9.0, -0.24, 0, pc[0], pc[1], pc[2], 0.86);
-        this.pushInstance(rx, ry, 5.5, 5.5, 0, 6.0, 0, 0, pc[0], pc[1], pc[2], 0.95);
+        this.pushInstance(rx, ry, 32, 32, 0, 3.0, 0.11, 0, pTrim[0], pTrim[1], pTrim[2], 0.8);
+        this.pushInstance(rx, ry, 15, 15, sim.simTime * 1.8, 9.0, -0.8, 0, pc[0], pc[1], pc[2], 0.88);
+        this.pushInstance(rx, ry, 6.0, 6.0, 0, 6.0, 0, 0, pCore[0], pCore[1], pCore[2], 0.96);
       }
     }
 
@@ -1031,15 +1399,15 @@ export class WebGL2Renderer implements IRenderer {
         const ang = Math.atan2(cy - camY, cx - camX);
         const padX = halfW - 46;
         const padY = halfH - 46;
-        const cosA = Math.cos(ang);
-        const sinA = Math.sin(ang);
-        const tx = Math.abs(cosA) > 0.001 ? padX / Math.abs(cosA) : 1e6;
-        const ty = Math.abs(sinA) > 0.001 ? padY / Math.abs(sinA) : 1e6;
+        const cosI = Math.cos(ang);
+        const sinI = Math.sin(ang);
+        const tx = Math.abs(cosI) > 0.001 ? padX / Math.abs(cosI) : 1e6;
+        const ty = Math.abs(sinI) > 0.001 ? padY / Math.abs(sinI) : 1e6;
         const tEdge = Math.min(tx, ty);
-        const ix = camX + cosA * tEdge;
-        const iy = camY + sinA * tEdge;
-        this.pushInstance(ix, iy, 28, 22, ang, 4.0, 0, 0.4, co[0], co[1], co[2], 0.92);
-        this.pushInstance(ix, iy, 40, 40, 0, 3.0, 0.1, 0, ci[0], ci[1], ci[2], 0.65);
+        const ix = camX + cosI * tEdge;
+        const iy = camY + sinI * tEdge;
+        this.pushInstance(ix, iy, 30, 24, ang, 4.0, 0, 0.4, co[0], co[1], co[2], 0.94);
+        this.pushInstance(ix, iy, 44, 44, 0, 3.0, 0.1, 0, ci[0], ci[1], ci[2], 0.68);
       }
     }
 

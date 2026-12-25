@@ -27,7 +27,7 @@ import {
 import { GRID_MASK, GRID_SHIFT, SpatialHashGrid } from './spatialHash.ts';
 
 export const ARENA_RADIUS = 2150;
-export const PLAYER_RADIUS = 13;
+export const PLAYER_RADIUS = 18;
 
 export type GameMode = 'title' | 'playing' | 'levelup' | 'paused' | 'victory' | 'gameover';
 
@@ -231,14 +231,14 @@ export class GameSimulation {
     this.wallTimer = 2.0;
     this.demoDashTimer = 4.6;
     // Seed a rich surrounding multi-shape neon swarm around the title card
-    this.seedInitialSwarm(1400, 170, 900);
+    this.seedInitialSwarm(680, 210, 940);
   }
 
   startNewRun(): void {
     this.resetCommon();
     this.mode = 'playing';
     this.wallTimer = 3.2;
-    this.seedInitialSwarm(240, 300, 860);
+    this.seedInitialSwarm(145, 320, 920);
     this.onBanner?.('01 初潮', '破冰行动启动 · 击破五枚潮核');
   }
 
@@ -442,16 +442,16 @@ export class GameSimulation {
       for (let s = 0; s < this.splitQueueCount; s++) {
         const sx = this.splitQueueX[s];
         const sy = this.splitQueueY[s];
-        const mites = 4 + (s & 1); // 4 or 5 tiny fast shard-mites
+        const mites = 3 + (s & 1); // 3 or 4 crisp splitter shard-mites
         for (let m = 0; m < mites; m++) {
           const ma = (m / mites) * Math.PI * 2 + Math.random() * 0.5;
           const burst = 220 + Math.random() * 110;
           this.enemies.spawn(
-            sx + Math.cos(ma) * 10,
-            sy + Math.sin(ma) * 10,
+            sx + Math.cos(ma) * 14,
+            sy + Math.sin(ma) * 14,
             Math.cos(ma) * burst,
             Math.sin(ma) * burst,
-            7.4 + Math.random() * 1.4,
+            13.2 + Math.random() * 2.4,
             Math.max(6, phase.enemyHp * 0.42),
             phase.enemySpeed * 1.48,
             ENEMY_MITE,
@@ -467,11 +467,11 @@ export class GameSimulation {
     if (this.pendingCorePulse) {
       this.pendingCorePulse = false;
       const phase = getPhaseConfig(this.phaseIndex);
-      for (let esc = 0; esc < 14; esc++) {
-        const ea = (esc / 14) * Math.PI * 2 + this.simTime;
+      for (let esc = 0; esc < 10; esc++) {
+        const ea = (esc / 10) * Math.PI * 2 + this.simTime;
         this.spawnSingleEnemy(
-          this.pendingCorePulseX + Math.cos(ea) * 76,
-          this.pendingCorePulseY + Math.sin(ea) * 76,
+          this.pendingCorePulseX + Math.cos(ea) * 108,
+          this.pendingCorePulseY + Math.sin(ea) * 108,
           phase,
         );
       }
@@ -520,8 +520,8 @@ export class GameSimulation {
 
     p.trailTimer -= dt;
     if (p.trailTimer <= 0) {
-      p.trailTimer = 0.032;
-      this.trails.spawn(p.x, p.y, p.angle, 14, 0.28, 0);
+      p.trailTimer = 0.036;
+      this.trails.spawn(p.x, p.y, p.angle, 22, 0.28, 0);
     }
   }
 
@@ -640,8 +640,8 @@ export class GameSimulation {
         p.x,
         p.y,
         p.angle,
-        p.dashTimer > 0 ? 18 : 13,
-        p.dashTimer > 0 ? 0.3 : 0.22,
+        p.dashTimer > 0 ? 28 : 21,
+        p.dashTimer > 0 ? 0.32 : 0.22,
         p.dashTimer > 0 ? 1 : 0,
       );
     }
@@ -714,13 +714,13 @@ export class GameSimulation {
     const densityBoost = this.overdriveActive ? 1.85 : 1.0;
     const targetCap = Math.min(
       MAX_ENEMIES - 256,
-      isDemo ? 3800 : Math.round(phase.targetCount * densityBoost),
+      isDemo ? 1750 : Math.round(phase.targetCount * densityBoost),
     );
 
     if (this.enemies.count < targetCap) {
-      const rate = (isDemo ? 480 : phase.spawnPerSec) * (this.overdriveActive ? 2.15 : 1.0);
+      const rate = (isDemo ? 240 : phase.spawnPerSec) * (this.overdriveActive ? 2.15 : 1.0);
       this.spawnAccum += rate * dt;
-      const toSpawn = Math.min(220, this.spawnAccum | 0);
+      const toSpawn = Math.min(140, this.spawnAccum | 0);
       if (toSpawn > 0) {
         this.spawnAccum -= toSpawn;
         this.spawnEdgeCluster(toSpawn, phase);
@@ -730,12 +730,12 @@ export class GameSimulation {
     // Periodic Tidal Wall surges
     this.wallTimer -= dt * (this.overdriveActive ? 1.65 : 1.0);
     if (this.wallTimer <= 0) {
-      this.wallTimer = isDemo ? 3.2 : phase.wallInterval;
+      this.wallTimer = isDemo ? 3.5 : phase.wallInterval;
       const count = Math.min(
         MAX_ENEMIES - 128 - this.enemies.count,
-        Math.round((isDemo ? 420 : phase.wallCount) * (this.overdriveActive ? 1.45 : 1.0)),
+        Math.round((isDemo ? 210 : phase.wallCount) * (this.overdriveActive ? 1.45 : 1.0)),
       );
-      if (count > 24) {
+      if (count > 18) {
         this.spawnTidalWall(count, phase);
       }
     }
@@ -764,12 +764,12 @@ export class GameSimulation {
   private spawnTidalWall(count: number, phase: ReturnType<typeof getPhaseConfig>): void {
     const dirAngle = Math.random() * Math.PI * 2;
     const baseDist = Math.hypot(this.viewHalfW, this.viewHalfH) + 160;
-    const rows = 5;
-    const cols = Math.max(12, Math.floor(count / rows));
-    const arcWidth = 1.25;
+    const rows = 4;
+    const cols = Math.max(10, Math.floor(count / rows));
+    const arcWidth = 1.32;
 
     for (let r = 0; r < rows; r++) {
-      const dist = baseDist + r * 26;
+      const dist = baseDist + r * 42;
       for (let c = 0; c < cols; c++) {
         const t = cols > 1 ? c / (cols - 1) - 0.5 : 0;
         const a = dirAngle + t * arcWidth + (Math.random() - 0.5) * 0.025;
@@ -789,10 +789,10 @@ export class GameSimulation {
   private spawnSingleEnemy(x: number, y: number, phase: ReturnType<typeof getPhaseConfig>): void {
     const roll = Math.random();
     let kind = ENEMY_STANDARD;
-    let size = 10 + Math.random() * 3.8;
+    let size = 18.5 + Math.random() * 4.5;
     let hp = phase.enemyHp;
     let spd = phase.enemySpeed * (0.9 + Math.random() * 0.22);
-    let angVel = (Math.random() - 0.5) * 3.4;
+    let angVel = (Math.random() - 0.5) * 3.0;
 
     const cFast = phase.fastChance;
     const cHeavy = cFast + phase.heavyChance;
@@ -802,31 +802,31 @@ export class GameSimulation {
     if (roll < cFast) {
       // 锋刃三角 (Dart Triangle): fast flanking charger with dash-lunge
       kind = ENEMY_FAST;
-      size = 13.5 + Math.random() * 2.5;
+      size = 22.5 + Math.random() * 3.8;
       hp *= 0.85;
       spd *= 1.38;
       angVel = 0;
     } else if (roll < cHeavy) {
-      // 重甲六棱 (Hex Bastion): chunky armored hexagon (~2.2x size), high HP & knockback resist
+      // 重甲六棱 (Hex Bastion): chunky armored hexagon, high HP & knockback resist
       kind = ENEMY_HEAVY;
-      size = 24 + Math.random() * 4.5;
+      size = 38 + Math.random() * 6.5;
       hp *= 3.8;
       spd *= 0.68;
-      angVel = (Math.random() - 0.5) * 1.1;
+      angVel = (Math.random() - 0.5) * 1.0;
     } else if (roll < cSplit) {
-      // 裂变菱晶 (Splitter Diamond): medium-large diamond (~1.6x size), splits into 4-5 fast mites
+      // 裂变菱晶 (Splitter Diamond): bold faceted diamond, splits into 3-4 fast shard-mites
       kind = ENEMY_SPLITTER;
-      size = 18.5 + Math.random() * 3.0;
+      size = 30 + Math.random() * 4.5;
       hp *= 1.85;
       spd *= 0.96;
-      angVel = (Math.random() - 0.5) * 2.2;
+      angVel = (Math.random() - 0.5) * 2.0;
     } else if (roll < cPulse) {
-      // 脉动圆环 (Pulse Orb): circular ring (~1.5x size), periodic shockwave + death AoE blast
+      // 脉动圆环 (Pulse Orb): circular dual-ring orb, periodic shockwave + death AoE blast
       kind = ENEMY_PULSE;
-      size = 18 + Math.random() * 3.0;
+      size = 29.5 + Math.random() * 4.5;
       hp *= 2.1;
       spd *= 0.88;
-      angVel = (Math.random() - 0.5) * 1.8;
+      angVel = (Math.random() - 0.5) * 1.6;
     }
 
     this.enemies.spawn(
@@ -861,13 +861,13 @@ export class GameSimulation {
       sy,
       0,
       0,
-      54,
+      76,
       coreHp,
       coreSpeed,
       ENEMY_CORE,
       0.5,
       0,
-      0.9,
+      0.85,
     );
     if (idx >= 0) {
       this.activeCoreIndex = idx;
@@ -899,12 +899,12 @@ export class GameSimulation {
     const blades = this.build.blades;
     this.bladeCountActive = Math.min(12, blades);
     if (blades > 0) {
-      const orbitR = 76 + Math.min(64, (blades - 1) * 9);
+      const orbitR = 94 + Math.min(68, (blades - 1) * 9);
       this.bladeRadiusActive = orbitR;
       const rotSpeed = (3.4 + blades * 0.34) * (this.overdriveActive ? 1.35 : 1.0);
       p.bladeAngle += rotSpeed * dt;
 
-      const bladeHitR = 24 + blades * 1.4;
+      const bladeHitR = 28 + blades * 1.5;
       const bladeDmg = (34 + blades * 15) * this.getChainDamageBonus() * dt * 11;
 
       for (let b = 0; b < this.bladeCountActive; b++) {
@@ -936,8 +936,8 @@ export class GameSimulation {
       const a = p.angle + (i - half) * spreadStep;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      const sx = p.x + ca * 18;
-      const sy = p.y + sa * 18;
+      const sx = p.x + ca * 28;
+      const sy = p.y + sa * 28;
       this.bullets.spawn(
         sx,
         sy,
@@ -1315,7 +1315,7 @@ export class GameSimulation {
             Math.sin(a) * spd,
             Math.random() * Math.PI * 2,
             (Math.random() - 0.5) * 10,
-            kind === ENEMY_CORE ? 11 : 4.5 + Math.random() * 3.5,
+            kind === ENEMY_CORE ? 14 : 6.5 + Math.random() * 4.5,
             kind === ENEMY_CORE ? 0.62 : 0.28 + Math.random() * 0.16,
             col[0],
             col[1],
@@ -1346,12 +1346,12 @@ export class GameSimulation {
             this.pickups.spawn(x, y, Math.cos(a) * 45, Math.sin(a) * 45, 1.0, 0);
           }
         } else {
-          // Smooth, comfortably paced XP drops from small swarm units
-          const dropChance = e.count > 4000 ? 0.1 : e.count > 1500 ? 0.16 : 0.22;
+          // Fewer, richer XP crystals keep floor clutter low while preserving brisk leveling pace
+          const dropChance = e.count > 2400 ? 0.07 : e.count > 900 ? 0.1 : 0.14;
           if (Math.random() < dropChance) {
             const a = Math.random() * Math.PI * 2;
             const spd = 40 + Math.random() * 65;
-            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 2.0, 0);
+            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 5.2, 0);
           }
         }
       }
@@ -1378,7 +1378,7 @@ export class GameSimulation {
         this.audio.playChainPop(this.chainCount);
         if (!this.overdriveActive) {
           const chargeRate =
-            (0.36 + this.build.chainAmp * 0.08) * Math.pow(1.24, this.build.overdrive);
+            (0.48 + this.build.chainAmp * 0.1) * Math.pow(1.24, this.build.overdrive);
           this.overdriveCharge = Math.min(
             100,
             this.overdriveCharge + killsThisFrame * chargeRate + bonusOverdrive,
