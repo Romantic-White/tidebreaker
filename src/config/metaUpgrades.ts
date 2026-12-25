@@ -6,7 +6,8 @@ export type MetaUpgradeId =
   | 'thruster'
   | 'vfxAmp'
   | 'xpMagnet'
-  | 'starterDraft';
+  | 'starterDraft'
+  | 'protocolSlots';
 
 export type MetaUpgradeCategory = 'survival' | 'offense' | 'mobility' | 'utility';
 
@@ -42,6 +43,7 @@ export interface MetaBonuses {
   readonly pickupRadiusMult: number;
   readonly starterDraftPicks: number;
   readonly shardGainMult: number;
+  readonly upgradeChoiceBonus: number;
 }
 
 export const META_UPGRADES: readonly MetaUpgradeDef[] = [
@@ -164,6 +166,23 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     describeNext: (nextLv) =>
       `开局 [免费自选] {+${nextLv} 次} · [潮晶] {+${nextLv * 10}%}`,
   },
+  {
+    id: 'protocolSlots',
+    name: '协议扩容',
+    enName: 'SLOT ARRAY',
+    glyph: '⊞',
+    category: 'utility',
+    accentColor: '#38f6ff',
+    maxLevel: 3,
+    costs: [35, 85, 165],
+    summary: '每级升级可选 [协议] 数量 {+1}（最高 {6} 选 1）',
+    describeCurrent: (lv) =>
+      lv <= 0
+        ? '未强化（默认 {3} 选 1）'
+        : `升级可选 [协议] {+${lv}}（基础 {${3 + lv}} 选 1）`,
+    describeNext: (nextLv) =>
+      `升级可选 [协议] {+${nextLv}}（基础 {${3 + nextLv}} 选 1）`,
+  },
 ];
 
 export const META_UPGRADE_MAP: Record<MetaUpgradeId, MetaUpgradeDef> = Object.fromEntries(
@@ -180,6 +199,7 @@ export function createDefaultMetaLevels(): MetaLevels {
     vfxAmp: 0,
     xpMagnet: 0,
     starterDraft: 0,
+    protocolSlots: 0,
   };
 }
 
@@ -201,7 +221,11 @@ export function computeMetaBonusesFromLevels(levels: MetaLevels): MetaBonuses {
   const xpLv = Math.max(0, Math.min(META_UPGRADE_MAP.xpMagnet.maxLevel, levels.xpMagnet));
   const draftLv = Math.max(
     0,
-    Math.min(META_UPGRADE_MAP.starterDraft.maxLevel, levels.starterDraft),
+    Math.min(META_UPGRADE_MAP.starterDraft.maxLevel, levels.starterDraft ?? 0),
+  );
+  const slotLv = Math.max(
+    0,
+    Math.min(META_UPGRADE_MAP.protocolSlots.maxLevel, levels.protocolSlots ?? 0),
   );
 
   return {
@@ -219,5 +243,6 @@ export function computeMetaBonusesFromLevels(levels: MetaLevels): MetaBonuses {
     pickupRadiusMult: 1 + xpLv * 0.2,
     starterDraftPicks: draftLv,
     shardGainMult: 1 + draftLv * 0.1,
+    upgradeChoiceBonus: slotLv,
   };
 }

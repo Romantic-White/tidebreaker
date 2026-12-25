@@ -457,7 +457,14 @@ export class GameSimulation {
   }
 
   getGlobalDamageMult(): number {
-    return this.metaBonuses.damageMult * (1 + this.build.infFirepower * 0.14);
+    return (
+      this.metaBonuses.damageMult *
+      (1 + this.build.infFirepower * 0.14 + this.build.infOverdrive * 0.1)
+    );
+  }
+
+  getUpgradeChoiceCount(): number {
+    return Math.min(6, 3 + this.metaBonuses.upgradeChoiceBonus + this.build.choiceExpand);
   }
 
   getSkillRadiusMult(): number {
@@ -2274,7 +2281,9 @@ export class GameSimulation {
         this.audio.playChainPop(this.chainCount);
         if (!this.overdriveActive) {
           const chargeRate =
-            (0.48 + this.build.chainAmp * 0.1) * Math.pow(1.24, this.build.overdrive);
+            (0.48 + this.build.chainAmp * 0.1) *
+            Math.pow(1.24, this.build.overdrive) *
+            (1 + this.build.infOverdrive * 0.18);
           this.overdriveCharge = Math.min(
             100,
             this.overdriveCharge + killsThisFrame * chargeRate + bonusOverdrive,
@@ -2856,14 +2865,22 @@ export class GameSimulation {
     }
   }
 
-  private rollUpgradeChoices(): UpgradeId[] {
-    const regularEligible = UPGRADE_DEFS.filter((u) => !u.infinite && this.build[u.id] < u.maxLevel);
+  rollUpgradeChoices(): UpgradeId[] {
+    const targetCount = this.getUpgradeChoiceCount();
+    const regularEligible = UPGRADE_DEFS.filter(
+      (u) =>
+        !u.infinite &&
+        this.build[u.id] < u.maxLevel &&
+        !(u.id === 'choiceExpand' && targetCount >= 6),
+    );
     const infiniteEligible = UPGRADE_DEFS.filter((u) => u.infinite && this.build[u.id] < u.maxLevel);
     const chosen: UpgradeId[] = [];
 
-    if (regularEligible.length >= 3) {
+    if (regularEligible.length >= targetCount) {
       const vfxEligible = regularEligible.filter((u) => u.track === 'vfx');
-      const vfxQuota = Math.min(vfxEligible.length, Math.random() < 0.68 ? 2 : 1);
+      const desiredVfx =
+        targetCount >= 5 ? (Math.random() < 0.7 ? 3 : 2) : Math.random() < 0.68 ? 2 : 1;
+      const vfxQuota = Math.min(vfxEligible.length, desiredVfx);
       const vfxPool = vfxEligible.slice();
       for (let k = 0; k < vfxQuota && vfxPool.length > 0; k++) {
         const idx = (Math.random() * vfxPool.length) | 0;
@@ -2872,27 +2889,32 @@ export class GameSimulation {
       }
 
       const pool = regularEligible.filter((u) => !chosen.includes(u.id));
-      while (chosen.length < 3 && pool.length > 0) {
+      while (chosen.length < targetCount && pool.length > 0) {
         const idx = (Math.random() * pool.length) | 0;
         chosen.push(pool[idx].id);
         pool.splice(idx, 1);
       }
 
       // From LV 12+, small chance (~28%) to weave 1 Infinite Overclock card into the draft
-      if (this.level >= 12 && infiniteEligible.length > 0 && Math.random() < 0.28 && chosen.length === 3) {
+      if (
+        this.level >= 12 &&
+        infiniteEligible.length > 0 &&
+        Math.random() < 0.28 &&
+        chosen.length === targetCount
+      ) {
         const infPick = infiniteEligible[(Math.random() * infiniteEligible.length) | 0];
-        chosen[2] = infPick.id;
+        chosen[targetCount - 1] = infPick.id;
       }
       return chosen;
     }
 
-    // Regular builds nearly or fully maxed: include remaining regular builds, then seamlessly fill up to 3 with Infinite Overclock Protocols!
+    // Regular builds nearly or fully maxed: include remaining regular builds, then seamlessly fill up to targetCount with Infinite Overclock Protocols!
     for (let i = 0; i < regularEligible.length; i++) {
       chosen.push(regularEligible[i].id);
     }
 
     const infPool = infiniteEligible.slice();
-    while (chosen.length < 3 && infPool.length > 0) {
+    while (chosen.length < targetCount && infPool.length > 0) {
       const idx = (Math.random() * infPool.length) | 0;
       chosen.push(infPool[idx].id);
       infPool.splice(idx, 1);

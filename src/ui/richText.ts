@@ -30,6 +30,7 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   破甲: 'arc',
   浮游机: 'arc',
   护盾: 'arc',
+  协议: 'arc',
 
   激光: 'laser',
   过载: 'laser',

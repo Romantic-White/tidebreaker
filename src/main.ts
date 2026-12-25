@@ -80,6 +80,8 @@ function main(): void {
   const overlayPause = document.getElementById('overlay-pause')!;
   const overlayEnd = document.getElementById('overlay-end')!;
   const titleThemeGrid = document.getElementById('title-theme-grid')!;
+  const draftPanel = document.getElementById('draft-panel')!;
+  const draftEyebrow = document.getElementById('draft-eyebrow')!;
   const draftTitle = document.getElementById('draft-title')!;
   const draftCards = document.getElementById('draft-cards')!;
   const endEyebrow = document.getElementById('end-eyebrow')!;
@@ -316,7 +318,11 @@ function main(): void {
 
   function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
+    draftEyebrow.textContent = `构筑升级 · 按 1 ~ ${choices.length} 或点击选择`;
     draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 棱镜协议`;
+    draftCards.dataset.count = String(choices.length);
+    draftPanel.classList.toggle('draft-panel-4', choices.length === 4);
+    draftPanel.classList.toggle('draft-panel-wide', choices.length >= 5);
     draftCards.textContent = '';
 
     choices.forEach((id, i) => {
@@ -547,6 +553,9 @@ function main(): void {
       if (code === 'Digit1' || code === 'Numpad1') pickUpgrade(0);
       else if (code === 'Digit2' || code === 'Numpad2') pickUpgrade(1);
       else if (code === 'Digit3' || code === 'Numpad3') pickUpgrade(2);
+      else if (code === 'Digit4' || code === 'Numpad4') pickUpgrade(3);
+      else if (code === 'Digit5' || code === 'Numpad5') pickUpgrade(4);
+      else if (code === 'Digit6' || code === 'Numpad6') pickUpgrade(5);
       return;
     }
 

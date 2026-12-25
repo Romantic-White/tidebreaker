@@ -14,6 +14,7 @@ export type UpgradeId =
   | 'vampCore'
   | 'armorBreaker'
   | 'phaseShield'
+  | 'choiceExpand'
   | 'chainLightning'
   | 'orbitalLaser'
   | 'singularity'
@@ -28,11 +29,12 @@ export type UpgradeId =
   | 'infHaste'
   | 'infCrit'
   | 'infHull'
-  | 'infResonance';
+  | 'infResonance'
+  | 'infOverdrive';
 
 export type UpgradeTrack = 'core' | 'support' | 'vfx' | 'infinite';
 
-export type UpgradeTag = '输出' | '群伤' | '控场' | '生存' | '超频';
+export type UpgradeTag = '输出' | '群伤' | '控场' | '生存' | '构筑' | '超频';
 
 export interface UpgradeDef {
   readonly id: UpgradeId;
@@ -63,6 +65,7 @@ export interface ExtendedBuildLevels {
   vampCore: number;
   armorBreaker: number;
   phaseShield: number;
+  choiceExpand: number;
   chainLightning: number;
   orbitalLaser: number;
   singularity: number;
@@ -78,6 +81,7 @@ export interface ExtendedBuildLevels {
   infCrit: number;
   infHull: number;
   infResonance: number;
+  infOverdrive: number;
 }
 
 export function createInitialBuildLevels(): ExtendedBuildLevels {
@@ -95,6 +99,7 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     vampCore: 0,
     armorBreaker: 0,
     phaseShield: 0,
+    choiceExpand: 0,
     chainLightning: 0,
     orbitalLaser: 0,
     singularity: 0,
@@ -110,6 +115,7 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     infCrit: 0,
     infHull: 0,
     infResonance: 0,
+    infOverdrive: 0,
   };
 }
 
@@ -127,6 +133,7 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.vampCore = 0;
   target.armorBreaker = 0;
   target.phaseShield = 0;
+  target.choiceExpand = 0;
   target.chainLightning = 0;
   target.orbitalLaser = 0;
   target.singularity = 0;
@@ -142,6 +149,7 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.infCrit = 0;
   target.infHull = 0;
   target.infResonance = 0;
+  target.infOverdrive = 0;
 }
 
 /** Convert internal simulation distance (px) into intuitive in-game meters (1 米 = 50px). */
@@ -585,6 +593,35 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: (lv) => [
       `全技能 [范围] {+8%}（当前累计 {+${lv * 8}%}）`,
       `[潮晶] 收获 {+15%}（当前累计 {+${lv * 15}%}）`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'infOverdrive',
+    name: '无尽过载超频',
+    shortName: '过载超频',
+    tag: '超频',
+    glyph: '✦',
+    track: 'infinite',
+    accentColor: '#ff70c8',
+    maxLevel: 999,
+    infinite: true,
+    getEffectLines: (lv) => [
+      `[过载] 充能效率 {+18%}（当前累计 {+${lv * 18}%}）`,
+      `[全伤害] {+10%}（当前累计 {+${lv * 10}%}）`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'choiceExpand',
+    name: '多维协议槽',
+    shortName: '协议槽',
+    tag: '构筑',
+    glyph: '⊞',
+    track: 'support',
+    accentColor: '#38f6ff',
+    maxLevel: 2,
+    getEffectLines: (lv) => [
+      `本局后续升级可选 [协议] 数量 {+1}（累计 {+${lv}}）`,
+      `与星港扩容叠加，最高扩充至 {6} 选 1`,
     ],
   }),
 ];
