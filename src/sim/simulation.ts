@@ -70,6 +70,7 @@ export interface InputState {
   mouseScreenX: number;
   mouseScreenY: number;
   useMouseAim: boolean;
+  autoAim: boolean;
   dashPressed: boolean;
   overdrivePressed: boolean;
 }
@@ -221,6 +222,13 @@ export class GameSimulation {
   private walletShards = 0;
   private pendingStarterDrafts = 0;
   isStarterDraftActive = false;
+
+  // Auto-aim lock-on telemetry (zero GC)
+  autoTargetActive = false;
+  autoTargetX = 0;
+  autoTargetY = 0;
+  autoTargetRadius = 18;
+  private autoTargetId = -1;
 
   // Chain & Overdrive
   chainCount = 0;
@@ -605,6 +613,8 @@ export class GameSimulation {
     this.bossAttackTimer = 3.2;
     this.pendingStarterDrafts = 0;
     this.isStarterDraftActive = false;
+    this.autoTargetActive = false;
+    this.autoTargetId = -1;
     this.splitQueueCount = 0;
     this.pulseDeathCount = 0;
 
@@ -1003,15 +1013,20 @@ export class GameSimulation {
       p.y *= s;
     }
 
-    // Aiming: mouse cursor if active, otherwise smart auto-aim
-    if (input.useMouseAim) {
-      const adx = input.mouseWorldX - p.x;
-      const ady = input.mouseWorldY - p.y;
-      if (adx * adx + ady * ady > 9) {
-        p.angle = Math.atan2(ady, adx);
-      }
+    // Aiming: Dedicated Auto-Aim (ON by default so player focuses purely on movement/dodging)
+    // or Manual Mouse Aim when toggled off (R)
+    if (input.autoAim) {
+      p.angle = this.findAutoAimAngle(p.x, p.y, p.angle, dt);
     } else {
-      p.angle = this.findAutoAimAngle(p.x, p.y, p.angle);
+      this.autoTargetActive = false;
+      this.autoTargetId = -1;
+      if (input.useMouseAim) {
+        const adx = input.mouseWorldX - p.x;
+        const ady = input.mouseWorldY - p.y;
+        if (adx * adx + ady * ady > 9) {
+          p.angle = Math.atan2(ady, adx);
+        }
+      }
     }
 
     // Thruster / dash ghost trail
@@ -1030,37 +1045,114 @@ export class GameSimulation {
     }
   }
 
-  private findAutoAimAngle(px: number, py: number, fallbackAngle: number): number {
-    // Prioritize active Tide Core if within range, otherwise nearest enemy
+  private findAutoAimAngle(px: number, py: number, fallbackAngle: number, dt = 0.016): number {
     const n = this.enemies.count;
-    if (n === 0) return fallbackAngle;
+    if (n === 0) {
+      this.autoTargetActive = false;
+      this.autoTargetId = -1;
+      return fallbackAngle;
+    }
 
     const ex = this.enemies.x;
     const ey = this.enemies.y;
+    const esize = this.enemies.size;
+    const ehp = this.enemies.hp;
+    const eid = this.enemies.id;
     const kind = this.enemies.kind;
 
-    if (this.activeCoreIndex >= 0 && this.activeCoreIndex < n && kind[this.activeCoreIndex] === ENEMY_CORE) {
-      const cdx = ex[this.activeCoreIndex] - px;
-      const cdy = ey[this.activeCoreIndex] - py;
-      if (cdx * cdx + cdy * cdy < 720 * 720) {
-        return Math.atan2(cdy, cdx);
+    let bestIdx = -1;
+    let bestScoreSq = 760 * 760;
+
+    // 1. Check nearby spatial hash cells for immediate threats & closest enemies (zero GC)
+    const searchRad = 520;
+    const minCx = this.grid.cellX(px - searchRad);
+    const maxCx = this.grid.cellX(px + searchRad);
+    const minCy = this.grid.cellY(py - searchRad);
+    const maxCy = this.grid.cellY(py + searchRad);
+    const head = this.grid.head;
+    const next = this.grid.next;
+    const prevId = this.autoTargetId;
+
+    let urgentIdx = -1;
+    let urgentDistSq = 125 * 125;
+
+    for (let gy = minCy; gy <= maxCy; gy++) {
+      const row = gy << GRID_SHIFT;
+      for (let gx = minCx; gx <= maxCx; gx++) {
+        let i = head[row | gx];
+        while (i !== -1) {
+          if (ehp[i] > 0) {
+            const dx = ex[i] - px;
+            const dy = ey[i] - py;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < urgentDistSq) {
+              urgentDistSq = d2;
+              urgentIdx = i;
+            }
+            // Slight stickiness bonus for currently locked target to prevent jitter
+            const score = eid[i] === prevId ? d2 * 0.72 : d2;
+            if (score < bestScoreSq) {
+              bestScoreSq = score;
+              bestIdx = i;
+            }
+          }
+          i = next[i];
+        }
       }
     }
 
-    let bestDistSq = 680 * 680;
-    let bestAngle = fallbackAngle;
-    // Sample stride so even with 20k enemies auto-aim takes microseconds
-    const stride = n > 1200 ? (n / 600) | 0 : 1;
-    for (let i = 0; i < n; i += stride) {
-      const dx = ex[i] - px;
-      const dy = ey[i] - py;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < bestDistSq) {
-        bestDistSq = d2;
-        bestAngle = Math.atan2(dy, dx);
+    // 2. Prioritize active Boss if within comfortable engagement range (unless an enemy is right in player's face!)
+    if (
+      urgentIdx < 0 &&
+      this.activeCoreIndex >= 0 &&
+      this.activeCoreIndex < n &&
+      ehp[this.activeCoreIndex] > 0 &&
+      kind[this.activeCoreIndex] === ENEMY_CORE
+    ) {
+      const cdx = ex[this.activeCoreIndex] - px;
+      const cdy = ey[this.activeCoreIndex] - py;
+      if (cdx * cdx + cdy * cdy < 780 * 780) {
+        bestIdx = this.activeCoreIndex;
+      }
+    } else if (urgentIdx >= 0) {
+      bestIdx = urgentIdx;
+    }
+
+    // 3. Fallback wide stride scan if no enemies within 520px
+    if (bestIdx < 0) {
+      let farDistSq = 980 * 980;
+      const stride = n > 1200 ? (n / 600) | 0 : 1;
+      for (let i = 0; i < n; i += stride) {
+        if (ehp[i] <= 0) continue;
+        const dx = ex[i] - px;
+        const dy = ey[i] - py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < farDistSq) {
+          farDistSq = d2;
+          bestIdx = i;
+        }
       }
     }
-    return bestAngle;
+
+    if (bestIdx < 0) {
+      this.autoTargetActive = false;
+      this.autoTargetId = -1;
+      return fallbackAngle;
+    }
+
+    this.autoTargetActive = true;
+    this.autoTargetX = ex[bestIdx];
+    this.autoTargetY = ey[bestIdx];
+    this.autoTargetRadius = esize[bestIdx] * 0.65;
+    this.autoTargetId = eid[bestIdx];
+
+    const targetAngle = Math.atan2(ey[bestIdx] - py, ex[bestIdx] - px);
+    let diff = targetAngle - fallbackAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const maxStep = 22 * dt;
+    if (Math.abs(diff) <= maxStep) return targetAngle;
+    return fallbackAngle + Math.sign(diff) * maxStep;
   }
 
   private updateTimers(dt: number, isDemo: boolean): void {
@@ -1857,12 +1949,27 @@ export class GameSimulation {
         } else if (kind === ENEMY_HEAVY) {
           const a = Math.random() * Math.PI * 2;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 22, 1);
+          const healChance = this.player.hp < this.player.maxHp * 0.7 ? 0.32 : 0.18;
+          if (Math.random() < healChance) {
+            const ha = a + Math.PI * 0.75;
+            this.pickups.spawn(x, y, Math.cos(ha) * 70, Math.sin(ha) * 70, 10, 2);
+          }
         } else if (kind === ENEMY_PULSE) {
           const a = Math.random() * Math.PI * 2;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 16, 1);
+          const healChance = this.player.hp < this.player.maxHp * 0.65 ? 0.18 : 0.09;
+          if (Math.random() < healChance) {
+            const ha = a + Math.PI * 0.75;
+            this.pickups.spawn(x, y, Math.cos(ha) * 65, Math.sin(ha) * 65, 8, 2);
+          }
         } else if (kind === ENEMY_SPLITTER) {
           const a = Math.random() * Math.PI * 2;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 14, 1);
+          const healChance = this.player.hp < this.player.maxHp * 0.65 ? 0.18 : 0.09;
+          if (Math.random() < healChance) {
+            const ha = a + Math.PI * 0.75;
+            this.pickups.spawn(x, y, Math.cos(ha) * 65, Math.sin(ha) * 65, 8, 2);
+          }
         } else if (kind === ENEMY_MITE) {
           if (Math.random() < 0.16) {
             const a = Math.random() * Math.PI * 2;
@@ -1938,13 +2045,14 @@ export class GameSimulation {
     // Push & damage surrounding swarm on boss explosion (direct linear scan post-compaction)
     this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.metaBonuses.damageMult, 680, true);
 
-    // Generous shower of rich XP + repair crystal on Boss kill
+    // Generous shower of rich XP + twin repair crystals on Boss kill
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2 + Math.random() * 0.2;
       const spd = 120 + Math.random() * 155;
       this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 32, 1);
     }
-    this.pickups.spawn(cx, cy, 0, 0, 35, 2);
+    this.pickups.spawn(cx - 24, cy, -65, -30, 28, 2);
+    this.pickups.spawn(cx + 24, cy, 65, 30, 28, 2);
 
     if (!this.endless && this.wave >= CAMPAIGN_FINAL_WAVE) {
       this.mode = 'victory';
@@ -2022,6 +2130,9 @@ export class GameSimulation {
     const maxArena = ARENA_RADIUS - 14;
 
     let tookDamage = 0;
+    let bossBounceX = 0;
+    let bossBounceY = 0;
+    let hitBoss = false;
 
     for (let i = 0; i < n; i++) {
       if (ehp[i] <= 0) continue;
@@ -2173,7 +2284,7 @@ export class GameSimulation {
           }
           // Close-range pulse threatens player if very near
           if (!isDemo && this.player.invulnTimer <= 0 && d2 < 86 * 86) {
-            tookDamage = Math.max(tookDamage, 10);
+            tookDamage = Math.max(tookDamage, 8);
           }
         }
       }
@@ -2212,15 +2323,39 @@ export class GameSimulation {
       if (!isDemo && this.player.invulnTimer <= 0) {
         const hitDist = PLAYER_RADIUS + mySize * 0.52;
         if (d2 < hitDist * hitDist) {
-          tookDamage = Math.max(
-            tookDamage,
-            kind === ENEMY_CORE ? 22 : kind === ENEMY_HEAVY ? 15 : kind === ENEMY_PULSE ? 12 : 9,
-          );
+          const contactDmg =
+            kind === ENEMY_CORE
+              ? 16
+              : kind === ENEMY_HEAVY
+                ? 12
+                : kind === ENEMY_SPLITTER || kind === ENEMY_PULSE
+                  ? 10
+                  : kind === ENEMY_FAST
+                    ? 8
+                    : 6;
+          tookDamage = Math.max(tookDamage, contactDmg);
+          if (kind === ENEMY_CORE) {
+            hitBoss = true;
+            bossBounceX = nxPos;
+            bossBounceY = nyPos;
+          }
         }
       }
     }
 
     if (tookDamage > 0 && !isDemo) {
+      if (hitBoss) {
+        // Gently bounce the player outward away from immovable Boss so they never get trapped inside its hitbox
+        const bdx = this.player.x - bossBounceX;
+        const bdy = this.player.y - bossBounceY;
+        const bLen = Math.hypot(bdx, bdy) || 1;
+        const bnx = bdx / bLen;
+        const bny = bdy / bLen;
+        this.player.vx = bnx * 540;
+        this.player.vy = bny * 540;
+        this.player.x += bnx * 24;
+        this.player.y += bny * 24;
+      }
       this.damagePlayer(tookDamage);
     }
   }
@@ -2228,18 +2363,18 @@ export class GameSimulation {
   private damagePlayer(amount: number): void {
     const p = this.player;
     p.hp = Math.max(0, p.hp - amount);
-    p.invulnTimer = 0.72;
+    p.invulnTimer = 1.15;
     p.hitFlash = 1.0;
-    this.addTrauma(0.45);
+    this.addTrauma(0.38);
     this.audio.playPlayerHit();
 
     // Chain penalty on getting hit
     this.chainCount = Math.floor(this.chainCount * 0.5);
 
-    // Defensive knockback wave so player isn't trapped inside a solid wall
+    // Strong defensive knockback wave so player always gets clean breathing room after a hit
     const sw = this.theme.overdriveAura;
-    this.shockwaves.spawn(p.x, p.y, 14, 185, 14, 0.28, sw[0], sw[1], sw[2], 0.9);
-    this.carveShockwave(p.x, p.y, 175, 18, 620, false);
+    this.shockwaves.spawn(p.x, p.y, 16, 250, 16, 0.34, sw[0], sw[1], sw[2], 0.94);
+    this.carveShockwave(p.x, p.y, 240, 22, 860, false);
 
     if (p.hp <= 0) {
       this.mode = 'gameover';

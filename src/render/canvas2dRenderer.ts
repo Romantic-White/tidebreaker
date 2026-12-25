@@ -300,7 +300,16 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      if (input.useMouseAim) {
+      if (input.autoAim) {
+        if (sim.autoTargetActive) {
+          const r = Math.max(18, sim.autoTargetRadius * 1.25);
+          ctx.strokeStyle = rgbaStr(theme.playerTrim, 0.82);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sim.autoTargetX, sim.autoTargetY, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (input.useMouseAim) {
         ctx.strokeStyle = rgbaStr(theme.playerGlow, 0.75);
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -316,6 +325,17 @@ export class Canvas2DRenderer implements IRenderer {
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
+
+    // Pulsing invulnerability protective shield ring
+    if (p.invulnTimer > 0) {
+      const shieldPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 22.0);
+      const fadeOut = Math.min(1, p.invulnTimer * 3.2);
+      ctx.strokeStyle = `rgba(110, 245, 255, ${(0.72 * fadeOut).toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 40 + shieldPulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Twin thruster plumes
     ctx.fillStyle = rgbaStr(p.dashTimer > 0 ? theme.playerCore : theme.playerTrim, 0.85);

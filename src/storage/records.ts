@@ -11,6 +11,7 @@ export interface LocalRecords {
   totalKills: number;
   themeIndex: number;
   muted: boolean;
+  autoAim: boolean;
 }
 
 const DEFAULT_RECORDS: LocalRecords = {
@@ -22,6 +23,7 @@ const DEFAULT_RECORDS: LocalRecords = {
   totalKills: 0,
   themeIndex: DEFAULT_THEME_INDEX,
   muted: false,
+  autoAim: true,
 };
 
 export function loadRecords(): LocalRecords {
@@ -44,6 +46,7 @@ export function loadRecords(): LocalRecords {
       totalKills: Math.max(0, Number(parsed.totalKills) || 0),
       themeIndex,
       muted: Boolean(parsed.muted),
+      autoAim: parsed.autoAim === undefined ? true : Boolean(parsed.autoAim),
     };
   } catch {
     return { ...DEFAULT_RECORDS };

@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>万潮破冰 · Tidebreaker v0.3.1</title>
+    <title>万潮破冰 · Tidebreaker v0.3.2</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -84,6 +84,9 @@
               <span id="hud-kills" class="kills-label">击破 0</span>
             </div>
             <div class="right-btn-row">
+              <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 只需专注走位，战舰自动索敌开火">
+                自瞄 · R
+              </button>
               <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="深潜过载 (T) · 满能后开启全武器超频">
                 深潜 · T
               </button>
@@ -189,7 +192,7 @@
           <div class="title-top-row">
             <div class="title-eyebrow">
               <span>万潮破冰 · 星港出击</span>
-              <span id="version-badge" class="ver-pill">v0.3.1</span>
+              <span id="version-badge" class="ver-pill">v0.3.2</span>
             </div>
             <div id="title-shards-wallet" class="wallet-pill" data-tip="潮晶结余 · 可在星港永久强化战舰">
               <span class="wallet-glyph">◈</span>
@@ -242,8 +245,8 @@
           </div>
 
           <div class="controls-legend">
-            <span><kbd>WASD</kbd> / <kbd>方向键</kbd> 移动</span>
-            <span><kbd>鼠标</kbd> 或自动索敌</span>
+            <span><kbd>WASD</kbd> / <kbd>方向键</kbd> 走位</span>
+            <span><kbd>R</kbd> 切换自瞄 / 手瞄</span>
             <span><kbd>Space</kbd> / <kbd>右键</kbd> 冲刺</span>
             <span><kbd>T</kbd> 深潜过载</span>
             <span><kbd>F</kbd> 主题</span>
@@ -299,6 +302,7 @@
           <h2 class="modal-title">暂停</h2>
           <div class="modal-btn-col">
             <button id="btn-resume" class="primary-btn" type="button">继续破冰</button>
+            <button id="btn-pause-autoaim" class="ghost-btn" type="button">瞄准模式：自动索敌 (R)</button>
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
             <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
             <button id="btn-pause-restart" class="ghost-btn" type="button">重新开始本局</button>

@@ -57,11 +57,13 @@ function main(): void {
   const btnTitleMute = document.getElementById('btn-title-mute')!;
   const btnPauseMute = document.getElementById('btn-pause-mute')!;
   const btnPauseTheme = document.getElementById('btn-pause-theme')!;
+  const btnPauseAutoAim = document.getElementById('btn-pause-autoaim')!;
   const versionBadge = document.getElementById('version-badge')!;
 
   versionBadge.textContent = `v${APP_VERSION}`;
 
   let activeDraftChoices: UpgradeId[] = [];
+  let autoAim = records.autoAim;
 
   // Input state (single reused object, zero per-frame allocations)
   const keys = new Set<string>();
@@ -73,6 +75,7 @@ function main(): void {
     mouseScreenX: 0,
     mouseScreenY: 0,
     useMouseAim: false,
+    autoAim,
     dashPressed: false,
     overdrivePressed: false,
   };
@@ -111,6 +114,20 @@ function main(): void {
     records = { ...records, muted };
     saveRecords(records);
     syncMuteLabels();
+  }
+
+  function syncAutoAimLabels(): void {
+    input.autoAim = autoAim;
+    hud.syncAutoAim(autoAim);
+    btnPauseAutoAim.textContent = autoAim ? '瞄准模式：自动索敌 (R)' : '瞄准模式：鼠标手瞄 (R)';
+  }
+
+  function toggleAutoAim(): void {
+    audio.unlock();
+    autoAim = !autoAim;
+    records = { ...records, autoAim };
+    saveRecords(records);
+    syncAutoAimLabels();
   }
 
   function syncOverlays(): void {
@@ -275,6 +292,8 @@ function main(): void {
   btnPauseMute.addEventListener('click', toggleMute);
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
 
+  document.getElementById('btn-autoaim')!.addEventListener('click', toggleAutoAim);
+  btnPauseAutoAim.addEventListener('click', toggleAutoAim);
   document.getElementById('btn-theme')!.addEventListener('click', () => {
     audio.unlock();
     setThemeByIndex(themeIndex + 1);
@@ -342,6 +361,11 @@ function main(): void {
     if (code === 'KeyM') {
       e.preventDefault();
       toggleMute();
+      return;
+    }
+    if (code === 'KeyR') {
+      e.preventDefault();
+      toggleAutoAim();
       return;
     }
 
@@ -515,6 +539,7 @@ function main(): void {
   renderThemePreviewButtons();
   metaHub.syncTitleHub(metaState);
   syncMuteLabels();
+  syncAutoAimLabels();
   syncOverlays();
 
   // Main Animation Loop (zero allocations per frame)

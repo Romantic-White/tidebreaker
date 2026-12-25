@@ -1404,14 +1404,48 @@ export class WebGL2Renderer implements IRenderer {
     );
 
     if (p.invulnTimer > 0) {
-      this.pushInstance(p.x, p.y, 72, 72, 0, 3.0, 0.09, 0, pc[0], pc[1], pc[2], 0.58);
+      const shieldPulse = 0.5 + 0.5 * Math.sin(sim.simTime * 22.0);
+      const fadeOut = Math.min(1, p.invulnTimer * 3.2);
+      const sDia = 84 + shieldPulse * 8;
+      // Soft protective shield dome aura
+      this.pushInstance(p.x, p.y, sDia + 10, sDia + 10, 0, 6.0, 0, 0, 0.36, 0.94, 1.0, 0.24 * fadeOut);
+      // Bold luminous outer invulnerability barrier ring
+      this.pushInstance(
+        p.x,
+        p.y,
+        sDia,
+        sDia,
+        0,
+        3.0,
+        0.1,
+        0,
+        0.55 + 0.45 * shieldPulse,
+        0.96,
+        1.0,
+        (0.68 + 0.26 * shieldPulse) * fadeOut,
+      );
+      // Counter-rotating segmented inner energy shield lattice
+      this.pushInstance(
+        p.x,
+        p.y,
+        72,
+        72,
+        -sim.simTime * 3.4,
+        13.0,
+        0,
+        0,
+        pc[0],
+        pc[1],
+        pc[2],
+        0.64 * fadeOut,
+      );
     }
 
-    // Faint directional aim guide ticks + crisp neon reticle when playing
+    // Faint directional aim guide ticks + crisp target-lock (auto-aim) or manual cursor reticle
     if (sim.mode === 'playing') {
       for (let t = 1; t <= 4; t++) {
         const dist = 48 + t * 34;
-        const tickAlpha = input.useMouseAim ? 0.36 - t * 0.055 : 0.24 - t * 0.04;
+        const tickAlpha = input.autoAim ? 0.28 - t * 0.045 : 0.36 - t * 0.055;
         this.pushInstance(
           p.x + cosA * dist,
           p.y + sinA * dist,
@@ -1428,7 +1462,30 @@ export class WebGL2Renderer implements IRenderer {
         );
       }
 
-      if (input.useMouseAim) {
+      if (input.autoAim) {
+        if (sim.autoTargetActive) {
+          const tx = sim.autoTargetX;
+          const ty = sim.autoTargetY;
+          const lockPulse = 1 + 0.08 * Math.sin(sim.simTime * 11.0);
+          const lockDia = Math.max(40, sim.autoTargetRadius * 2.55) * lockPulse;
+          this.pushInstance(tx, ty, lockDia, lockDia, sim.simTime * 2.2, 13.0, 0, 0, pTrim[0], pTrim[1], pTrim[2], 0.78);
+          this.pushInstance(
+            tx,
+            ty,
+            Math.max(18, sim.autoTargetRadius * 0.95),
+            Math.max(18, sim.autoTargetRadius * 0.95),
+            -sim.simTime * 2.6,
+            9.0,
+            -0.85,
+            0,
+            pCore[0],
+            pCore[1],
+            pCore[2],
+            0.9,
+          );
+          this.pushInstance(tx, ty, 7.0, 7.0, 0, 6.0, 0, 0, pc[0], pc[1], pc[2], 0.88);
+        }
+      } else if (input.useMouseAim) {
         const rx = input.mouseWorldX;
         const ry = input.mouseWorldY;
         this.pushInstance(rx, ry, 32, 32, 0, 3.0, 0.11, 0, pTrim[0], pTrim[1], pTrim[2], 0.8);

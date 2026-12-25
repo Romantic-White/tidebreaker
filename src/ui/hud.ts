@@ -117,6 +117,7 @@ export class HudController {
   private readonly chainEl = document.getElementById('hud-chain')!;
   private readonly chainFill = document.getElementById('hud-chain-fill')!;
   private readonly killsEl = document.getElementById('hud-kills')!;
+  private readonly btnAutoAim = document.getElementById('btn-autoaim')!;
   private readonly btnOverdrive = document.getElementById('btn-overdrive')!;
   private readonly btnTheme = document.getElementById('btn-theme')!;
   private readonly btnMute = document.getElementById('btn-mute')!;
@@ -179,6 +180,8 @@ export class HudController {
   private lastHpRegenStr = '';
   private hpGhostPct = 100;
   private lastHpGhostTenths = -1;
+  private lastRawHp = -1;
+  private hpHitFlashTimer = 0;
 
   private lastDashReady: boolean | null = null;
   private lastDashPct = -1;
@@ -194,6 +197,7 @@ export class HudController {
 
   private lastThemeName = '';
   private lastMuted: boolean | null = null;
+  private lastAutoAim: boolean | null = null;
 
   private readonly upgradePills = new Map<string, UpgradePillCache>();
   private lastBuildStripVisible = false;
@@ -204,6 +208,9 @@ export class HudController {
     this.lastBossGhostTenths = -1;
     this.hpGhostPct = 100;
     this.lastHpGhostTenths = -1;
+    this.lastRawHp = -1;
+    this.hpHitFlashTimer = 0;
+    this.hpBlockEl.classList.remove('hit-flash');
     this.lastBossId = '';
     this.lastBossActive = false;
     this.bossWrap.classList.add('hidden');
@@ -251,6 +258,19 @@ export class HudController {
       this.lastMuted = muted;
       this.btnMute.textContent = muted ? '静' : '声';
     }
+  }
+
+  syncAutoAim(enabled: boolean): void {
+    if (enabled === this.lastAutoAim) return;
+    this.lastAutoAim = enabled;
+    this.btnAutoAim.textContent = enabled ? '自瞄 · R' : '手瞄 · R';
+    this.btnAutoAim.classList.toggle('active', enabled);
+    this.btnAutoAim.setAttribute(
+      'data-tip',
+      enabled
+        ? '自动瞄准已开启 (R) · 只需专注走位，战舰自动索敌开火'
+        : '手动瞄准模式 (R) · 跟随鼠标瞄准，按 R 切回自动索敌',
+    );
   }
 
   update(snapshot: HudSnapshot, dt: number): void {
@@ -482,6 +502,20 @@ export class HudController {
       this.hpFillEl.classList.toggle('low', hpLow);
       this.hpBlockEl.classList.toggle('low', hpLow);
       this.vignetteEl.classList.toggle('active', hpLow);
+    }
+
+    // Brief crimson hit-flash border pulse on the HP bar whenever player takes damage
+    if (this.lastRawHp > 0 && snapshot.hp < this.lastRawHp - 0.1) {
+      this.hpHitFlashTimer = 0.36;
+      this.hpBlockEl.classList.add('hit-flash');
+    }
+    this.lastRawHp = snapshot.hp;
+    if (this.hpHitFlashTimer > 0) {
+      this.hpHitFlashTimer -= dt;
+      if (this.hpHitFlashTimer <= 0) {
+        this.hpHitFlashTimer = 0;
+        this.hpBlockEl.classList.remove('hit-flash');
+      }
     }
 
     // Dash
