@@ -2980,6 +2980,69 @@ body.touch-active .touch-layer {
     display: none;
   }
 
+  @media (max-width: 640px) {
+    .hud {
+      padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
+    }
+    .hud-top {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 4px;
+      align-items: start;
+    }
+    .hud-left,
+    .hud-center,
+    .hud-right {
+      min-width: 0;
+    }
+    .lv-row {
+      gap: 4px;
+    }
+    .lv-label {
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .xp-track {
+      width: 42px;
+    }
+    .swarm-badge {
+      display: none;
+    }
+    .shards-pill {
+      white-space: nowrap;
+      padding: 2px 6px;
+      font-size: 10px;
+    }
+    .hud-center {
+      padding: 4px 7px;
+    }
+    .wave-row {
+      font-size: 11.5px;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+    .boss-eta-pill {
+      font-size: 9.5px;
+      padding: 1px 5px;
+    }
+    .wave-track {
+      width: min(30vw, 112px);
+    }
+    /* Chain is already shown in the bottom telemetry bar; hiding redundant top-right stats guarantees Pause button stays inside 390px */
+    .right-top-row {
+      display: none;
+    }
+    .right-btn-row {
+      gap: 3px;
+      flex-wrap: nowrap;
+    }
+    .hud-btn {
+      padding: 4px 6px;
+      font-size: 10.5px;
+      min-height: 30px;
+      white-space: nowrap;
+    }
+  }
+
   /* Bottom HUD clears mobile joystick & action pad cleanly */
   .hud-bottom-dock {
     max-width: calc(100vw - 20px);
