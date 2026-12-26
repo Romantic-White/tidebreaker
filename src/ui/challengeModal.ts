@@ -906,22 +906,116 @@ function ensureChallengeModalStyles(): void {
 
 @media (max-width: 640px) {
   .challenge-panel {
-    padding: 16px 14px;
-    max-height: 94vh;
+    width: 100%;
+    padding: 14px 12px;
+    gap: 10px;
+    max-height: calc(100dvh - 20px - var(--safe-top) - var(--safe-bottom));
+    overflow: hidden;
+  }
+  .ch-header {
+    gap: 8px;
+  }
+  .ch-header-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ch-title {
+    font-size: 19px;
+  }
+  .ch-banner {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+  .ch-banner-metrics {
+    gap: 8px;
+  }
+  .ch-mult-value {
+    font-size: 20px;
+  }
+  .ch-banner-mods {
+    gap: 5px;
+  }
+  .ch-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ch-tab-btn {
+    min-height: 38px;
+    padding: 6px 6px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .ch-body {
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    gap: 14px;
+    padding-right: 2px;
   }
   .ch-hull-grid,
   .ch-protocol-grid {
     grid-template-columns: 1fr;
+    gap: 9px;
   }
-  .ch-title {
-    font-size: 20px;
+  .ch-hull-card,
+  .ch-protocol-card {
+    padding: 12px 12px;
+    min-width: 0;
+  }
+  .ch-hull-top {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .ch-hull-bars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .ch-quick-actions {
+    width: 100%;
+  }
+  .ch-quick-btn {
+    flex: 1;
+    min-height: 36px;
+  }
+  .ch-unlock-btn {
+    min-height: 36px;
   }
   .ch-footer {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .ch-footer-summary {
+    font-size: 11.5px;
+    line-height: 1.45;
   }
   .ch-footer-actions {
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: 1fr 1.45fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .ch-footer-actions > button {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
+}
+
+@media (max-height: 500px) {
+  .challenge-panel {
+    max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+    padding: 11px 14px;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .ch-banner {
+    padding: 8px 11px;
+  }
+  .ch-footer {
+    padding-top: 6px;
   }
 }
 `;

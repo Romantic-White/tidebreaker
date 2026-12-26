@@ -1,6 +1,7 @@
 import { SoundSynth } from '../audio/synth.ts';
 import { ThemePalette } from '../config/themes.ts';
 import { ExtendedBuildLevels } from '../config/upgrades.ts';
+import { getThemeOpticalTriad, sampleTriadColor } from '../render/vfxRendererExt.ts';
 import { EnemyBulletPool } from './enemyProjectiles.ts';
 import {
   BULLET_NEEDLE,
@@ -1892,8 +1893,11 @@ export class VfxSystemManager {
     const rad = 115 + build.supernovaSlash * 18 + build.overdrive * 12;
     const dmg = (30 + build.overdrive * 12 + build.supernovaSlash * 12) * ctx.damageMult;
     const aura = ctx.theme ? ctx.theme.overdriveAura : ([1.0, 0.34, 0.68, 1.0] as const);
-    this.photonWaves.spawn(x, y, 540, 0.88, aura[0], aura[1], aura[2], 4.0);
-    this.photonWaves.spawn(x, y, 360, 0.64, 0.34, 0.96, 1.0, 3.0);
+    const odTriad = getThemeOpticalTriad(ctx.theme);
+    // 3 staggered concentric harmonic wavefronts in the active theme's curated triad!
+    this.photonWaves.spawn(x, y, 620, 0.98, aura[0], aura[1], aura[2], 4.5);
+    this.photonWaves.spawn(x, y, 440, 0.74, odTriad.a[0], odTriad.a[1], odTriad.a[2], 3.5);
+    this.photonWaves.spawn(x, y, 290, 0.54, odTriad.b[0], odTriad.b[1], odTriad.b[2], 3.0);
 
     for (let k = 0; k < count; k++) {
       const a = (k / count) * TWO_PI + this.elapsedTime * 0.4;
@@ -2013,14 +2017,12 @@ export class VfxSystemManager {
         const speed = 500 + lv * 32;
         const dmg = (22 + lv * 10) * ctx.damageMult;
         const splash = 58 + lv * 10;
+        const mTriad = getThemeOpticalTriad(ctx.theme);
         for (let m = 0; m < volley; m++) {
           const frac = volley === 1 ? 0 : m / (volley - 1) - 0.5;
           const sideSign = (m & 1) === 0 ? 1 : -1;
           const fanAng = p.angle + frac * 1.9 + sideSign * 0.42;
-          const phase = (m / Math.max(1, volley)) * TWO_PI + this.elapsedTime;
-          const r = 0.72 + 0.28 * Math.sin(phase);
-          const g = 0.58 + 0.4 * Math.sin(phase + 2.1);
-          const b = 0.62 + 0.38 * Math.sin(phase + 4.2);
+          const col = sampleTriadColor(mTriad, m / Math.max(1, volley));
           this.homingMissiles.spawn(
             p.x + Math.cos(fanAng) * 18,
             p.y + Math.sin(fanAng) * 18,
@@ -2030,9 +2032,9 @@ export class VfxSystemManager {
             2.4,
             dmg,
             splash,
-            r,
-            g,
-            b,
+            col[0],
+            col[1],
+            col[2],
             0,
           );
         }
@@ -2220,19 +2222,23 @@ export class VfxSystemManager {
         const maxRad = (235 + lv * 38) * (isTide ? 1.24 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (24 + lv * 11) * ctx.damageMult * (isTide ? 1.42 : 1.0);
         const vuln = 0.22 + lv * 0.05 + (isTide ? 0.12 : 0);
+        const resTriad = getThemeOpticalTriad(ctx.theme);
         this.resonanceRings.spawn(p.x, p.y, maxRad, 0.72, dmg, vuln, isTide);
-        this.photonWaves.spawn(p.x, p.y, maxRad, 0.72, isTide ? 0.48 : 0.28, isTide ? 0.72 : 0.96, 1.0, isTide ? 4.0 : 3.0);
-        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.15, isTide ? 0.95 : 0.65, isTide ? 0.62 : 0.52, 0.32, 0.96, 1.0, ctx, 0.45);
+        const rCol = isTide ? ([0.34, 0.72, 1.0] as const) : resTriad.a;
+        this.photonWaves.spawn(p.x, p.y, maxRad * 1.08, 0.78, rCol[0], rCol[1], rCol[2], isTide ? 4.5 : 3.5);
+        this.photonWaves.spawn(p.x, p.y, maxRad * 0.72, 0.56, 0.98, 0.99, 1.0, 2.8);
+        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.2, isTide ? 1.0 : 0.72, isTide ? 0.25 : 0.08, rCol[0], rCol[1], rCol[2], ctx, 0.42);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
       }
     }
 
-    // 11. MEGA SKILL 3: Spectrum Cannon (折射光谱炮 + Fusion 11: fusionSevenRaySever 七曜分光斩!)
+    // 11. MEGA SKILL 3: Spectrum Cannon (折射光谱炮 — Active Theme Curated Triad + White-Hot Core!)
     if (build.spectrumCannon > 0) {
       this.spectrumTimer -= dt * odSpeed;
       if (this.spectrumTimer <= 0) {
         const lv = build.spectrumCannon;
         const isSeven = build.fusionSevenRaySever > 0;
+        const specTriad = getThemeOpticalTriad(ctx.theme);
         this.spectrumTimer = Math.max(1.8, 4.3 - lv * 0.42);
         const tIdx = this.findDenseClusterEnemy(p.x, p.y, 760, ctx.enemies, (this.elapsedTime * 13) | 0);
         const ang =
@@ -2247,9 +2253,9 @@ export class VfxSystemManager {
         const endX = p.x + ca * len;
         const endY = p.y + sa * len;
         this.spectrumBeams.spawn(p.x + ca * 18, p.y + sa * 18, endX, endY, width, 0.46, (this.elapsedTime * 0.4) % 1);
-        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', 0.92, 0.58, 1.0, ctx, amp);
+        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', specTriad.a[0], specTriad.a[1], specTriad.a[2], ctx, amp);
 
-        // Refract into 3-5 secondary split prism beams from impact focus point
+        // Refract into 3-5 secondary split prism beams in the active theme's curated triad!
         const impactDist = tIdx >= 0 ? Math.min(len * 0.85, Math.hypot(ctx.enemies.x[tIdx] - p.x, ctx.enemies.y[tIdx] - p.y)) : 320;
         const ix = p.x + ca * impactDist;
         const iy = p.y + sa * impactDist;
@@ -2261,14 +2267,14 @@ export class VfxSystemManager {
           const sAng = ang + frac * 1.48;
           const sca = Math.cos(sAng);
           const ssa = Math.sin(sAng);
-          const hue = (s / splits) * TWO_PI;
-          const sr = 0.65 + 0.35 * Math.sin(hue);
-          const sg = 0.65 + 0.35 * Math.sin(hue + 2.1);
-          const sb = 0.65 + 0.35 * Math.sin(hue + 4.2);
-          this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, sr, sg, sb);
-          this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', sr, sg, sb, ctx, amp);
+          const col = sampleTriadColor(specTriad, s / Math.max(1, splits - 1));
+          this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, col[0], col[1], col[2]);
+          this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', col[0], col[1], col[2], ctx, amp);
         }
-        this.starbursts.spawn(ix, iy, 128 * amp, ang, 0.34, 1.0, 0.92, 0.65);
+        this.starbursts.spawn(ix, iy, 148 * amp, ang, 0.38, specTriad.b[0], specTriad.b[1], specTriad.b[2]);
+        this.starbursts.spawn(ix, iy, 102 * amp, ang + Math.PI * 0.25, 0.3, specTriad.a[0], specTriad.a[1], specTriad.a[2]);
+        this.photonWaves.spawn(ix, iy, 280, 0.58, specTriad.a[0], specTriad.a[1], specTriad.a[2], 3.5);
+        this.emitRateLimitedRipple(ix, iy, 300, 0.8, 0.15, specTriad.a[0], specTriad.a[1], specTriad.a[2], ctx, 0.42);
 
         // Fusion 11: Seven-Ray Sever spawns 3 spinning homing quantum blades along the beam!
         if (isSeven) {
@@ -2495,7 +2501,8 @@ export class VfxSystemManager {
         ctx.bullets.lastHitId[bIdx] = enemyId;
       }
 
-      const phase = (k / bolts) * TWO_PI;
+      const splitTriad = getThemeOpticalTriad(ctx.theme);
+      const sCol = sampleTriadColor(splitTriad, k / Math.max(1, bolts));
       ctx.particles.spawn(
         x,
         y,
@@ -2505,9 +2512,9 @@ export class VfxSystemManager {
         0,
         4.2 * amp,
         0.22,
-        0.65 + 0.35 * Math.sin(phase),
-        0.65 + 0.35 * Math.sin(phase + 2.1),
-        0.75 + 0.25 * Math.sin(phase + 4.2),
+        sCol[0],
+        sCol[1],
+        sCol[2],
         0.95,
         PARTICLE_SPARK,
       );
@@ -2967,14 +2974,12 @@ export class VfxSystemManager {
 
     this.damageInRadius(x, y, rad, dmg, false, wasSub ? 'fusion' : 'homingMissile', -1, ctx);
 
-    // Fusion 3 (`fusionSwarmPrismBurst`): primary missile splits into 4 refracted homing prism bolts!
+    // Fusion 3 (`fusionSwarmPrismBurst`): primary missile splits into 4 theme-curated homing prism bolts!
     if (!wasSub && ctx.build.fusionSwarmPrismBurst > 0) {
+      const subTriad = getThemeOpticalTriad(ctx.theme);
       for (let k = 0; k < 4; k++) {
         const subAng = ang + (k / 4) * TWO_PI + 0.35;
-        const phase = (k / 4) * TWO_PI + this.elapsedTime * 2;
-        const sr = 0.72 + 0.28 * Math.sin(phase);
-        const sg = 0.62 + 0.38 * Math.sin(phase + 2.1);
-        const sb = 0.78 + 0.22 * Math.sin(phase + 4.2);
+        const sc = sampleTriadColor(subTriad, k / 4);
         ms.spawn(
           x + Math.cos(subAng) * 16,
           y + Math.sin(subAng) * 16,
@@ -2984,14 +2989,14 @@ export class VfxSystemManager {
           1.25,
           dmg * 0.62,
           rad * 0.72,
-          sr,
-          sg,
-          sb,
+          sc[0],
+          sc[1],
+          sc[2],
           1,
         );
       }
       if (!ctx.isDemo) ctx.audio?.playSplitBurst(x);
-      this.emitRateLimitedRipple(x, y, 220, 0.68, 0.92, 1.0, 0.58, 0.88, ctx, 0.65);
+      this.emitRateLimitedRipple(x, y, 220, 0.68, 0.25, subTriad.a[0], subTriad.a[1], subTriad.a[2], ctx, 0.65);
     }
   }
 
@@ -3873,21 +3878,28 @@ export class VfxSystemManager {
       const rad = ms.radius[i];
       const dmg = ms.damage[i];
       const isStorm = ms.isStorm[i] !== 0;
-      const h = ms.hue[i];
-      const r = isStorm ? 0.55 : 0.72 + 0.28 * Math.cos(h * TWO_PI);
-      const g = isStorm ? 0.92 : 0.64 + 0.32 * Math.cos((h + 0.33) * TWO_PI);
-      const b = isStorm ? 1.0 : 0.72 + 0.28 * Math.cos((h + 0.67) * TWO_PI);
+      // Elemental Signature: Meteor Storm = Electric Cobalt + Arc-Silver; Prism Meteor = Molten Solar Gold + Scorched Crimson
+      const r = isStorm ? 0.32 : 1.0;
+      const g = isStorm ? 0.74 : 0.76;
+      const b = isStorm ? 1.0 : 0.22;
+      const secR = isStorm ? 0.88 : 1.0;
+      const secG = isStorm ? 0.96 : 0.32;
+      const secB = isStorm ? 1.0 : 0.16;
 
-      ctx.shockwaves.spawn(x, y, 12, rad, 18, 0.38, r, g, b, 0.98);
-      ctx.shockwaves.spawn(x, y, 8, rad * 0.62, 11, 0.26, 1.0, 0.96, 0.72, 0.95);
-      this.starbursts.spawn(x, y, 126 * amp, Math.random() * Math.PI, 0.34, r, g, b);
-      this.photonWaves.spawn(x, y, rad * 1.25, 0.56, r, g, b, isStorm ? 4.0 : 2.5);
+      // Multi-ring elemental diffraction flare + 8-ray starburst + radiant photon wavefront!
+      ctx.shockwaves.spawn(x, y, 12, rad * 1.08, 18, 0.4, r, g, b, 0.98);
+      ctx.shockwaves.spawn(x, y, 8, rad * 0.72, 12, 0.3, secR, secG, secB, 0.96);
+      ctx.shockwaves.spawn(x, y, 6, rad * 0.42, 8, 0.22, 1.0, 0.98, 0.92, 0.92);
+      this.starbursts.spawn(x, y, 146 * amp, Math.random() * Math.PI, 0.38, r, g, b);
+      this.starbursts.spawn(x, y, 96 * amp, Math.random() * Math.PI + 0.4, 0.28, secR, secG, secB);
+      this.photonWaves.spawn(x, y, rad * 1.38, 0.64, r, g, b, isStorm ? 4.5 : 3.2);
       this.damageInRadius(x, y, rad, dmg, true, isStorm ? 'fusion' : 'prismMeteor', -1, ctx);
 
       const sparks = Math.min(18, Math.round(12 * amp));
       for (let k = 0; k < sparks; k++) {
         const a = (k / sparks) * TWO_PI + Math.random() * 0.25;
         const spd = 190 + Math.random() * 250;
+        const alt = (k & 1) === 1;
         ctx.particles.spawn(
           x,
           y,
@@ -3897,9 +3909,9 @@ export class VfxSystemManager {
           0,
           4.8,
           0.28 + Math.random() * 0.14,
-          r,
-          g,
-          b,
+          alt ? secR : r,
+          alt ? secG : g,
+          alt ? secB : b,
           0.98,
           PARTICLE_SPARK,
         );
@@ -3908,9 +3920,9 @@ export class VfxSystemManager {
       if (isStorm) {
         const boltLv = Math.max(2, ctx.build.chainLightning);
         this.triggerChainLightning(x, y, -1, boltLv, ctx, amp, true);
-        this.emitRateLimitedRipple(x, y, rad * 1.9, 1.0, 0.56, 0.45, 0.95, 1.0, ctx, 0.38);
+        this.emitRateLimitedRipple(x, y, rad * 1.9, 1.0, 0.15, 0.32, 0.74, 1.0, ctx, 0.38);
       } else {
-        this.emitRateLimitedRipple(x, y, rad * 1.45, 0.72, h, r, g, b, ctx, 0.5);
+        this.emitRateLimitedRipple(x, y, rad * 1.45, 0.72, 0.08, r, g, b, ctx, 0.5);
       }
 
       if (!ctx.isDemo) {

@@ -664,7 +664,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.stroke();
     }
 
-    // Double-ring prismatic Space-Time Ripples (Canvas2D fallback)
+    // Theme-Curated 2-Tone Space-Time Ripples (Canvas2D fallback)
     if (s.rippleStrength > 0.01) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -678,16 +678,16 @@ export class Canvas2DRenderer implements IRenderer {
         const prog = this.ripAge[i] / this.ripMaxAge[i];
         const rad = 18 + (this.ripMaxR[i] - 18) * (1 - Math.pow(1 - prog, 2.3));
         const fade = Math.pow(1 - prog, 1.35) * this.ripStrength[i] * s.rippleStrength * s.vfxOpacity;
-        const aOuter = Math.min(0.85, fade * 0.7);
-        const aInner = Math.min(0.75, fade * 0.55);
+        const aOuter = Math.min(0.85, fade * 0.72);
+        const aInner = Math.min(0.75, fade * 0.56);
 
-        ctx.strokeStyle = `rgba(90, 240, 255, ${aOuter.toFixed(3)})`;
+        ctx.strokeStyle = rgbaStr(theme.coreOuter, aOuter);
         ctx.lineWidth = 3.0;
         ctx.beginPath();
         ctx.arc(this.ripX[i], this.ripY[i], rad + 3, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(255, 110, 225, ${aInner.toFixed(3)})`;
+        ctx.strokeStyle = rgbaStr(theme.bulletPrimary, aInner);
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.arc(this.ripX[i], this.ripY[i], Math.max(4, rad - 4), 0, Math.PI * 2);
@@ -902,14 +902,14 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Prism Chromatic Afterimage Ghosts during Dash or Overdrive
+    // Theme-Curated 4-Ghost Afterimages during Dash or Overdrive
     if (sim.player.dashTimer > 0 || sim.overdriveActive) {
       const tr = sim.trails;
-      const ghostColors = [
-        'rgba(72,248,255,',
-        'rgba(255,72,210,',
-        'rgba(255,220,76,',
-        'rgba(182,92,255,',
+      const ghostPalettes: readonly RGBA[] = [
+        theme.playerTrim,
+        theme.playerGlow,
+        theme.overdriveAura,
+        theme.playerColor,
       ];
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -919,7 +919,7 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.save();
         ctx.translate(tr.x[i], tr.y[i]);
         ctx.rotate(tr.angle[i]);
-        ctx.strokeStyle = `${ghostColors[gCount]}${alpha.toFixed(3)})`;
+        ctx.strokeStyle = rgbaStr(ghostPalettes[gCount], alpha);
         ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.moveTo(26, 0);
@@ -1066,13 +1066,8 @@ export class Canvas2DRenderer implements IRenderer {
 
     ctx.restore();
 
-    // Subtle Canvas2D rim flash fallback when triggerChroma() is active
+    // Note: Zero screen-edge border flash (all optical spectacle renders strictly in-world!)
     if (this.chromaFlash > 0.005) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 64, 150, ${this.chromaFlash.toFixed(3)})`;
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.restore();
       this.chromaFlash *= 0.84;
       if (this.chromaFlash < 0.005) this.chromaFlash = 0;
     }

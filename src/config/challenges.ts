@@ -60,12 +60,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'DOUBLE SWARM',
     glyph: '❖',
     accentColor: '#ff5d8f',
-    shardBonus: 0.35,
-    badgeText: '潮晶 +35%',
-    summary: '敌群密度 {+55%}，刷新加速 {+30%}，[潮晶] 收益 {+35%}',
+    shardBonus: 0.2,
+    badgeText: '潮晶 +20%',
+    summary: '敌群密度 {+55%}，刷新加速 {+30%}，[潮晶] 收益 {+20%}',
     effectLines: [
       '战区敌群目标密度提升 {+55%}，刷怪速率提升 {+30%}',
-      '高密度敌潮更易触发 [连锁] 与范围清场，[潮晶] 结算 {+35%}',
+      '高密度敌潮更易触发 [连锁] 与范围清场，[潮晶] 结算 {+20%}',
     ],
     flavor: '全频警报拉满，几何敌潮如海啸般涌入视界。',
   },
@@ -75,12 +75,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'GLASS CANNON',
     glyph: '⚡',
     accentColor: '#ff9642',
-    shardBonus: 0.4,
-    badgeText: '潮晶 +40%',
-    summary: '[生命上限] {-40%}，[全伤害] 与 [暴击伤害] {+45%}，[潮晶] 收益 {+40%}',
+    shardBonus: 0.25,
+    badgeText: '潮晶 +25%',
+    summary: '[生命上限] {-40%}，[全伤害] 与 [暴击伤害] {+45%}，[潮晶] 收益 {+25%}',
     effectLines: [
       '卸载冗余护板：[生命上限] 降至 {60%}',
-      '极限武器解限：[全伤害] 与 [暴击伤害] 同步 {+45%}，[潮晶] {+40%}',
+      '极限武器解限：[全伤害] 与 [暴击伤害] 同步 {+45%}，[潮晶] {+25%}',
     ],
     flavor: '以刀尖起舞换取毁灭级火力，容错压缩到极致。',
   },
@@ -90,12 +90,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'BULLET STORM',
     glyph: '✦',
     accentColor: '#c85bff',
-    shardBonus: 0.45,
-    badgeText: '潮晶 +45%',
-    summary: '敌弹速度 {+22%}、密度 {+35%}，擦弹与击破弹幕充能 {×1.8}，[潮晶] 收益 {+45%}',
+    shardBonus: 0.25,
+    badgeText: '潮晶 +25%',
+    summary: '敌弹速度 {+22%}、密度 {+35%}，擦弹与击破弹幕充能 {×1.8}，[潮晶] 收益 {+25%}',
     effectLines: [
       '敌方弹幕飞行速度 {+22%}、齐射密度 {+35%}',
-      '贴身擦弹与击破弹幕获得 {×1.8} [过载] 充能，[潮晶] {+45%}',
+      '贴身擦弹与击破弹幕获得 {×1.8} [过载] 充能，[潮晶] {+25%}',
     ],
     flavor: '弹雨织成光网，唯有精准走位与高频过载方能破局。',
   },
@@ -105,12 +105,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'BOSS RUSH',
     glyph: '♛',
     accentColor: '#ffd166',
-    shardBonus: 0.55,
-    badgeText: '潮晶 +55%',
-    summary: '每 {2} 波降临首领且 [护盾] {+1} 段，首领 [潮晶] 掉落 {×2}，总收益 {+55%}',
+    shardBonus: 0.35,
+    badgeText: '潮晶 +35%',
+    summary: '每 {2} 波降临首领且 [护盾] {+1} 段，首领 [潮晶] 掉落 {×1.5}，总收益 {+35%}',
     effectLines: [
       '首领降临周期缩短至每 {2} 波一次，额外附加 {+1} 段 [护盾]',
-      '击破首领掉落 [潮晶] 翻倍 {×2}，整局 [潮晶] 结算 {+55%}',
+      '击破首领掉落 [潮晶] 提升 {×1.5}，整局 [潮晶] 结算 {+35%}',
     ],
     flavor: '巨核领主接踵而至，专为猎杀巨构而设的巅峰协议。',
   },
@@ -120,12 +120,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'ANOMALY SURGE',
     glyph: '◎',
     accentColor: '#38e8ff',
-    shardBonus: 0.35,
-    badgeText: '潮晶 +35%',
-    summary: '每波必触发随机战场异象，异象奖励 {+40%}，[潮晶] 收益 {+35%}',
+    shardBonus: 0.2,
+    badgeText: '潮晶 +20%',
+    summary: '每波必触发随机战场异象，异象奖励 {+30%}，[潮晶] 收益 {+20%}',
     effectLines: [
       '每波开场必定激活 1 项随机战场异象，战局瞬息万变',
-      '异象额外掉落与增益奖励 {+40%}，[潮晶] 结算 {+35%}',
+      '异象额外掉落与增益奖励 {+30%}，[潮晶] 结算 {+20%}',
     ],
     flavor: '空间折射率失控，磁暴、引力与秘宝巨晶轮番降临。',
   },
@@ -135,12 +135,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     enName: 'HYPER TEMPO',
     glyph: '»',
     accentColor: '#36f2b4',
-    shardBonus: 0.3,
-    badgeText: '潮晶 +30%',
-    summary: '敌我 [移速] 与攻速同步 {+25%}，超高速节奏，[潮晶] 收益 {+30%}',
+    shardBonus: 0.2,
+    badgeText: '潮晶 +20%',
+    summary: '敌我 [移速] 与攻速同步 {+25%}，超高速节奏，[潮晶] 收益 {+20%}',
     effectLines: [
       '全域时间流速加速：敌我 [移速] 与 [射速] 同步 {+25%}',
-      '肾上腺素狂飙的超频节奏，[潮晶] 结算 {+30%}',
+      '肾上腺素狂飙的超频节奏，[潮晶] 结算 {+20%}',
     ],
     flavor: '时空压缩至临界点，一切交火在电光火石间决出胜负。',
   },
@@ -206,12 +206,12 @@ export function computeChallengeModifiers(
   if (unique.has('bossRush')) {
     bossEveryNWaves = 2;
     bossExtraShields = 1;
-    bossShardDropMult = 2;
+    bossShardDropMult = 1.5;
     shardBonusSum += CHALLENGE_PROTOCOL_MAP.bossRush.shardBonus;
   }
   if (unique.has('anomalySurge')) {
     alwaysAnomaly = true;
-    anomalyRewardMult = 1.4;
+    anomalyRewardMult = 1.3;
     shardBonusSum += CHALLENGE_PROTOCOL_MAP.anomalySurge.shardBonus;
   }
   if (unique.has('hyperTempo')) {
@@ -373,7 +373,7 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       spawnTreasureCrystal: true,
-      crystalShardReward: 36,
+      crystalShardReward: 14,
       crystalXpBurstMult: 1.6,
     },
   },
@@ -543,7 +543,7 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#38e8ff',
     secondaryColor: '#b96bff',
     defaultUnlocked: false,
-    shardCost: 80,
+    shardCost: 120,
     milestone: {
       kind: 'kills',
       target: 300,
@@ -579,7 +579,7 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#ff8a3d',
     secondaryColor: '#ffd166',
     defaultUnlocked: false,
-    shardCost: 140,
+    shardCost: 240,
     milestone: {
       kind: 'wave',
       target: 6,
@@ -616,7 +616,7 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#ff52c8',
     secondaryColor: '#38e8ff',
     defaultUnlocked: false,
-    shardCost: 220,
+    shardCost: 380,
     milestone: {
       kind: 'bosses',
       target: 3,

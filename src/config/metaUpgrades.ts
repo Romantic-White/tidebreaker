@@ -55,7 +55,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'survival',
     accentColor: '#36f2b4',
     maxLevel: 5,
-    costs: [20, 45, 85, 145, 230],
+    costs: [30, 70, 140, 260, 440],
     summary: '每级 [生命上限] {+20} · [自愈] {+0.4/秒}',
     describeCurrent: (lv) =>
       lv <= 0
@@ -72,7 +72,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'offense',
     accentColor: '#ff5d8f',
     maxLevel: 5,
-    costs: [25, 55, 100, 170, 265],
+    costs: [35, 80, 160, 290, 480],
     summary: '每级 [全伤害] {+12%}',
     describeCurrent: (lv) => (lv <= 0 ? '未强化' : `[全伤害] {+${lv * 12}%}`),
     describeNext: (nextLv) => `[全伤害] {+${nextLv * 12}%}`,
@@ -85,7 +85,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'offense',
     accentColor: '#ffd166',
     maxLevel: 5,
-    costs: [25, 55, 100, 170, 265],
+    costs: [35, 80, 160, 290, 480],
     summary: '每级主炮 [射速] {+8%}',
     describeCurrent: (lv) => (lv <= 0 ? '未强化' : `[射速] {+${lv * 8}%}`),
     describeNext: (nextLv) => `[射速] {+${nextLv * 8}%}`,
@@ -98,7 +98,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'offense',
     accentColor: '#ff9642',
     maxLevel: 5,
-    costs: [30, 65, 115, 190, 290],
+    costs: [40, 95, 185, 330, 540],
     summary: '每级 [暴击率] {+5%} · [暴伤] {+15%}',
     describeCurrent: (lv) =>
       lv <= 0 ? '未强化' : `[暴击率] {+${lv * 5}%} · [暴伤] {+${lv * 15}%}`,
@@ -113,7 +113,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'mobility',
     accentColor: '#48e5ff',
     maxLevel: 5,
-    costs: [20, 45, 85, 145, 225],
+    costs: [30, 70, 140, 250, 420],
     summary: '每级 [移速] {+6%} · [冲刺冷却] {-8%}',
     describeCurrent: (lv) =>
       lv <= 0 ? '未强化' : `[移速] {+${lv * 6}%} · [冲刺冷却] {-${lv * 8}%}`,
@@ -128,7 +128,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'offense',
     accentColor: '#d06bff',
     maxLevel: 5,
-    costs: [35, 75, 130, 210, 320],
+    costs: [45, 105, 200, 360, 580],
     summary: '每级 [技能威力] 与 [范围] {+14%}',
     describeCurrent: (lv) =>
       lv <= 0 ? '未强化' : `[技能威力] 与 [范围] {+${lv * 14}%}`,
@@ -142,7 +142,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'utility',
     accentColor: '#a6ff4d',
     maxLevel: 5,
-    costs: [20, 45, 80, 135, 210],
+    costs: [30, 70, 135, 240, 400],
     summary: '每级 [经验] {+10%} · [磁吸] 范围 {+20%}',
     describeCurrent: (lv) =>
       lv <= 0 ? '未强化' : `[经验] {+${lv * 10}%} · [磁吸] {+${lv * 20}%}`,
@@ -157,7 +157,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'utility',
     accentColor: '#ff52c8',
     maxLevel: 3,
-    costs: [50, 130, 260],
+    costs: [75, 195, 420],
     summary: '每级开局 [免费自选] {+1 次} · [潮晶] {+10%}',
     describeCurrent: (lv) =>
       lv <= 0
@@ -174,7 +174,7 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     category: 'utility',
     accentColor: '#38f6ff',
     maxLevel: 3,
-    costs: [35, 85, 165],
+    costs: [55, 145, 310],
     summary: '每级升级可选 [协议] 数量 {+1}（最高 {6} 选 1）',
     describeCurrent: (lv) =>
       lv <= 0

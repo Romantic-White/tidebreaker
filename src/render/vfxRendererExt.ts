@@ -1,6 +1,70 @@
 import { ThemePalette } from '../config/themes.ts';
 import { BOOMERANG_TRAIL_LEN, MISSILE_TRAIL_LEN, VfxSystemManager } from '../sim/vfxSystems.ts';
 
+export interface OpticalTriad {
+  readonly a: readonly [number, number, number];
+  readonly b: readonly [number, number, number];
+  readonly c: readonly [number, number, number];
+}
+
+/**
+ * Curated High-Fashion Duotone/Triad Optical Palettes per Theme (ZERO generic RGB rainbow!):
+ * - bloom  (点阵): Hot Rose #ff3d8a + Champagne Gold #ffd166 + Pearl White
+ * - corona (星冕): Electric Ice-Cyan #5ef0ff + Solar Amber #ff7840 + Pure White
+ * - umbra  (日蚀): Pure Luxury Liquid Gold #ffbe42 + Stark Ivory-White #fffaf0 + Deep Ember #ff6a26
+ * - fibre  (弦面): Laser Turquoise #20e3d0 + Acid-Lime White #d8ff48 + Hot Ruby Accent #ff2e84
+ */
+export function getThemeOpticalTriad(theme?: ThemePalette): OpticalTriad {
+  switch (theme?.id) {
+    case 'bloom':
+      return {
+        a: [1.0, 0.24, 0.54],
+        b: [1.0, 0.82, 0.4],
+        c: [1.0, 0.96, 0.98],
+      };
+    case 'corona':
+      return {
+        a: [0.37, 0.94, 1.0],
+        b: [1.0, 0.47, 0.25],
+        c: [0.96, 0.99, 1.0],
+      };
+    case 'umbra':
+      return {
+        a: [1.0, 0.745, 0.26],
+        b: [1.0, 0.98, 0.94],
+        c: [1.0, 0.415, 0.15],
+      };
+    case 'fibre':
+    default:
+      return {
+        a: [0.125, 0.89, 0.815],
+        b: [0.85, 1.0, 0.28],
+        c: [1.0, 0.18, 0.52],
+      };
+  }
+}
+
+export function sampleTriadColor(
+  triad: OpticalTriad,
+  phase01: number,
+): readonly [number, number, number] {
+  const t = ((phase01 % 1) + 1) % 1;
+  if (t < 0.5) {
+    const f = t * 2.0;
+    return [
+      triad.a[0] + (triad.b[0] - triad.a[0]) * f,
+      triad.a[1] + (triad.b[1] - triad.a[1]) * f,
+      triad.a[2] + (triad.b[2] - triad.a[2]) * f,
+    ];
+  }
+  const f = (t - 0.5) * 2.0;
+  return [
+    triad.b[0] + (triad.c[0] - triad.b[0]) * f,
+    triad.b[1] + (triad.c[1] - triad.b[1]) * f,
+    triad.b[2] + (triad.c[2] - triad.b[2]) * f,
+  ];
+}
+
 /**
  * Callback signature matching WebGL2Renderer.pushInstance(x, y, sx, sy, angle, shape, param, flash, r, g, b, a).
  */
@@ -79,26 +143,33 @@ export const VFX_EXTRA_SDF_GLSL = `
     return;
   }
 
-  // 16: Ultra-Crisp HDR 4-Point Diamond Star-Flash (blinding white-hot center + razor needle rays + spectral glint)
+  // 16: Supercharged 8-Ray Incandescent Starburst Flare + Curated Single-Tone Diffraction Ring (ZERO generic rainbow!)
   vec2 sbA = abs(v_uv);
   float sbR = length(v_uv);
   if (sbR > 1.0) discard;
   float sbSharp = param > 0.01 ? param : 1.0;
+  // 4 razor-sharp cardinal needle rays
   float sbCross = max(
-    smoothstep(0.11 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.8),
-    smoothstep(0.11 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.8)
+    smoothstep(0.11 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.65),
+    smoothstep(0.11 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.65)
   );
+  // 4 blazing 45-degree diagonal diffraction rays
   vec2 sbDiag = abs(vec2(v_uv.x + v_uv.y, v_uv.x - v_uv.y) * 0.70710678);
   float sbDiagRay = max(
-    smoothstep(0.075, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.42), 2.1),
-    smoothstep(0.075, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.42), 2.1)
-  ) * 0.72;
-  float sbDiamond = smoothstep(0.32, 0.04, sbA.x + sbA.y);
-  float sbCore = pow(max(0.0, 1.0 - sbR * 2.2), 2.0);
-  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.35 + sbDiamond * 0.6, 0.0, 1.5);
+    smoothstep(0.082 / sbSharp, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.22), 1.85),
+    smoothstep(0.082 / sbSharp, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.22), 1.85)
+  ) * 0.88;
+  // Crisp concentric diffraction halo tinted strictly in the skill/theme's own color + white-hot inner crest
+  float sbHaloInner = exp(-pow((sbR - 0.56) / 0.045, 2.0));
+  float sbHaloOuter = exp(-pow((sbR - 0.65) / 0.048, 2.0));
+  vec3 sbDiffraction = v_color.rgb * (sbHaloOuter * 0.95) + mix(v_color.rgb, vec3(1.0, 0.98, 0.94), 0.72) * (sbHaloInner * 0.72);
+  float sbDiamond = smoothstep(0.34, 0.04, sbA.x + sbA.y);
+  float sbCore = pow(max(0.0, 1.0 - sbR * 2.1), 1.9);
+  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.4 + sbDiamond * 0.65 + (sbHaloInner + sbHaloOuter) * 0.35, 0.0, 1.5);
   if (sbInt < 0.015) discard;
-  vec3 sbCol = v_color.rgb * (1.45 + sbCross * 0.85 + sbDiagRay * 0.7)
-             + vec3(1.0, 0.99, 0.96) * (sbCore * 2.35 + sbCross * 1.15 + sbDiamond * 0.9);
+  vec3 sbCol = v_color.rgb * (1.55 + sbCross * 0.92 + sbDiagRay * 0.82)
+             + sbDiffraction
+             + vec3(1.0, 0.99, 0.96) * (sbCore * 2.5 + sbCross * 1.25 + sbDiagRay * 0.65 + sbDiamond * 0.95);
   fragColor = vec4(sbCol, v_color.a * clamp(sbInt, 0.0, 1.0));
 `;
 
@@ -699,7 +770,8 @@ export function pushVfxInstances(
     }
   }
 
-  // 16. MEGA SKILL 1: Prism Meteors (棱镜光雨 — orbital light pillar + tightening caustic ring)
+  // 16. MEGA SKILL 1: Prism Meteors (棱镜光雨 — Molten Solar Gold + Scorched Crimson / Storm Electric Cobalt + Arc-Silver!)
+  const triad = getThemeOpticalTriad(theme);
   const meteors = vfx.prismMeteors;
   for (let i = 0; i < meteors.count; i++) {
     const prog = meteors.progress[i];
@@ -707,40 +779,53 @@ export function pushVfxInstances(
     const y = meteors.y[i];
     const rad = meteors.radius[i];
     const isStorm = meteors.isStorm[i] !== 0;
-    const h = meteors.hue[i] * Math.PI * 2;
-    const r = isStorm ? 0.52 : 0.7 + 0.3 * Math.cos(h);
-    const g = isStorm ? 0.94 : 0.65 + 0.35 * Math.cos(h + 2.1);
-    const b = isStorm ? 1.0 : 0.72 + 0.28 * Math.cos(h + 4.2);
+    // Elemental Signature: Meteor Storm = Electric Cobalt + Arc-Silver; Prism Meteor = Molten Solar Gold + Scorched Crimson
+    const r = isStorm ? 0.3 : 1.0;
+    const g = isStorm ? 0.72 : (i & 1) === 0 ? 0.78 : 0.34;
+    const b = isStorm ? 1.0 : (i & 1) === 0 ? 0.24 : 0.18;
 
     // Ground impact ring & tightening inner lock ring
-    pushInstance(x, y, rad * 2.0, rad * 2.0, 0, SHAPE_RING, 0.045, 0, r * 1.2, g * 1.2, b * 1.2, 0.3 + prog * 0.58);
+    pushInstance(x, y, rad * 2.0, rad * 2.0, 0, SHAPE_RING, 0.045, 0, r * 1.25, g * 1.2, b * 1.2, 0.3 + prog * 0.58);
     const lockDia = rad * 2.0 * (1.0 - prog * 0.86);
-    pushInstance(x, y, lockDia, lockDia, simTime * 4 + i, VFX_SHAPE_HEX_RING, 0.12, prog, 1.0, 0.95, 0.75, 0.45 + prog * 0.5);
+    pushInstance(
+      x,
+      y,
+      lockDia,
+      lockDia,
+      simTime * 4 + i,
+      VFX_SHAPE_HEX_RING,
+      0.12,
+      prog,
+      isStorm ? 0.88 : 1.0,
+      isStorm ? 0.96 : 0.94,
+      isStorm ? 1.0 : 0.72,
+      0.45 + prog * 0.5,
+    );
 
-    // Descending orbital prismatic meteor pillar!
+    // Descending orbital solar/cobalt pillar!
     const fallHeight = (1.0 - prog) * 520;
     const my = y - fallHeight;
     const pillarLen = 190 + prog * 140;
     const pillarW = (18 + prog * 22) * (isStorm ? 1.25 : 1.0);
-    pushInstance(x, my - pillarLen * 0.45, pillarLen, pillarW, Math.PI * 0.5, SHAPE_BEAM, 1.0, 0, r * 1.45, g * 1.45, b * 1.5, 0.86);
-    pushInstance(x, my - pillarLen * 0.45, pillarLen * 0.88, pillarW * 0.42, Math.PI * 0.5, SHAPE_BEAM, 0, 0, 1.9, 1.92, 1.95, 0.96);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen, pillarW, Math.PI * 0.5, SHAPE_BEAM, 1.0, 0, r * 1.45, g * 1.45, b * 1.45, 0.88);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen * 0.88, pillarW * 0.42, Math.PI * 0.5, SHAPE_BEAM, 0, 0, 1.95, 1.95, 1.92, 0.98);
     pushInstance(x, my, 42 + prog * 28, 42 + prog * 28, simTime * 10 + i, VFX_SHAPE_STARBURST, 1.2, 0.4, r * 1.3, g * 1.3, b * 1.3, 0.96);
   }
 
-  // 17. MEGA SKILL 2: Resonance Rings (脉冲共鸣环 — multi-harmonic sweeping wavefronts)
+  // 17. MEGA SKILL 2: Resonance Rings (脉冲共鸣环 — Active Theme Primary + Crisp Pearl-White Wavefront)
   const rr = vfx.resonanceRings;
   for (let i = 0; i < rr.count; i++) {
     const t = rr.life[i] / rr.maxLife[i];
     const rad = rr.radius[i];
     const isTide = rr.isHarmonicTide[i] !== 0;
-    const r = isTide ? 0.52 : 0.28;
-    const g = isTide ? 0.78 : 0.96;
-    const b = 1.0;
-    pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, isTide ? 4.5 : 3.2, t, r * 1.35, g * 1.35, b * 1.4, t * 0.94);
-    pushInstance(rr.x[i], rr.y[i], rad * 1.96, rad * 1.96, 0, SHAPE_RING, 0.055, 0, 1.0, 0.92, 0.52, t * 0.68);
+    const r = isTide ? 0.34 : triad.a[0];
+    const g = isTide ? 0.72 : triad.a[1];
+    const b = isTide ? 1.0 : triad.a[2];
+    pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, isTide ? 4.5 : 3.2, t, r * 1.35, g * 1.35, b * 1.38, t * 0.94);
+    pushInstance(rr.x[i], rr.y[i], rad * 1.96, rad * 1.96, 0, SHAPE_RING, 0.052, 0, 0.98, 0.99, 1.0, t * 0.72);
   }
 
-  // 18. MEGA SKILL 3: Spectrum Cannon Beams (折射光谱炮 — wide full-screen prismatic rainbow beam)
+  // 18. MEGA SKILL 3: Spectrum Cannon Beams (折射光谱炮 — Active Theme Curated Triad + White-Hot Core!)
   const spec = vfx.spectrumBeams;
   for (let i = 0; i < spec.count; i++) {
     const t = spec.life[i] / spec.maxLife[i];
@@ -758,29 +843,29 @@ export function pushVfxInstances(
     const mx = (x1 + x2) * 0.5;
     const my = (y1 + y2) * 0.5;
     const w = spec.width[i] * (0.35 + 0.65 * t);
-    const offset = w * 0.42;
+    const offset = w * 0.38;
 
-    // Split RGB spectral parallel rails + wide violet sheath + blinding HDR white core!
-    pushInstance(mx + nx * offset, my + ny * offset, dist + 16, w * 1.25, ang, SHAPE_BEAM, 1.0, 0, 1.45, 0.32, 0.85, t * 0.72);
-    pushInstance(mx - nx * offset, my - ny * offset, dist + 16, w * 1.25, ang, SHAPE_BEAM, 1.0, 0, 0.28, 1.38, 1.55, t * 0.72);
-    pushInstance(mx, my, dist + 12, w * 1.55, ang, SHAPE_BEAM, 1.0, 0, 1.35, 1.15, 0.42, t * 0.78);
-    pushInstance(mx, my, dist + 4, w * 0.55, ang, SHAPE_BEAM, 0, 0, 2.0, 2.0, 2.0, t);
-    pushInstance(x1, y1, w * 2.8, w * 2.8, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.3, 0.5, 1.0, 0.96, 0.82, t);
+    // Theme-curated parallel twin rails (`triad.a` & `triad.b`) + `triad.c` aura + incandescent white-hot core!
+    pushInstance(mx + nx * offset, my + ny * offset, dist + 16, w * 1.22, ang, SHAPE_BEAM, 1.0, 0, triad.a[0] * 1.45, triad.a[1] * 1.45, triad.a[2] * 1.45, t * 0.78);
+    pushInstance(mx - nx * offset, my - ny * offset, dist + 16, w * 1.22, ang, SHAPE_BEAM, 1.0, 0, triad.b[0] * 1.45, triad.b[1] * 1.45, triad.b[2] * 1.45, t * 0.78);
+    pushInstance(mx, my, dist + 12, w * 1.5, ang, SHAPE_BEAM, 1.0, 0, triad.c[0] * 1.25, triad.c[1] * 1.25, triad.c[2] * 1.25, t * 0.72);
+    pushInstance(mx, my, dist + 4, w * 0.56, ang, SHAPE_BEAM, 0, 0, 2.0, 2.0, 1.98, t);
+    pushInstance(x1, y1, w * 2.8, w * 2.8, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.3, 0.5, triad.b[0] * 1.25, triad.b[1] * 1.25, triad.b[2] * 1.25, t);
   }
 
-  // 19. MEGA SKILL 4: Aurora Ribbon (光子极光带 — multi-hued flowing plasma ribbon)
+  // 19. MEGA SKILL 4: Aurora Ribbon (光子极光带 — Theme-Curated Duotone/Triad Flowing Plasma Ribbon)
   const an = vfx.auroraNodes;
   for (let i = 0; i < an.count; i++) {
     const t = an.life[i] / an.maxLife[i];
     const x = an.x[i];
     const y = an.y[i];
     const rad = an.radius[i] * (0.62 + 0.38 * t);
-    const h = an.hue[i] * Math.PI * 2;
-    const r = 0.58 + 0.42 * Math.cos(h);
-    const g = 0.72 + 0.28 * Math.cos(h + 2.09);
-    const b = 0.75 + 0.25 * Math.cos(h + 4.18);
+    const col = sampleTriadColor(triad, an.hue[i]);
+    const r = col[0];
+    const g = col[1];
+    const b = col[2];
 
-    pushInstance(x, y, rad * 1.2, rad * 1.2, simTime * 2.5 + i, SHAPE_DIAMOND, 0, 0, r * 1.25, g * 1.25, b * 1.35, t * 0.62);
+    pushInstance(x, y, rad * 1.2, rad * 1.2, simTime * 2.5 + i, SHAPE_DIAMOND, 0, 0, r * 1.25, g * 1.25, b * 1.3, t * 0.62);
     if (i > 0) {
       const px = an.x[i - 1];
       const py = an.y[i - 1];
@@ -790,8 +875,8 @@ export function pushVfxInstances(
       if (dSq > 16 && dSq < 110 * 110) {
         const dist = Math.sqrt(dSq);
         const ang = Math.atan2(dy, dx);
-        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.92, ang, SHAPE_BEAM, 1.0, 0, r * 1.3, g * 1.35, b * 1.4, t * 0.76);
-        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 6, rad * 0.28, ang, SHAPE_BEAM, 0, 0, 1.65, 1.85, 1.9, t * 0.82);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.92, ang, SHAPE_BEAM, 1.0, 0, r * 1.32, g * 1.32, b * 1.35, t * 0.78);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 6, rad * 0.28, ang, SHAPE_BEAM, 0, 0, 1.8, 1.82, 1.85, t * 0.85);
       }
     }
   }
@@ -1224,21 +1309,23 @@ export function renderVfxCanvas2D(
     }
   }
 
-  // 16. Prism Meteors
+  // 16. Prism Meteors (Solar Gold / Electric Cobalt)
+  const cTriad = getThemeOpticalTriad(theme);
   const meteors = vfx.prismMeteors;
   for (let i = 0; i < meteors.count; i++) {
     const prog = meteors.progress[i];
     const x = meteors.x[i];
     const y = meteors.y[i];
     const rad = meteors.radius[i];
-    ctx.strokeStyle = rgbStr(1.0, 0.74, 0.36, 0.35 + prog * 0.55);
+    const isStorm = meteors.isStorm[i] !== 0;
+    ctx.strokeStyle = isStorm ? rgbStr(0.32, 0.76, 1.0, 0.35 + prog * 0.55) : rgbStr(1.0, 0.74, 0.24, 0.35 + prog * 0.55);
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(x, y, rad, 0, Math.PI * 2);
     ctx.stroke();
 
     const my = y - (1.0 - prog) * 480;
-    ctx.strokeStyle = rgbStr(0.55, 0.95, 1.0, 0.9);
+    ctx.strokeStyle = isStorm ? rgbStr(0.45, 0.85, 1.0, 0.92) : rgbStr(1.0, 0.78, 0.26, 0.92);
     ctx.lineWidth = 10 + prog * 10;
     ctx.beginPath();
     ctx.moveTo(x, my - 180);
@@ -1246,41 +1333,41 @@ export function renderVfxCanvas2D(
     ctx.stroke();
   }
 
-  // 17. Resonance Rings
+  // 17. Resonance Rings (Theme Primary + Pearl White)
   const rr = vfx.resonanceRings;
   for (let i = 0; i < rr.count; i++) {
     const t = rr.life[i] / rr.maxLife[i];
-    ctx.strokeStyle = rgbStr(0.32, 0.96, 1.0, t * 0.92);
+    ctx.strokeStyle = rgbStr(cTriad.a[0], cTriad.a[1], cTriad.a[2], t * 0.92);
     ctx.lineWidth = 4.2;
     ctx.beginPath();
     ctx.arc(rr.x[i], rr.y[i], rr.radius[i], 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // 18. Spectrum Beams
+  // 18. Spectrum Beams (Theme Curated Triad + White Core)
   const spec = vfx.spectrumBeams;
   for (let i = 0; i < spec.count; i++) {
     const t = spec.life[i] / spec.maxLife[i];
-    ctx.strokeStyle = rgbStr(0.95, 0.52, 1.0, t * 0.78);
+    ctx.strokeStyle = rgbStr(cTriad.a[0], cTriad.a[1], cTriad.a[2], t * 0.82);
     ctx.lineWidth = spec.width[i] * t;
     ctx.beginPath();
     ctx.moveTo(spec.x1[i], spec.y1[i]);
     ctx.lineTo(spec.x2[i], spec.y2[i]);
     ctx.stroke();
-    ctx.strokeStyle = rgbStr(1.0, 1.0, 1.0, t);
+    ctx.strokeStyle = rgbStr(1.0, 0.99, 0.96, t);
     ctx.lineWidth = Math.max(3, spec.width[i] * 0.35 * t);
     ctx.stroke();
   }
 
-  // 19. Aurora Ribbon
+  // 19. Aurora Ribbon (Theme Curated Triad)
   const an = vfx.auroraNodes;
   for (let i = 1; i < an.count; i++) {
     const dx = an.x[i] - an.x[i - 1];
     const dy = an.y[i] - an.y[i - 1];
     if (dx * dx + dy * dy > 110 * 110) continue;
     const t = an.life[i] / an.maxLife[i];
-    const h = an.hue[i] * Math.PI * 2;
-    ctx.strokeStyle = rgbStr(0.55 + 0.45 * Math.cos(h), 0.72 + 0.28 * Math.cos(h + 2.1), 0.75 + 0.25 * Math.cos(h + 4.2), t * 0.78);
+    const col = sampleTriadColor(cTriad, an.hue[i]);
+    ctx.strokeStyle = rgbStr(col[0], col[1], col[2], t * 0.8);
     ctx.lineWidth = an.radius[i] * 0.55 * t;
     ctx.beginPath();
     ctx.moveTo(an.x[i - 1], an.y[i - 1]);

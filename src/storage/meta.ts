@@ -126,14 +126,18 @@ export function calcRunShardsReward(stats: RunShardStats): number {
     return 0;
   }
 
-  const waveBase = wave > 0 ? 6 + Math.max(0, wave - 1) * 10 : 0;
-  const bossBase = bosses * 38;
-  const killBase = Math.floor(kills / 42);
-  const chainBase = Math.floor(Math.max(0, stats.maxChain ?? 0) / 35);
-  const winBonus = stats.won ? 65 : 0;
+  const waveBase = wave > 0 ? 4 + Math.max(0, wave - 1) * 6 : 0;
+  const bossBase = bosses * 16;
+  // Diminishing-return sqrt scaling capped by wave progress prevents 10k+ swarm kills from exploding economy
+  const killBase = Math.min(Math.floor(Math.sqrt(kills) * 0.28), 8 + Math.max(1, wave) * 5);
+  const chainBase = Math.min(
+    Math.floor(Math.sqrt(Math.max(0, stats.maxChain ?? 0)) * 0.25),
+    4 + Math.max(1, wave) * 2,
+  );
+  const winBonus = stats.won ? 40 : 0;
 
-  const raw = (waveBase + bossBase + killBase + chainBase + winBonus) * mult;
-  return Math.max(6, Math.floor(raw));
+  const raw = (waveBase + bossBase + killBase + chainBase + winBonus) * Math.min(2.8, mult);
+  return Math.max(5, Math.floor(raw));
 }
 
 export function commitRunToMeta(

@@ -1,7 +1,9 @@
+import { ThemePalette } from '../config/themes.ts';
 import {
   VISUAL_INTENSITY_LABELS,
   VisualIntensity,
 } from '../storage/records.ts';
+import { SavePayloadData } from '../storage/saveTransfer.ts';
 import {
   DEFAULT_VISUAL_SETTINGS,
   loadVisualSettings,
@@ -11,6 +13,9 @@ import {
   VisualPresetId,
   VisualSettings,
 } from '../storage/visualSettings.ts';
+import { SavePanelController } from './saveModal.ts';
+
+export type SettingsTabId = 'visual' | 'save';
 
 export type SettingsChangeCallback = (
   settings: VisualSettings,
@@ -19,7 +24,21 @@ export type SettingsChangeCallback = (
 
 export interface SettingsModalOptions {
   readonly onChange?: SettingsChangeCallback;
+  readonly onToggleMute?: () => void;
+  readonly onCycleTheme?: () => void;
+  readonly onSaveApplied?: (applied: SavePayloadData) => void;
+  readonly onSaveReset?: (fresh: SavePayloadData) => void;
+  readonly onToast?: (msg: string) => void;
   readonly onClose?: () => void;
+}
+
+export interface SettingsOpenOptions {
+  readonly tab?: SettingsTabId;
+  readonly settings?: VisualSettings;
+  readonly intensity?: VisualIntensity;
+  readonly theme?: ThemePalette;
+  readonly muted?: boolean;
+  readonly onChange?: SettingsChangeCallback;
 }
 
 type NumericSettingKey = Exclude<keyof VisualSettings, 'threatClarity'>;
@@ -107,7 +126,20 @@ function matchPreset(
 
 export class SettingsModal {
   private readonly overlay: HTMLElement;
+  private readonly panel: HTMLElement;
+  private readonly bodyEl: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly tabBtns = new Map<SettingsTabId, HTMLButtonElement>();
+  private readonly visualPane: HTMLElement;
+  private readonly savePane: HTMLElement;
+  private readonly savePanel: SavePanelController;
+
+  private readonly muteQuickBtn: HTMLButtonElement;
+  private readonly muteQuickStateEl: HTMLElement;
+  private readonly themeQuickBtn: HTMLButtonElement;
+  private readonly themeQuickSwatchEl: HTMLElement;
+  private readonly themeQuickLabelEl: HTMLElement;
+
   private readonly presetBtns = new Map<VisualPresetId, HTMLButtonElement>();
   private readonly intensityBtns = new Map<VisualIntensity, HTMLButtonElement>();
   private readonly sliders = new Map<NumericSettingKey, SliderControls>();
@@ -115,18 +147,27 @@ export class SettingsModal {
   private readonly threatStateEl: HTMLElement;
   private readonly presetModeBadgeEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
+  private readonly saveFooterHintEl: HTMLElement;
   private readonly doneBtn: HTMLButtonElement;
 
   private readonly defaultOnChange: SettingsChangeCallback | null;
+  private readonly onToggleMuteCb: (() => void) | null;
+  private readonly onCycleThemeCb: (() => void) | null;
   private readonly onCloseCb: (() => void) | null;
   private readonly handleKeyDown: (e: KeyboardEvent) => void;
 
+  private activeTab: SettingsTabId = 'visual';
   private activeOnChange: SettingsChangeCallback | null = null;
   private settings: VisualSettings = loadVisualSettings();
   private intensity: VisualIntensity = 'surge';
+  private currentThemeName = '弦面';
+  private currentThemeAccent = '#20e3d0';
+  private isMuted = false;
 
   constructor(options?: SettingsModalOptions) {
     this.defaultOnChange = options?.onChange ?? null;
+    this.onToggleMuteCb = options?.onToggleMute ?? null;
+    this.onCycleThemeCb = options?.onCycleTheme ?? null;
     this.onCloseCb = options?.onClose ?? null;
 
     this.overlay = document.createElement('div');
@@ -136,8 +177,9 @@ export class SettingsModal {
     this.overlay.setAttribute('aria-modal', 'true');
     this.overlay.setAttribute('aria-labelledby', 'settings-modal-title');
 
-    const panel = document.createElement('div');
-    panel.className = 'modal-panel settings-panel';
+    this.panel = document.createElement('div');
+    this.panel.className = 'modal-panel settings-panel';
+    this.panel.dataset.tab = 'visual';
 
     // Header
     const header = document.createElement('div');
@@ -146,11 +188,11 @@ export class SettingsModal {
     const titleWrap = document.createElement('div');
     const eyebrow = document.createElement('div');
     eyebrow.className = 'modal-eyebrow';
-    eyebrow.textContent = '视觉与清晰度调校 · 实时生效';
+    eyebrow.textContent = '系统调校 · 画面、音频与跨设备存档';
     const title = document.createElement('h2');
     title.id = 'settings-modal-title';
     title.className = 'modal-title settings-title';
-    title.textContent = '画面与光效设置';
+    title.textContent = '系统设置';
     titleWrap.append(eyebrow, title);
 
     const headerRight = document.createElement('div');
@@ -160,13 +202,85 @@ export class SettingsModal {
     this.closeBtn = document.createElement('button');
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'hud-btn icon-btn meta-close-btn settings-close-btn';
-    this.closeBtn.setAttribute('aria-label', '关闭画面设置');
+    this.closeBtn.setAttribute('aria-label', '关闭系统设置');
     this.closeBtn.textContent = '✕';
     headerRight.append(this.presetModeBadgeEl, this.closeBtn);
     header.append(titleWrap, headerRight);
 
-    const body = document.createElement('div');
-    body.className = 'settings-body';
+    // 2 Segmented Top Tabs: 画面与光效 | 存档管理
+    const tabsBar = document.createElement('div');
+    tabsBar.className = 'settings-tabs';
+    tabsBar.setAttribute('role', 'tablist');
+    tabsBar.setAttribute('aria-label', '设置分类');
+
+    const tabSpecs: readonly { id: SettingsTabId; label: string }[] = [
+      { id: 'visual', label: '画面与光效' },
+      { id: 'save', label: '存档管理' },
+    ];
+    for (const spec of tabSpecs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'settings-tab';
+      btn.setAttribute('role', 'tab');
+      btn.textContent = spec.label;
+      btn.addEventListener('click', () => this.switchTab(spec.id));
+      this.tabBtns.set(spec.id, btn);
+      tabsBar.appendChild(btn);
+    }
+
+    this.bodyEl = document.createElement('div');
+    this.bodyEl.className = 'settings-body';
+
+    // ==================== Tab 1: 画面与光效 ====================
+    this.visualPane = document.createElement('div');
+    this.visualPane.className = 'settings-pane settings-visual-pane';
+    this.visualPane.setAttribute('role', 'tabpanel');
+
+    // Quick row: Audio Mute Toggle + Visual Theme Cycle
+    const quickRow = document.createElement('section');
+    quickRow.className = 'settings-quick-row';
+
+    this.muteQuickBtn = document.createElement('button');
+    this.muteQuickBtn.type = 'button';
+    this.muteQuickBtn.className = 'settings-quick-card';
+    const muteHead = document.createElement('span');
+    muteHead.className = 'settings-quick-k';
+    muteHead.textContent = '音效开关 · 按 M 切换';
+    const muteValRow = document.createElement('span');
+    muteValRow.className = 'settings-quick-v-row';
+    const muteTitle = document.createElement('strong');
+    muteTitle.className = 'settings-quick-v';
+    muteTitle.textContent = '程序化音效';
+    this.muteQuickStateEl = document.createElement('span');
+    this.muteQuickStateEl.className = 'settings-quick-pill';
+    muteValRow.append(muteTitle, this.muteQuickStateEl);
+    this.muteQuickBtn.append(muteHead, muteValRow);
+    this.muteQuickBtn.addEventListener('click', () => {
+      this.onToggleMuteCb?.();
+    });
+
+    this.themeQuickBtn = document.createElement('button');
+    this.themeQuickBtn.type = 'button';
+    this.themeQuickBtn.className = 'settings-quick-card';
+    const themeHead = document.createElement('span');
+    themeHead.className = 'settings-quick-k';
+    themeHead.textContent = '视觉主题 · 点击 / 按 F 切换';
+    const themeValRow = document.createElement('span');
+    themeValRow.className = 'settings-quick-v-row';
+    this.themeQuickSwatchEl = document.createElement('span');
+    this.themeQuickSwatchEl.className = 'theme-swatch';
+    this.themeQuickLabelEl = document.createElement('strong');
+    this.themeQuickLabelEl.className = 'settings-quick-v';
+    const themeCycleTag = document.createElement('span');
+    themeCycleTag.className = 'settings-quick-pill';
+    themeCycleTag.textContent = '循环切换';
+    themeValRow.append(this.themeQuickSwatchEl, this.themeQuickLabelEl, themeCycleTag);
+    this.themeQuickBtn.append(themeHead, themeValRow);
+    this.themeQuickBtn.addEventListener('click', () => {
+      this.onCycleThemeCb?.();
+    });
+
+    quickRow.append(this.muteQuickBtn, this.themeQuickBtn);
 
     // 1. One-click Presets
     const presetSection = document.createElement('section');
@@ -322,7 +436,32 @@ export class SettingsModal {
       this.sliders.set(spec.key, { spec, input, valueEl });
     }
 
-    body.append(presetSection, intensitySection, toggleSection, slidersSection);
+    this.visualPane.append(
+      quickRow,
+      presetSection,
+      intensitySection,
+      toggleSection,
+      slidersSection,
+    );
+
+    // ==================== Tab 2: 存档管理 ====================
+    this.savePane = document.createElement('div');
+    this.savePane.className = 'settings-pane settings-save-pane hidden';
+    this.savePane.setAttribute('role', 'tabpanel');
+
+    this.savePanel = new SavePanelController(this.savePane, {
+      onSaveApplied: (applied) => {
+        options?.onSaveApplied?.(applied);
+      },
+      onSaveReset: (fresh) => {
+        options?.onSaveReset?.(fresh);
+      },
+      onToast: (msg) => {
+        options?.onToast?.(msg);
+      },
+    });
+
+    this.bodyEl.append(this.visualPane, this.savePane);
 
     // Footer
     const footer = document.createElement('div');
@@ -338,15 +477,19 @@ export class SettingsModal {
       this.commitAndNotify();
     });
 
+    this.saveFooterHintEl = document.createElement('span');
+    this.saveFooterHintEl.className = 'settings-footer-hint hidden';
+    this.saveFooterHintEl.textContent = '所有覆盖导入与重置操作均需二次确认';
+
     this.doneBtn = document.createElement('button');
     this.doneBtn.type = 'button';
     this.doneBtn.className = 'primary-btn settings-done-btn';
     this.doneBtn.textContent = '完成';
     this.doneBtn.addEventListener('click', () => this.close());
 
-    footer.append(this.resetBtn, this.doneBtn);
-    panel.append(header, body, footer);
-    this.overlay.appendChild(panel);
+    footer.append(this.resetBtn, this.saveFooterHintEl, this.doneBtn);
+    this.panel.append(header, tabsBar, this.bodyEl, footer);
+    this.overlay.appendChild(this.panel);
 
     const mountRoot = document.getElementById('app') ?? document.body;
     mountRoot.appendChild(this.overlay);
@@ -359,7 +502,8 @@ export class SettingsModal {
     });
 
     this.handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && this.isOpen()) {
+      if (!this.isOpen()) return;
+      if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         this.close();
@@ -374,26 +518,57 @@ export class SettingsModal {
     return !this.overlay.classList.contains('hidden');
   }
 
-  open(
-    currentSettings?: VisualSettings,
-    currentIntensity?: VisualIntensity,
-    onChange?: SettingsChangeCallback,
-  ): void {
-    if (onChange) {
-      this.activeOnChange = onChange;
+  getActiveTab(): SettingsTabId {
+    return this.activeTab;
+  }
+
+  open(options?: SettingsOpenOptions): void {
+    const tab = options?.tab ?? 'visual';
+    if (options?.onChange) {
+      this.activeOnChange = options.onChange;
     }
-    this.settings = sanitizeVisualSettings(currentSettings ?? loadVisualSettings());
-    if (currentIntensity) {
-      this.intensity = currentIntensity;
+    this.settings = sanitizeVisualSettings(options?.settings ?? loadVisualSettings());
+    if (options?.intensity) {
+      this.intensity = options.intensity;
     }
+    if (options?.theme) {
+      this.currentThemeName = options.theme.zhName;
+      this.currentThemeAccent = options.theme.css.accent;
+    }
+    if (options?.muted !== undefined) {
+      this.isMuted = options.muted;
+    }
+
+    this.activeTab = tab;
     this.renderState();
+    this.bodyEl.scrollTop = 0;
+    if (tab === 'save') {
+      this.savePanel.refresh(true);
+    }
     this.overlay.classList.remove('hidden');
+  }
+
+  switchTab(tab: SettingsTabId): void {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    this.renderState();
+    this.bodyEl.scrollTop = 0;
+    if (tab === 'save') {
+      this.savePanel.refresh(false);
+    }
   }
 
   sync(settings: VisualSettings, intensity: VisualIntensity): void {
     this.settings = sanitizeVisualSettings(settings);
     this.intensity = intensity;
     this.renderState();
+  }
+
+  syncThemeAndMute(theme: ThemePalette, muted: boolean): void {
+    this.currentThemeName = theme.zhName;
+    this.currentThemeAccent = theme.css.accent;
+    this.isMuted = muted;
+    this.renderQuickControls();
   }
 
   close(): void {
@@ -412,6 +587,7 @@ export class SettingsModal {
 
   destroy(): void {
     window.removeEventListener('keydown', this.handleKeyDown, true);
+    this.savePanel.destroy();
     this.overlay.remove();
   }
 
@@ -429,7 +605,33 @@ export class SettingsModal {
     cb?.({ ...this.settings }, this.intensity);
   }
 
+  private renderQuickControls(): void {
+    this.muteQuickStateEl.textContent = this.isMuted ? '静音' : '开启';
+    this.muteQuickStateEl.classList.toggle('on', !this.isMuted);
+    this.muteQuickBtn.classList.toggle('active', !this.isMuted);
+
+    this.themeQuickSwatchEl.style.background = this.currentThemeAccent;
+    this.themeQuickLabelEl.textContent = `当前：${this.currentThemeName}`;
+  }
+
   private renderState(): void {
+    const isVisual = this.activeTab === 'visual';
+    this.panel.dataset.tab = this.activeTab;
+
+    for (const [id, btn] of this.tabBtns) {
+      const active = id === this.activeTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+
+    this.visualPane.classList.toggle('hidden', !isVisual);
+    this.savePane.classList.toggle('hidden', isVisual);
+    this.presetModeBadgeEl.classList.toggle('hidden', !isVisual);
+    this.resetBtn.classList.toggle('hidden', !isVisual);
+    this.saveFooterHintEl.classList.toggle('hidden', isVisual);
+
+    this.renderQuickControls();
+
     const matched = matchPreset(this.settings, this.intensity);
     this.presetModeBadgeEl.textContent = matched
       ? `预设：${VISUAL_PRESETS[matched].label}`

@@ -223,9 +223,9 @@ uniform float u_aspect;
 uniform float u_rippleScale;
 uniform float u_causticGain;
 uniform float u_threatClarity;
-uniform float u_time;
-uniform float u_comboEnergy;
-uniform float u_auroraRimGain;
+uniform vec3 u_waveColA;
+uniform vec3 u_waveColB;
+uniform vec3 u_waveColC;
 uniform int u_rippleCount;
 uniform vec4 u_ripplesA[10]; // uvX, uvY, radiusUv, thicknessUv
 uniform vec4 u_ripplesB[10]; // strengthFade, hue, 0, 0
@@ -247,8 +247,13 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
-vec3 hueTint(float h) {
-  return 0.6 + 0.4 * cos(6.2831853 * (vec3(h) + vec3(0.0, 0.33, 0.67)));
+// Theme-curated duotone/triad optical tint (ZERO generic RGB rainbow!)
+vec3 themeTriadTint(float h) {
+  float t = fract(h);
+  if (t < 0.5) {
+    return mix(u_waveColA, u_waveColB, t * 2.0);
+  }
+  return mix(u_waveColB, u_waveColC, (t - 0.5) * 2.0);
 }
 
 void main() {
@@ -281,20 +286,20 @@ void main() {
       sceneWarp += uvDir * wave * sceneFactor;
       rippleDispersion += abs(wave) * 0.0042;
 
-      // Razor-crisp iridescent Snell-refraction prismatic caustic crest (phase-shifted R/G/B)
-      float dR = (diff - thick * 0.14) / (thick * 0.25);
-      float dG = diff / (thick * 0.22);
-      float dB = (diff + thick * 0.14) / (thick * 0.25);
-      vec3 snell = vec3(
-        exp(-(dR * dR)),
-        exp(-(dG * dG)),
-        exp(-(dB * dB))
-      );
-      // Secondary subtle inner echo harmonic crest
-      float dEcho = (diff + thick * 0.55) / (thick * 0.18);
-      float echo = exp(-(dEcho * dEcho)) * 0.36;
-      vec3 tint = mix(vec3(1.0), hueTint(rb.y), 0.55);
-      rippleCaustic += (snell * tint + tint * echo) * rb.x * u_causticGain;
+      // High-Fashion 2-Tone Optical Fresnel Wavefront + White-Hot Core (ZERO cheap RGB rainbow rings!)
+      float outerEdge = exp(-pow((diff - thick * 0.16) / (thick * 0.22), 2.0));
+      float coreCrest = exp(-pow(diff / (thick * 0.16), 2.0));
+      float innerEdge = exp(-pow((diff + thick * 0.18) / (thick * 0.22), 2.0));
+      float echoCrest = exp(-pow((diff + thick * 0.58) / (thick * 0.18), 2.0)) * 0.52;
+      float ringAng = atan(delta.y, delta.x);
+      float glint = pow(0.5 + 0.5 * cos(ringAng * 8.0 + rb.y * 6.2831853), 6.0) * coreCrest * 0.68;
+
+      vec3 primaryCol = themeTriadTint(rb.y);
+      vec3 secondaryCol = mix(u_waveColB, u_waveColC, 0.35);
+      vec3 duotoneCrest = primaryCol * (outerEdge * 1.15)
+                        + secondaryCol * (innerEdge * 0.95 + echoCrest)
+                        + vec3(1.0, 0.985, 0.95) * (coreCrest * 0.85 + glint);
+      rippleCaustic += duotoneCrest * rb.x * u_causticGain;
     }
 
     // Hard-cap scene warp <= 0.006 so enemy projectiles and hulls never jitter!
@@ -340,20 +345,8 @@ void main() {
 
   vec3 flare = safeRgb(texture(u_anamorphic, glowUv).rgb);
 
-  // 3. Combine HDR Radiance Layers + Prismatic Ripple Caustic Crest
+  // 3. Combine HDR Radiance Layers + In-World Prismatic Ripple Caustic Crest (ZERO screen-edge glow!)
   vec3 hdr = s + e * u_emissiveGain + b * u_bloomStrength + flare * u_flareStrength + rippleCaustic;
-
-  // 3b. Combo Aurora Edge Spectrum (strictly outer 12% viewport rim; center 88% stays 100% crisp!)
-  if (u_comboEnergy > 0.005 && u_auroraRimGain > 0.005) {
-    float edgeDist = max(abs(v_uv.x - 0.5), abs(v_uv.y - 0.5));
-    float rim = smoothstep(0.38, 0.5, edgeDist);
-    if (rim > 0.001) {
-      float ang = atan(v_uv.y - 0.5, v_uv.x - 0.5);
-      float ribbon = 0.55 + 0.45 * sin(ang * 4.0 - u_time * 2.8 + edgeDist * 18.0);
-      vec3 auroraCol = 0.55 + 0.45 * cos(vec3(0.0, 2.094, 4.188) + ang * 2.0 - u_time * 1.4);
-      hdr += auroraCol * (rim * rim * ribbon * u_comboEnergy * u_auroraRimGain * 0.62);
-    }
-  }
 
   // White-hot incandescent shoulder on genuinely over-bright HDR peaks
   float maxChan = max(hdr.r, max(hdr.g, hdr.b));
@@ -496,9 +489,9 @@ export class PostProcessPipeline {
     rippleScale: WebGLUniformLocation | null;
     causticGain: WebGLUniformLocation | null;
     threatClarity: WebGLUniformLocation | null;
-    time: WebGLUniformLocation | null;
-    comboEnergy: WebGLUniformLocation | null;
-    auroraRimGain: WebGLUniformLocation | null;
+    waveColA: WebGLUniformLocation | null;
+    waveColB: WebGLUniformLocation | null;
+    waveColC: WebGLUniformLocation | null;
     rippleCount: WebGLUniformLocation | null;
     ripplesA: WebGLUniformLocation | null;
     ripplesB: WebGLUniformLocation | null;
@@ -609,9 +602,9 @@ export class PostProcessPipeline {
       rippleScale: gl.getUniformLocation(this.postProgram, 'u_rippleScale'),
       causticGain: gl.getUniformLocation(this.postProgram, 'u_causticGain'),
       threatClarity: gl.getUniformLocation(this.postProgram, 'u_threatClarity'),
-      time: gl.getUniformLocation(this.postProgram, 'u_time'),
-      comboEnergy: gl.getUniformLocation(this.postProgram, 'u_comboEnergy'),
-      auroraRimGain: gl.getUniformLocation(this.postProgram, 'u_auroraRimGain'),
+      waveColA: gl.getUniformLocation(this.postProgram, 'u_waveColA'),
+      waveColB: gl.getUniformLocation(this.postProgram, 'u_waveColB'),
+      waveColC: gl.getUniformLocation(this.postProgram, 'u_waveColC'),
       rippleCount: gl.getUniformLocation(this.postProgram, 'u_rippleCount'),
       ripplesA: gl.getUniformLocation(this.postProgram, 'u_ripplesA[0]'),
       ripplesB: gl.getUniformLocation(this.postProgram, 'u_ripplesB[0]'),
@@ -849,14 +842,43 @@ export class PostProcessPipeline {
     }
   }
 
+  /**
+   * Zero-GC packer exposing up to `maxCount` active world-space expanding Space-Time Ripples
+   * so `BG_FRAG` can bend & ignite the battlefield Space-Time Lattice directly in world coordinates.
+   */
+  packActiveWorldRipples(outA: Float32Array, outB: Float32Array, maxCount = 6): number {
+    if (this.settings.rippleStrength <= 0.001) return 0;
+    let count = 0;
+    for (let i = 0; i < MAX_SPACE_RIPPLES && count < maxCount; i++) {
+      if (this.rippleActive[i] === 0) continue;
+      const maxAge = this.rippleMaxAge[i];
+      const prog = Math.max(0, Math.min(1, this.rippleAge[i] / Math.max(0.001, maxAge)));
+      const fade = Math.sin(Math.min(1, prog * 5.0) * Math.PI * 0.5) * Math.pow(1 - prog, 1.35);
+      if (fade <= 0.01) continue;
+      const o = count * 4;
+      outA[o] = this.rippleWorldX[i];
+      outA[o + 1] = this.rippleWorldY[i];
+      outA[o + 2] = this.rippleRadius[i];
+      outA[o + 3] = this.rippleThickness[i];
+      outB[o] = this.rippleStrengthArr[i] * fade;
+      outB[o + 1] = this.rippleHue[i];
+      outB[o + 2] = prog;
+      outB[o + 3] = 0;
+      count++;
+    }
+    return count;
+  }
+
   compositeToScreen(
     dt: number,
-    time: number,
+    _time: number,
     camX = 0,
     camY = 0,
     cssWidth = 1280,
     cssHeight = 720,
-    comboEnergy = 0,
+    waveColA: readonly [number, number, number] = [0.125, 0.89, 0.815],
+    waveColB: readonly [number, number, number] = [0.85, 1.0, 0.28],
+    waveColC: readonly [number, number, number] = [1.0, 0.18, 0.52],
   ): void {
     const gl = this.gl;
     if (
@@ -935,7 +957,7 @@ export class PostProcessPipeline {
     const steadyChroma = bright > 0.9 ? 0.0006 * (bright - 0.5) : 0.0;
     const activeChroma = steadyChroma + this.chromaImpulse * chromaScale;
     const exposure = (this.hdrSupported ? 1.04 : 1.01) + 0.13 * bright;
-    const causticGain = 0.56 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.78 : 1.05);
+    const causticGain = 0.72 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.82 : 1.12);
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quadVao);
@@ -1061,12 +1083,9 @@ export class PostProcessPipeline {
     gl.uniform1f(this.postLoc.rippleScale, s.rippleStrength);
     gl.uniform1f(this.postLoc.causticGain, causticGain);
     gl.uniform1f(this.postLoc.threatClarity, s.threatClarity ? 1.0 : 0.0);
-    gl.uniform1f(this.postLoc.time, time);
-    gl.uniform1f(this.postLoc.comboEnergy, Math.max(0, Math.min(1, comboEnergy)));
-    gl.uniform1f(
-      this.postLoc.auroraRimGain,
-      s.vfxOpacity * s.vfxBrightness * s.lightWaveStrength * (s.threatClarity ? 0.65 : 1.0),
-    );
+    gl.uniform3f(this.postLoc.waveColA, waveColA[0], waveColA[1], waveColA[2]);
+    gl.uniform3f(this.postLoc.waveColB, waveColB[0], waveColB[1], waveColB[2]);
+    gl.uniform3f(this.postLoc.waveColC, waveColC[0], waveColC[1], waveColC[2]);
     gl.uniform1i(this.postLoc.rippleCount, packed);
     if (packed > 0) {
       gl.uniform4fv(this.postLoc.ripplesA, this.ripplesUniformA);

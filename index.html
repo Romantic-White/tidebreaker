@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="author" content="Romantic-White" />
-    <title>棱镜狂潮 · Prism Surge v0.4.0</title>
+    <title>棱镜狂潮 · Prism Surge v0.5.0</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -210,7 +210,7 @@
           <div class="title-top-row">
             <div class="title-eyebrow">
               <span>棱镜狂潮 · 星港出击</span>
-              <span id="version-badge" class="ver-pill">v0.4.0</span>
+              <span id="version-badge" class="ver-pill">v0.5.0</span>
             </div>
             <div id="title-shards-wallet" class="wallet-pill" data-tip="潮晶结余 · 可在星港永久强化战舰">
               <span class="wallet-glyph">◈</span>
@@ -246,11 +246,13 @@
             </div>
           </div>
 
-          <div class="theme-preview-section">
-            <div class="section-header">
-              <div class="section-label">视觉主题 · 按 F 随时切换</div>
-            </div>
-            <div id="title-theme-grid" class="theme-grid"></div>
+          <div class="title-theme-bar">
+            <button id="btn-title-theme" class="title-theme-pill" type="button" data-tip="点击或按 F 循环切换视觉主题">
+              <span id="title-theme-swatch" class="theme-swatch" aria-hidden="true"></span>
+              <span id="title-theme-label" class="title-theme-label">当前主题：弦面</span>
+              <span class="title-theme-sep" aria-hidden="true">·</span>
+              <span class="title-theme-hint">按 <kbd>F</kbd> 循环切换</span>
+            </button>
           </div>
 
           <div class="title-actions">
@@ -265,18 +267,14 @@
             </button>
             <button id="btn-open-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查阅敌群、首领、技能与融合进化实战档案">
               <span>棱镜图鉴</span>
-              <span id="btn-codex-badge" class="title-cta-badge">0/86</span>
-            </button>
-            <button id="btn-open-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="实时调校特效亮度、透明度、空间涟漪与光波动">
-              画面设置
+              <span id="btn-codex-badge" class="title-cta-badge">0/79</span>
             </button>
             <button id="btn-open-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看本地 Top 50 历史战绩与构筑复盘">
               荣耀榜
             </button>
-            <button id="btn-open-save" class="ghost-btn save-cta-btn" type="button" data-tip="导出或导入跨设备存档码与备份文件">
-              存档
+            <button id="btn-open-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="画面与光效调校、音效主题及存档管理">
+              设置
             </button>
-            <button id="btn-title-mute" class="ghost-btn" type="button">音效：开</button>
           </div>
 
           <div class="controls-legend">
@@ -345,12 +343,8 @@
           <div class="modal-btn-col">
             <button id="btn-resume" class="primary-btn" type="button">继续突围</button>
             <button id="btn-pause-autoaim" class="ghost-btn" type="button">瞄准模式：自动索敌 (R)</button>
-            <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
-            <button id="btn-pause-vfx" class="ghost-btn" type="button">光效强度：狂潮</button>
-            <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开实时滑块微调亮度、涟漪与光波动">画面与光效设置</button>
             <button id="btn-pause-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查看已点亮的敌群、首领与融合图鉴">查看图鉴</button>
-            <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
-            <button id="btn-pause-save" class="ghost-btn save-cta-btn" type="button" data-tip="导出当前进度或导入跨设备存档">存档管理</button>
+            <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开画面与光效、音效主题及存档管理">系统设置</button>
             <button id="btn-pause-restart" class="ghost-btn" type="button" data-tip="结算本局潮晶并从第 1 波重新开始">重新开启本局</button>
             <button id="btn-pause-title" class="ghost-btn danger-outline" type="button" data-tip="结算本局潮晶并返回首页">返回首页</button>
           </div>
@@ -412,108 +406,6 @@
           <div class="lb-body">
             <div id="lb-list" class="lb-list" aria-label="Top 50 排名列表"></div>
             <div id="lb-detail" class="lb-detail" aria-label="该局构筑复盘"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Cross-Device Save Transfer Modal -->
-      <div id="save-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
-        <div class="modal-panel save-panel">
-          <div class="lb-header">
-            <div>
-              <div class="modal-eyebrow">跨设备单机存档 · 存档码与文件备份</div>
-              <h2 id="save-modal-title" class="modal-title lb-title">存档管理</h2>
-            </div>
-            <div class="lb-header-right">
-              <button id="btn-close-save" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭存档管理">
-                ✕
-              </button>
-            </div>
-          </div>
-
-          <!-- Current Browser Save Overview -->
-          <div class="save-overview-strip" aria-label="当前浏览器存档概览">
-            <div class="save-ov-cell">
-              <span class="save-ov-k">潮晶余额</span>
-              <strong id="save-cur-shards" class="save-ov-v">◈ 0</strong>
-            </div>
-            <div class="save-ov-cell">
-              <span class="save-ov-k">历史最高波次</span>
-              <strong id="save-cur-wave" class="save-ov-v">第 0 波</strong>
-            </div>
-            <div class="save-ov-cell">
-              <span class="save-ov-k">荣耀榜收录</span>
-              <strong id="save-cur-lb" class="save-ov-v">0 / 50 条</strong>
-            </div>
-            <div class="save-ov-cell">
-              <span class="save-ov-k">星港强化</span>
-              <strong id="save-cur-meta" class="save-ov-v">0 / 41</strong>
-            </div>
-          </div>
-
-          <div class="save-grid">
-            <!-- Export Section -->
-            <section class="save-card" aria-label="导出当前存档">
-              <div class="save-card-head">
-                <span class="save-card-badge">导出备份</span>
-                <span class="save-card-hint">包含潮晶、星港强化、纪录与 Top 50 荣耀榜</span>
-              </div>
-              <div class="save-btn-row">
-                <button id="btn-save-copy" class="primary-btn save-btn-sm" type="button">复制存档码</button>
-                <button id="btn-save-select" class="ghost-btn save-btn-sm" type="button">全选</button>
-                <button id="btn-save-export-file" class="ghost-btn save-btn-sm" type="button" data-tip="下载 .json 备份文件，适合手机端跨浏览器转移">
-                  导出存档文件 (.json)
-                </button>
-              </div>
-              <textarea
-                id="save-export-code"
-                class="save-textarea save-export-textarea"
-                readonly
-                rows="4"
-                spellcheck="false"
-                aria-label="只读存档码文本框"
-              ></textarea>
-              <div id="save-export-status" class="save-feedback" role="status"></div>
-            </section>
-
-            <!-- Import Section -->
-            <section class="save-card" aria-label="导入存档">
-              <div class="save-card-head">
-                <span class="save-card-badge save-badge-import">导入恢复</span>
-                <span class="save-card-hint">支持 PRISM1 存档码或导出的 .json 文件</span>
-              </div>
-              <input id="save-file-input" class="hidden" type="file" accept=".json,.txt,application/json,text/plain" />
-              <div class="save-btn-row">
-                <button id="btn-save-pick-file" class="ghost-btn save-btn-sm" type="button">选择存档文件导入</button>
-                <button id="btn-save-read-clip" class="ghost-btn save-btn-sm" type="button" data-tip="尝试从剪贴板自动填入；若受限可直接长按下方输入框粘贴">
-                  读取剪贴板
-                </button>
-              </div>
-              <textarea
-                id="save-import-input"
-                class="save-textarea"
-                rows="4"
-                spellcheck="false"
-                placeholder="在此粘贴 PRISM1:... 存档码或 .json 存档原文，或点击上方选择备份文件"
-                aria-label="粘贴存档码或 JSON 原文"
-              ></textarea>
-              <div class="save-btn-row">
-                <button id="btn-save-verify" class="primary-btn save-btn-sm" type="button">校验并预览存档</button>
-                <button id="btn-save-clear" class="ghost-btn save-btn-sm" type="button">清空</button>
-              </div>
-              <div id="save-import-feedback" class="save-feedback" role="status"></div>
-
-              <!-- Verified Import Preview & Overwrite Confirm -->
-              <div id="save-preview-box" class="save-preview-box hidden" aria-label="待导入存档核验预览">
-                <div id="save-preview-meta" class="save-preview-meta"></div>
-                <div id="save-preview-compare" class="save-compare-table"></div>
-                <div class="save-preview-warn">确认后将覆盖当前浏览器中的全部进度与荣耀榜，并立即生效。</div>
-                <div class="save-btn-row">
-                  <button id="btn-save-confirm" class="save-confirm-btn" type="button">确认覆盖当前存档</button>
-                  <button id="btn-save-cancel-preview" class="ghost-btn save-btn-sm" type="button">取消</button>
-                </div>
-              </div>
-            </section>
           </div>
         </div>
       </div>

@@ -36,6 +36,7 @@ import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { PostProcessPipeline, PostProcessState } from './postProcess.ts';
 import { IRenderer } from './renderer.ts';
 import {
+  getThemeOpticalTriad,
   pushVfxInstances,
   pushVfxOpaqueInstances,
   VFX_EXTRA_SDF_GLSL,
@@ -129,6 +130,7 @@ void main() {
 `;
 
 const MAX_GRID_IMPULSES = 16;
+const MAX_BG_WORLD_RIPPLES = 6;
 
 const BG_FRAG = `#version 300 es
 precision highp float;
@@ -154,20 +156,36 @@ uniform vec4 u_bgOuter;
 uniform vec4 u_gridColor;
 uniform vec4 u_boundaryColor;
 uniform vec4 u_overdriveColor;
+uniform vec3 u_waveColA;
+uniform vec3 u_waveColB;
+uniform vec3 u_waveColC;
 uniform int u_impulseCount;
 uniform vec4 u_impulses[16];      // x, y, radius, strength
 uniform vec4 u_impulseColors[16]; // r, g, b, mode (<0 blackhole pull, >0 outward ripple)
+uniform int u_worldRippleCount;
+uniform vec4 u_worldRipplesA[6];  // wx, wy, radius, thickness
+uniform vec4 u_worldRipplesB[6];  // strengthFade, hue, prog, 0
+
+vec3 themeWaveColor(float phase, float peakBoost) {
+  // High-fashion active-theme duotone/triad optical wave (ZERO generic RGB rainbow!)
+  float t = 0.5 + 0.5 * sin(phase * 6.2831853);
+  vec3 duo = mix(u_waveColA, u_waveColB, t);
+  float accentMask = smoothstep(0.62, 0.98, 0.5 + 0.5 * cos(phase * 3.14159265)) * clamp(peakBoost, 0.0, 1.0);
+  return mix(duo, u_waveColC, accentMask * 0.55);
+}
 
 void main() {
   vec2 rawWorldPos = u_camPos + vec2(v_ndc.x * u_viewHalf.x, -v_ndc.y * u_viewHalf.y);
   float screenR = length(v_ndc * vec2(1.0, u_viewHalf.y / max(u_viewHalf.x, 1.0)));
   vec3 col = mix(u_bgInner.rgb, u_bgOuter.rgb, clamp(screenR * 1.15, 0.0, 1.0));
 
-  // Interactive Geometry-Wars Reactive Space-Time Lattice Warp & Prismatic Caustic Illumination
+  // Interactive Geometry-Wars Reactive Space-Time Lattice Warp & Travelling Prismatic Wave Crests
   vec2 warpOffset = vec2(0.0);
   vec3 impulseCaustic = vec3(0.0);
   float impulseLineBoost = 0.0;
   float warpGain = u_vfxIntensity;
+  float clarityScale = u_threatClarity > 0.5 ? 0.68 : 1.0;
+  float opticalGain = u_vfxBrightness * (0.35 + 0.65 * u_vfxOpacity) * clarityScale;
 
   for (int i = 0; i < 16; i++) {
     if (i >= u_impulseCount) break;
@@ -183,10 +201,10 @@ void main() {
       // Singularity Black Hole: pulls space-time lattice lines INWARD toward event horizon!
       float pullT = exp(-dist / (rad * 0.65));
       float disp = min(22.0, imp.w * 26.0 * pullT * warpGain);
-      warpOffset += dir * disp; // sampling shifted outward pulls rendered grid lines inward
+      warpOffset += dir * disp;
       float rim = exp(-abs(dist - rad * 0.28) * 0.032) * imp.w;
-      impulseCaustic += ic.rgb * (pullT * 0.55 + rim * 1.35) * warpGain;
-      impulseLineBoost += (pullT * 0.9 + rim * 1.4) * warpGain;
+      impulseCaustic += ic.rgb * (pullT * 0.62 + rim * 1.55) * warpGain * opticalGain;
+      impulseLineBoost += (pullT * 0.95 + rim * 1.5) * warpGain;
     } else {
       // Shockwave / Frost / Chrono / Explosion: sharp outward elastic ripple ring!
       float band = abs(dist - rad);
@@ -194,45 +212,83 @@ void main() {
       float wave = exp(-(band * band) / (bandWidth * bandWidth)) * imp.w;
       float disp = min(20.0, wave * 18.0 * warpGain);
       warpOffset -= dir * disp;
-      impulseCaustic += ic.rgb * wave * 1.15 * warpGain;
-      impulseLineBoost += wave * 1.65 * warpGain;
+      vec3 wavePrism = mix(ic.rgb, themeWaveColor(band * 0.008 - u_time * 0.4, imp.w), 0.34);
+      impulseCaustic += wavePrism * wave * 1.35 * warpGain * opticalGain;
+      impulseLineBoost += wave * 1.8 * warpGain;
     }
   }
 
-  // Clamp total lattice warp so geometry never feels chaotic or dizzying
+  // Travelling World-Space Space-Time Ripples: physically bend & ignite battlefield lattice lines in rainbow wave crests!
+  vec3 rippleGridCaustic = vec3(0.0);
+  if (u_worldRippleCount > 0 && warpGain > 0.005) {
+    for (int i = 0; i < 6; i++) {
+      if (i >= u_worldRippleCount) break;
+      vec4 ra = u_worldRipplesA[i];
+      vec4 rb = u_worldRipplesB[i];
+      vec2 d = rawWorldPos - ra.xy;
+      float dist = length(d);
+      float r = ra.z;
+      float thick = max(ra.w, 34.0);
+      float diff = dist - r;
+      if (abs(diff) > thick * 2.6) continue;
+
+      float normD = diff / thick;
+      float band = exp(-(normD * normD));
+      float sinWave = sin((diff / (thick * 0.44)) * 3.14159265) * band * rb.x * warpGain;
+      vec2 dir = dist > 0.001 ? (d / dist) : vec2(0.0);
+      warpOffset -= dir * clamp(sinWave * 24.0, -24.0, 24.0);
+
+      // Theme-curated duotone wave crest + incandescent white-hot peak racing across the grid lines & intersections
+      float spectralPhase = rb.y + diff / (thick * 1.8) - u_time * 0.28;
+      vec3 crestCol = themeWaveColor(spectralPhase, rb.x);
+      float crispRidge = exp(-pow(diff / (thick * 0.28), 2.0));
+      float echoRidge = exp(-pow((diff + thick * 0.62) / (thick * 0.24), 2.0)) * 0.52;
+      vec3 hotCrest = mix(crestCol, vec3(1.0, 0.985, 0.95), crispRidge * 0.42);
+      rippleGridCaustic += (hotCrest * crispRidge * 1.5 + crestCol * echoRidge) * rb.x * warpGain * opticalGain;
+      impulseLineBoost += (crispRidge * 2.1 + echoRidge) * rb.x * warpGain;
+    }
+  }
+
+  // Clamp total lattice warp so geometry stays crisp and readable
   float warpLen = length(warpOffset);
-  if (warpLen > 24.0) {
-    warpOffset *= (24.0 / warpLen);
+  if (warpLen > 28.0) {
+    warpOffset *= (28.0 / warpLen);
   }
 
   vec2 worldPos = rawWorldPos + warpOffset;
   float distOrigin = length(worldPos);
+  float distPlayer = length(worldPos - u_playerPos);
 
   // Subtle base geometric space-time lattice shared across themes + theme signature pattern
   vec2 latticeCell = abs(fract(worldPos / 110.0 + 0.5) - 0.5) * 110.0;
-  float latticeLine = smoothstep(2.0, 0.35, min(latticeCell.x, latticeCell.y));
-  float latticeNode = smoothstep(4.2, 0.8, length(latticeCell));
+  float latticeLine = smoothstep(2.1, 0.32, min(latticeCell.x, latticeCell.y));
+  float latticeNode = smoothstep(4.6, 0.8, length(latticeCell));
 
-  // Combo-reactive pulse along major intersections (x20 -> x80 -> x200+) + Overdrive prismatic shimmer
-  float comboWave = 0.5 + 0.5 * sin(distOrigin * 0.012 - u_time * (2.2 + u_chainEnergy * 3.5));
-  float comboGlow = (u_chainEnergy * 0.65 + u_overdrive * 0.85) * (0.45 + 0.55 * comboWave) * u_vfxIntensity;
-  vec3 spectralTint = 0.55 + 0.45 * cos(vec3(0.0, 2.094, 4.188) + distOrigin * 0.004 - u_time * 1.6);
+  // Combo-reactive & Overdrive world-space harmonic wave radiating from player across the battlefield (ZERO screen-edge vignette!)
+  float comboWave = 0.5 + 0.5 * sin(distPlayer * 0.015 - u_time * (2.6 + u_chainEnergy * 3.8 + u_overdrive * 2.4));
+  float playerLocalFalloff = exp(-distPlayer * 0.0011);
+  float comboGlow = (u_chainEnergy * 0.72 + u_overdrive * 1.15) * (0.4 + 0.6 * comboWave) * (0.35 + 0.65 * playerLocalFalloff) * opticalGain;
+  vec3 spectralTint = themeWaveColor(distPlayer * 0.0014 - u_time * 0.26, u_chainEnergy + u_overdrive);
 
-  // Deep-Field Living Prismatic Optical Light Waves (aurora / liquid-crystal harmonic interference beneath the grid!)
+  // Deep-Field Living Theme-Curated Optical Light Waves & Combat-Zone Harmonic Interference Caustics (strictly in-world!)
   if (u_lightWaveStrength > 0.005) {
-    float clarityScale = u_threatClarity > 0.5 ? 0.62 : 1.0;
-    float distPlayer = length(worldPos - u_playerPos);
-    float waveA = sin(worldPos.x * 0.0044 + worldPos.y * 0.0029 - u_time * 1.15)
-                * cos(worldPos.y * 0.0051 - worldPos.x * 0.0023 + u_time * 0.88);
-    float waveB = sin((worldPos.x - worldPos.y) * 0.0036 + u_time * 0.92)
-                * cos(distPlayer * 0.0105 - u_time * (1.9 + u_chainEnergy * 2.1 + u_overdrive * 1.4));
-    float filamentA = pow(max(0.0, abs(waveA)), 2.8);
-    float filamentB = pow(max(0.0, 0.5 + 0.5 * waveB), 4.2) * exp(-distPlayer * 0.00085);
-    vec3 waveHueA = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + worldPos.x * 0.0018 - worldPos.y * 0.0014 + u_time * 0.45);
-    vec3 waveHueB = mix(u_gridColor.rgb, spectralTint, 0.65);
-    float waveGain = u_lightWaveStrength * u_vfxBrightness * (0.35 + 0.65 * u_vfxOpacity) * clarityScale;
-    float energyBoost = 1.0 + u_chainEnergy * 0.42 + u_overdrive * 0.55;
-    col += (waveHueA * filamentA * 0.095 + waveHueB * filamentB * 0.145) * waveGain * energyBoost;
+    float waveA = sin(worldPos.x * 0.0046 + worldPos.y * 0.0031 - u_time * 1.25)
+                * cos(worldPos.y * 0.0053 - worldPos.x * 0.0024 + u_time * 0.94);
+    float waveB = sin((worldPos.x - worldPos.y) * 0.0038 + u_time * 0.98)
+                * cos(distPlayer * 0.012 - u_time * (2.2 + u_chainEnergy * 2.2 + u_overdrive * 1.8));
+    // Travelling harmonic crest rings emanating across the arena from the player ship!
+    float radialCrest = pow(max(0.0, cos(distPlayer * 0.018 - u_time * (3.2 + u_overdrive * 2.5))), 10.0)
+                      * exp(-distPlayer * 0.00135)
+                      * (0.28 + u_chainEnergy * 0.45 + u_overdrive * 0.85);
+    float filamentA = pow(max(0.0, abs(waveA)), 2.6);
+    float filamentB = pow(max(0.0, 0.5 + 0.5 * waveB), 3.8) * exp(-distPlayer * 0.0008);
+    vec3 waveHueA = themeWaveColor(worldPos.x * 0.00042 - worldPos.y * 0.00032 + u_time * 0.1, 0.35);
+    vec3 waveHueB = mix(u_gridColor.rgb, spectralTint, 0.72);
+    float waveGain = u_lightWaveStrength * opticalGain;
+    float energyBoost = 1.0 + u_chainEnergy * 0.48 + u_overdrive * 0.72;
+    col += (waveHueA * filamentA * 0.105 + waveHueB * filamentB * 0.165 + spectralTint * radialCrest * 0.24) * waveGain * energyBoost;
+    // Illuminate lattice intersections along active travelling harmonic crests
+    col += spectralTint * (latticeLine * 0.36 + latticeNode * 0.85) * radialCrest * waveGain;
   }
 
   float patternMask = 0.0;
@@ -264,9 +320,16 @@ void main() {
 
   col += u_gridColor.rgb * u_gridColor.a * patternMask;
   // Energy-reactive prismatic caustic flare right on warped grid lines & nodes!
-  col += impulseCaustic * (latticeLine * 0.82 + latticeNode * 1.15 + 0.08);
-  col += mix(u_gridColor.rgb, spectralTint, 0.55) * (latticeLine * 0.22 + latticeNode * 0.65) * comboGlow;
-  col += u_gridColor.rgb * (latticeLine * 0.28 + latticeNode * 0.45) * impulseLineBoost * 0.35;
+  col += impulseCaustic * (latticeLine * 0.92 + latticeNode * 1.35 + 0.08);
+  col += rippleGridCaustic * (latticeLine * 1.28 + latticeNode * 1.85 + 0.11);
+  col += mix(u_gridColor.rgb, spectralTint, 0.65) * (latticeLine * 0.28 + latticeNode * 0.78) * comboGlow;
+  col += u_gridColor.rgb * (latticeLine * 0.32 + latticeNode * 0.52) * impulseLineBoost * 0.35;
+
+  // In-world Overdrive resonance pulse on lattice around player (strictly world-space, NEVER screen-edge!)
+  if (u_overdrive > 0.001) {
+    float odWave = pow(0.5 + 0.5 * sin(distPlayer * 0.022 - u_time * 6.5), 6.0) * exp(-distPlayer * 0.0012);
+    col += mix(u_overdriveColor.rgb, spectralTint, 0.45) * (latticeLine * 0.75 + latticeNode * 1.35 + 0.06) * odWave * u_overdrive * opticalGain;
+  }
 
   // Pulsing Arena Boundary Aura
   float edgeDelta = distOrigin - u_arenaRadius;
@@ -279,13 +342,6 @@ void main() {
   if (edgeDelta > 0.0) {
     float outside = clamp(edgeDelta / 220.0, 0.0, 0.82);
     col *= (1.0 - outside * 0.65);
-  }
-
-  // Overdrive prismatic edge vignette pulse
-  if (u_overdrive > 0.001) {
-    float edgeVignette = smoothstep(0.58, 1.38, length(v_ndc));
-    float odPulse = 0.65 + 0.35 * sin(u_time * 8.0);
-    col += mix(u_overdriveColor.rgb, spectralTint, 0.35) * edgeVignette * u_overdrive * 0.36 * odPulse;
   }
 
   fragColor = vec4(col, 1.0);
@@ -416,42 +472,32 @@ void main() {
     float outerHalo = pow(max(0.0001, 1.0 - distY), 1.4) * (1.0 - a.x * 0.14);
     float body = smoothstep(0.84, 0.26, distY) * (1.0 - a.x * 0.1);
     float core = smoothstep(0.48, 0.04, distY) * (1.0 - a.x * 0.18);
-    // Razor prismatic edge rim when param > 0.5 (laser beams, ribbons, high-energy arcs)
+    // Razor high-contrast optical rim strictly derived from the beam's own curated color (ZERO cyan/magenta leak!)
     float edgeRim = smoothstep(0.56, 0.8, distY) * smoothstep(1.0, 0.84, distY) * (param > 0.5 ? 1.0 : 0.35);
-    vec3 prismShift = v_uv.y >= 0.0
-      ? vec3(0.35, 0.92, 1.35)
-      : vec3(1.35, 0.38, 1.05);
+    vec3 edgeSheen = mix(v_color.rgb * 1.35, vec3(1.0, 0.98, 0.94), v_uv.y >= 0.0 ? 0.38 : 0.16);
     vec3 c = v_color.rgb * (outerHalo * 1.3 + body * 0.72)
-           + prismShift * (edgeRim * 0.85)
-           + vec3(1.0, 0.99, 0.96) * (core * 1.65);
+           + edgeSheen * (edgeRim * 0.78)
+           + vec3(1.0, 0.99, 0.96) * (core * 1.72);
     float alpha = v_color.a * clamp(outerHalo * 0.9 + body * 0.5 + edgeRim * 0.35, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape < 3.5) {
-    // 3: Prismatic RGB-Separated Double Caustic Shockwave Ring (ZERO fuzzy blur, razor spectral edge)
+    // 3: Crisp 2-Tone Optical Caustic Shockwave Ring (instance color + white-hot leading ridge, ZERO cheap RGB split)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float thickness = clamp(param, 0.015, 0.12);
     float innerEdge = 1.0 - thickness;
     float aa = 0.016;
     float outerBand = smoothstep(innerEdge - aa, innerEdge + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa * 1.1, r);
-    // Subtle spectral R/G/B radial dispersion on the razor caustic ridge
-    float sep = max(0.014, thickness * 0.34);
-    float bandR = smoothstep(innerEdge - sep - aa, innerEdge - sep + aa * 0.5, r) * smoothstep(1.0 - sep * 0.5, 1.0 - sep * 0.5 - aa, r);
-    float bandB = smoothstep(innerEdge + sep * 0.4 - aa, innerEdge + sep * 0.4 + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa, r);
+    float hotCore = smoothstep(innerEdge + thickness * 0.25, innerEdge + thickness * 0.55, r) * smoothstep(1.0, innerEdge + thickness * 0.72, r);
     float echoPos = max(0.25, innerEdge - max(0.042, thickness * 0.72));
-    float echoBand = smoothstep(echoPos - 0.014, echoPos - 0.003, r) * (1.0 - smoothstep(echoPos + 0.003, echoPos + 0.014, r)) * 0.55;
-    float alpha = v_color.a * clamp(max(outerBand, max(bandR, bandB) * 0.78) + echoBand, 0.0, 1.0);
+    float echoBand = smoothstep(echoPos - 0.014, echoPos - 0.003, r) * (1.0 - smoothstep(echoPos + 0.003, echoPos + 0.014, r)) * 0.58;
+    float alpha = v_color.a * clamp(outerBand + echoBand, 0.0, 1.0);
     if (alpha < 0.01) discard;
-    vec3 spectralRing = vec3(
-      v_color.r * (0.85 * outerBand + 0.65 * bandR + 0.55 * echoBand),
-      v_color.g * (1.28 * outerBand + 0.55 * echoBand),
-      v_color.b * (0.85 * outerBand + 0.72 * bandB + 0.55 * echoBand)
-    );
-    vec3 hotRidge = vec3(1.0, 0.99, 0.97) * (outerBand * 0.68);
-    fragColor = vec4(spectralRing * 1.32 + hotRidge, alpha);
+    vec3 ringCol = v_color.rgb * (1.38 * outerBand + 0.85 * echoBand) + vec3(1.0, 0.99, 0.96) * (hotCore * 0.92);
+    fragColor = vec4(ringCol, alpha);
     return;
   }
 
@@ -931,7 +977,7 @@ void main() {
   }
 
   if (shape > 25.5 && shape < 26.5) {
-    // 26: 3-Blade HDR Quantum Prism Boomerang (incandescent white-cyan edges + rainbow refraction rim)
+    // 26: 3-Blade HDR Quantum Boomerang (curated blade hue + incandescent white-hot specular edge)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float ang = atan(v_uv.y, v_uv.x);
@@ -944,36 +990,29 @@ void main() {
     float alpha = v_color.a * clamp(blade + centerHub, 0.0, 1.0);
     if (alpha < 0.02) discard;
     float rim = smoothstep(0.62, 0.92, tri) * blade;
-    vec3 prism = 0.65 + 0.35 * cos(vec3(0.0, 2.1, 4.2) + ang * 3.0 + u_time * 8.0);
-    vec3 c = v_color.rgb * (1.35 + rim * 0.65) + prism * (rim * 0.75) + vec3(1.0, 0.99, 0.96) * (rim * 1.15 + centerHub * 1.65);
+    float sheen = 0.5 + 0.5 * cos(ang * 3.0 + u_time * 8.0);
+    vec3 c = v_color.rgb * (1.42 + rim * 0.78) + vec3(1.0, 0.99, 0.96) * (rim * (1.05 + sheen * 0.45) + centerHub * 1.7);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape > 26.5 && shape < 27.5) {
-    // 27: Expanding Multi-Harmonic Optical Photon Wavefront (soft inner harmonics + RGB chromatic crest + cardinal diamond glints)
+    // 27: Curated Optical Photon Wavefront (instance curated hue + incandescent white-hot crest + 8-point diamond glints)
     float r = length(v_uv);
-    if (r > 1.0 || r < 0.25) discard;
+    if (r > 1.0 || r < 0.2) discard;
     float harms = max(2.0, param);
-    // Razor chromatic RGB-separated outer crest
-    float crestR = exp(-pow((r - 0.92) / 0.032, 2.0));
-    float crestG = exp(-pow((r - 0.945) / 0.026, 2.0));
-    float crestB = exp(-pow((r - 0.97) / 0.032, 2.0));
-    // Soft inner concentric harmonic interference ripples
-    float innerEnv = smoothstep(0.32, 0.88, r) * (1.0 - smoothstep(0.88, 0.96, r));
-    float harmonic = pow(0.5 + 0.5 * sin((1.0 - r) * harms * 6.2831853 - u_time * 7.5), 4.0) * innerEnv * 0.52;
-    // Subtle 4-point diamond phase glints at cardinal wave crossings
+    float crestOuter = exp(-pow((r - 0.955) / 0.028, 2.0));
+    float crestCore = exp(-pow((r - 0.935) / 0.018, 2.0));
+    float echoRing = exp(-pow((r - 0.79) / 0.02, 2.0)) * 0.65;
+    float innerEnv = smoothstep(0.26, 0.88, r) * (1.0 - smoothstep(0.88, 0.96, r));
+    float harmonic = pow(0.5 + 0.5 * sin((1.0 - r) * harms * 6.2831853 - u_time * 8.5), 3.6) * innerEnv * 0.64;
     float ang = atan(v_uv.y, v_uv.x);
-    float glint = pow(max(0.0, abs(cos(ang * 2.0))), 18.0) * crestG * 0.95;
+    float glint = pow(max(0.0, abs(cos(ang * 4.0))), 16.0) * (crestCore * 1.15 + echoRing * 0.65);
 
-    float alpha = v_color.a * clamp(max(max(crestR, crestG), crestB) + harmonic + glint * 0.5, 0.0, 1.0);
+    float alpha = v_color.a * clamp(max(crestOuter, crestCore) + echoRing * 0.8 + harmonic + glint * 0.55, 0.0, 1.0);
     if (alpha < 0.012) discard;
-    vec3 chromaCrest = vec3(
-      v_color.r * (0.9 * crestR + 0.5 * crestG),
-      v_color.g * (1.2 * crestG),
-      v_color.b * (0.9 * crestB + 0.5 * crestG)
-    );
-    vec3 c = chromaCrest * 1.3 + v_color.rgb * (harmonic * 1.15) + vec3(1.0, 0.98, 0.95) * (crestG * 0.55 + glint * 1.4);
+    vec3 c = v_color.rgb * (crestOuter * 1.55 + echoRing * 1.15 + harmonic * 1.2)
+           + vec3(1.0, 0.99, 0.96) * (crestCore * 1.05 + glint * 1.65);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -1119,9 +1158,15 @@ export class WebGL2Renderer implements IRenderer {
     gridColor: WebGLUniformLocation | null;
     boundaryColor: WebGLUniformLocation | null;
     overdriveColor: WebGLUniformLocation | null;
+    waveColA: WebGLUniformLocation | null;
+    waveColB: WebGLUniformLocation | null;
+    waveColC: WebGLUniformLocation | null;
     impulseCount: WebGLUniformLocation | null;
     impulses: WebGLUniformLocation | null;
     impulseColors: WebGLUniformLocation | null;
+    worldRippleCount: WebGLUniformLocation | null;
+    worldRipplesA: WebGLUniformLocation | null;
+    worldRipplesB: WebGLUniformLocation | null;
   };
 
   private readonly instProgram: WebGLProgram;
@@ -1138,6 +1183,8 @@ export class WebGL2Renderer implements IRenderer {
   private readonly instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
   private readonly impulseData = new Float32Array(MAX_GRID_IMPULSES * 4);
   private readonly impulseColorData = new Float32Array(MAX_GRID_IMPULSES * 4);
+  private readonly bgWorldRipplesA = new Float32Array(MAX_BG_WORLD_RIPPLES * 4);
+  private readonly bgWorldRipplesB = new Float32Array(MAX_BG_WORLD_RIPPLES * 4);
   private settings: VisualSettings = { ...DEFAULT_VISUAL_SETTINGS };
   private activeAlphaScale = 1.0;
   private activeRgbScale = 1.0;
@@ -1191,9 +1238,15 @@ export class WebGL2Renderer implements IRenderer {
       gridColor: gl.getUniformLocation(this.bgProgram, 'u_gridColor'),
       boundaryColor: gl.getUniformLocation(this.bgProgram, 'u_boundaryColor'),
       overdriveColor: gl.getUniformLocation(this.bgProgram, 'u_overdriveColor'),
+      waveColA: gl.getUniformLocation(this.bgProgram, 'u_waveColA'),
+      waveColB: gl.getUniformLocation(this.bgProgram, 'u_waveColB'),
+      waveColC: gl.getUniformLocation(this.bgProgram, 'u_waveColC'),
       impulseCount: gl.getUniformLocation(this.bgProgram, 'u_impulseCount'),
       impulses: gl.getUniformLocation(this.bgProgram, 'u_impulses[0]'),
       impulseColors: gl.getUniformLocation(this.bgProgram, 'u_impulseColors[0]'),
+      worldRippleCount: gl.getUniformLocation(this.bgProgram, 'u_worldRippleCount'),
+      worldRipplesA: gl.getUniformLocation(this.bgProgram, 'u_worldRipplesA[0]'),
+      worldRipplesB: gl.getUniformLocation(this.bgProgram, 'u_worldRipplesB[0]'),
     };
 
     this.instProgram = linkProgram(gl, INST_VERT, INST_FRAG);
@@ -1517,6 +1570,7 @@ export class WebGL2Renderer implements IRenderer {
       theme.boundaryColor[2],
       theme.boundaryColor[3],
     );
+    const triad = getThemeOpticalTriad(theme);
     gl.uniform4f(
       this.bgLoc.overdriveColor,
       theme.overdriveAura[0],
@@ -1524,10 +1578,23 @@ export class WebGL2Renderer implements IRenderer {
       theme.overdriveAura[2],
       1.0,
     );
+    gl.uniform3f(this.bgLoc.waveColA, triad.a[0], triad.a[1], triad.a[2]);
+    gl.uniform3f(this.bgLoc.waveColB, triad.b[0], triad.b[1], triad.b[2]);
+    gl.uniform3f(this.bgLoc.waveColC, triad.c[0], triad.c[1], triad.c[2]);
     gl.uniform1i(this.bgLoc.impulseCount, impCount);
     if (impCount > 0) {
       gl.uniform4fv(this.bgLoc.impulses, impBuf);
       gl.uniform4fv(this.bgLoc.impulseColors, impCol);
+    }
+    const worldRippleCount = this.post.packActiveWorldRipples(
+      this.bgWorldRipplesA,
+      this.bgWorldRipplesB,
+      MAX_BG_WORLD_RIPPLES,
+    );
+    gl.uniform1i(this.bgLoc.worldRippleCount, worldRippleCount);
+    if (worldRippleCount > 0) {
+      gl.uniform4fv(this.bgLoc.worldRipplesA, this.bgWorldRipplesA);
+      gl.uniform4fv(this.bgLoc.worldRipplesB, this.bgWorldRipplesB);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
@@ -2075,11 +2142,29 @@ export class WebGL2Renderer implements IRenderer {
       if (showPrismGhosts && ghostIdx < 4) {
         const alpha = lifeFrac * (0.56 - ghostIdx * 0.1);
         const scale = (tr.size[i] / 21) * (0.86 + 0.18 * lifeFrac);
-        // 4 Chromatic RGB-shifted afterimage tints: Cyan / Magenta / Gold / Violet
-        const gr = ghostIdx === 0 ? 0.28 : ghostIdx === 1 ? 1.35 : ghostIdx === 2 ? 1.35 : 0.85;
-        const gg = ghostIdx === 0 ? 1.35 : ghostIdx === 1 ? 0.34 : ghostIdx === 2 ? 1.15 : 0.42;
-        const gb = ghostIdx === 0 ? 1.45 : ghostIdx === 1 ? 1.18 : ghostIdx === 2 ? 0.32 : 1.45;
-        this.pushInstance(tx, ty, 56 * scale, 48 * scale, tr.angle[i], 11.0, -1.0, 0, gr, gg, gb, alpha);
+        // Active Theme-Curated 4-Ghost Afterimages (ZERO hardcoded rainbow!)
+        const gc =
+          ghostIdx === 0
+            ? theme.playerTrim
+            : ghostIdx === 1
+              ? theme.playerGlow
+              : ghostIdx === 2
+                ? theme.overdriveAura
+                : theme.playerColor;
+        this.pushInstance(
+          tx,
+          ty,
+          56 * scale,
+          48 * scale,
+          tr.angle[i],
+          11.0,
+          -1.0,
+          0,
+          gc[0] * 1.28,
+          gc[1] * 1.28,
+          gc[2] * 1.28,
+          alpha,
+        );
         ghostIdx++;
       } else if (isDash) {
         const alpha = lifeFrac * 0.44;
@@ -2088,19 +2173,21 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Overdrive Prism Star-Gate Halo (rotating crystalline hex star-gate + 6 radial light spokes around ship!)
+    // Overdrive Star-Gate Halo (rotating crystalline hex star-gate + 6 radial light spokes in active theme triad!)
     if (sim.overdriveActive && sim.overdriveTimer > 0) {
       const px = sim.player.x;
       const py = sim.player.y;
       const odSpin = sim.simTime * 1.35;
       const odCol = theme.overdriveAura;
-      this.pushInstance(px, py, 148, 148, odSpin, VFX_SHAPE_HEX_RING, 0.11, 0.4, odCol[0] * 1.25, odCol[1] * 1.25, odCol[2] * 1.35, 0.72);
-      this.pushInstance(px, py, 118, 118, -odSpin * 1.4 + 0.5236, VFX_SHAPE_HEX_RING, 0.08, 0.3, 0.36, 1.25, 1.4, 0.56);
+      const innerCol = theme.playerTrim;
+      const spokeCol = theme.playerColor;
+      this.pushInstance(px, py, 148, 148, odSpin, VFX_SHAPE_HEX_RING, 0.11, 0.4, odCol[0] * 1.28, odCol[1] * 1.28, odCol[2] * 1.28, 0.72);
+      this.pushInstance(px, py, 118, 118, -odSpin * 1.4 + 0.5236, VFX_SHAPE_HEX_RING, 0.08, 0.3, innerCol[0] * 1.22, innerCol[1] * 1.22, innerCol[2] * 1.22, 0.58);
       for (let sp = 0; sp < 6; sp++) {
         const sa = odSpin + (sp / 6) * Math.PI * 2;
         const sx = px + Math.cos(sa) * 66;
         const sy = py + Math.sin(sa) * 66;
-        this.pushInstance(sx, sy, 36, 4.8, sa, 2.0, 1.0, 0, 1.25, 0.96, 0.42, 0.64);
+        this.pushInstance(sx, sy, 36, 4.8, sa, 2.0, 1.0, 0, spokeCol[0] * 1.25, spokeCol[1] * 1.25, spokeCol[2] * 1.25, 0.66);
       }
     }
 
@@ -2612,9 +2699,18 @@ export class WebGL2Renderer implements IRenderer {
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
 
-    // Final Multi-Pass Composite: 4-Level Dual-Kawase HDR Bloom + Anamorphic Streaks + 10-Slot Space-Time Ripples + Combo Aurora Rim + ACES Tonemap
-    const comboEnergy = Math.min(1.0, Math.max(0.0, (sim.chainCount - 30) / 270));
-    this.post.compositeToScreen(dt, sim.simTime, camX, camY, this.cssWidth, this.cssHeight, comboEnergy);
+    // Final Multi-Pass Composite: 4-Level Dual-Kawase HDR Bloom + Anamorphic Streaks + 10-Slot Space-Time Ripples (Theme Triad) + ACES Tonemap
+    this.post.compositeToScreen(
+      dt,
+      sim.simTime,
+      camX,
+      camY,
+      this.cssWidth,
+      this.cssHeight,
+      triad.a,
+      triad.b,
+      triad.c,
+    );
   }
 
   private pushEnemyCombatInstances(

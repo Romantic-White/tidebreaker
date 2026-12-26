@@ -3,7 +3,7 @@ import {
   META_UPGRADES,
   MetaUpgradeId,
 } from '../config/metaUpgrades.ts';
-import { THEMES, ThemePalette } from '../config/themes.ts';
+import { ThemePalette } from '../config/themes.ts';
 import { VISUAL_INTENSITY_LABELS, VisualIntensity } from '../storage/records.ts';
 import { setRichText } from './richText.ts';
 import {
@@ -762,31 +762,15 @@ export class HudController {
 }
 
 /**
- * Renders the 4-theme switcher pills on the Title Hub using clean theme names only.
+ * Syncs the compact clickable theme indicator pill on the Title Hub.
  */
-export function renderThemeButtons(
-  container: HTMLElement,
-  activeIndex: number,
-  onSelect: (index: number) => void,
+export function syncTitleThemeIndicator(
+  swatchEl: HTMLElement,
+  labelEl: HTMLElement,
+  theme: ThemePalette,
 ): void {
-  container.textContent = '';
-  for (const theme of THEMES) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `theme-pill${theme.index === activeIndex ? ' active' : ''}`;
-
-    const swatch = document.createElement('span');
-    swatch.className = 'theme-swatch';
-    swatch.style.background = theme.css.accent;
-
-    const name = document.createElement('span');
-    name.className = 'theme-pill-name';
-    name.textContent = theme.zhName;
-
-    btn.append(swatch, name);
-    btn.addEventListener('click', () => onSelect(theme.index));
-    container.appendChild(btn);
-  }
+  swatchEl.style.background = theme.css.accent;
+  labelEl.textContent = `当前主题：${theme.zhName}`;
 }
 
 /**

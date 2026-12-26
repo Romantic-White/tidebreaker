@@ -52,7 +52,6 @@ import {
   commitRunStats,
   loadRecords,
   saveRecords,
-  VISUAL_INTENSITY_LABELS,
   VISUAL_INTENSITY_ORDER,
   VisualIntensity,
 } from './storage/records.ts';
@@ -70,12 +69,11 @@ import {
   formatTime,
   HudController,
   MetaHubController,
-  renderThemeButtons,
+  syncTitleThemeIndicator,
 } from './ui/hud.ts';
 import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { setRichText } from './ui/richText.ts';
-import { SaveModalController } from './ui/saveModal.ts';
-import { SettingsModal } from './ui/settingsModal.ts';
+import { SettingsModal, SettingsTabId } from './ui/settingsModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 
 function main(): void {
@@ -110,7 +108,6 @@ function main(): void {
   const hud = new HudController();
   const metaHub = new MetaHubController();
   const leaderboardModal = new LeaderboardModalController();
-  const saveModal = new SaveModalController();
   let autoPausedByModal = false;
   let syncOverlaysRef = (): void => {};
 
@@ -126,6 +123,22 @@ function main(): void {
   const settingsModal = new SettingsModal({
     onChange: (nextSettings, nextIntensity) => {
       applyLiveVisualSettings(nextSettings, nextIntensity);
+    },
+    onToggleMute: () => {
+      toggleMute();
+    },
+    onCycleTheme: () => {
+      audio.unlock();
+      setThemeByIndex(themeIndex + 1);
+    },
+    onSaveApplied: (applied) => {
+      handleSaveApplied(applied);
+    },
+    onSaveReset: (fresh) => {
+      handleSaveApplied(fresh);
+    },
+    onToast: (msg) => {
+      showToast(msg);
     },
     onClose: () => {
       if (autoPausedByModal && sim.mode === 'paused') {
@@ -229,7 +242,9 @@ function main(): void {
     confirmAction = opts.onConfirm;
     overlayConfirm.classList.remove('hidden');
   }
-  const titleThemeGrid = document.getElementById('title-theme-grid')!;
+  const btnTitleTheme = document.getElementById('btn-title-theme')!;
+  const titleThemeSwatch = document.getElementById('title-theme-swatch')!;
+  const titleThemeLabel = document.getElementById('title-theme-label')!;
   const draftPanel = document.getElementById('draft-panel')!;
   const draftEyebrow = document.getElementById('draft-eyebrow')!;
   const draftTitle = document.getElementById('draft-title')!;
@@ -239,10 +254,6 @@ function main(): void {
   const endDesc = document.getElementById('end-desc')!;
   const endStats = document.getElementById('end-stats')!;
   const btnEndless = document.getElementById('btn-endless')!;
-  const btnTitleMute = document.getElementById('btn-title-mute')!;
-  const btnPauseMute = document.getElementById('btn-pause-mute')!;
-  const btnPauseTheme = document.getElementById('btn-pause-theme')!;
-  const btnPauseVfx = document.getElementById('btn-pause-vfx')!;
   const btnPauseAutoAim = document.getElementById('btn-pause-autoaim')!;
   const versionBadge = document.getElementById('version-badge')!;
 
@@ -280,19 +291,15 @@ function main(): void {
   let touchMoveX = 0;
   let touchMoveY = 0;
 
-  function renderThemePreviewButtons(): void {
-    btnPauseTheme.textContent = `视觉主题：${currentTheme.zhName} (F)`;
-    renderThemeButtons(titleThemeGrid, themeIndex, (idx) => {
-      audio.unlock();
-      setThemeByIndex(idx);
-    });
+  function syncThemeIndicators(): void {
+    syncTitleThemeIndicator(titleThemeSwatch, titleThemeLabel, currentTheme);
+    hud.syncThemeAndMute(currentTheme, audio.isMuted);
+    settingsModal.syncThemeAndMute(currentTheme, audio.isMuted);
   }
 
   function syncMuteLabels(): void {
-    const label = audio.isMuted ? '音效：关' : '音效：开';
-    btnTitleMute.textContent = label;
-    btnPauseMute.textContent = label;
     hud.syncThemeAndMute(currentTheme, audio.isMuted);
+    settingsModal.syncThemeAndMute(currentTheme, audio.isMuted);
   }
 
   function setThemeByIndex(idx: number): void {
@@ -302,8 +309,7 @@ function main(): void {
     sim.setTheme(currentTheme);
     records = { ...records, themeIndex };
     saveRecords(records);
-    hud.syncThemeAndMute(currentTheme, audio.isMuted);
-    renderThemePreviewButtons();
+    syncThemeIndicators();
   }
 
   function toggleMute(): void {
@@ -328,14 +334,12 @@ function main(): void {
     renderer.setVisualSettings(visualSettings);
     sim.setScreenShakeScale(visualSettings.screenShake);
     hud.syncVisualIntensity(visualIntensity);
-    btnPauseVfx.textContent = `光效强度：${VISUAL_INTENSITY_LABELS[visualIntensity]}`;
   }
 
   function syncVisualIntensityLabels(): void {
     renderer.setVisualSettings(visualSettings);
     sim.setScreenShakeScale(visualSettings.screenShake);
     hud.syncVisualIntensity(visualIntensity);
-    btnPauseVfx.textContent = `光效强度：${VISUAL_INTENSITY_LABELS[visualIntensity]}`;
     settingsModal.sync(visualSettings, visualIntensity);
   }
 
@@ -477,7 +481,6 @@ function main(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
-    saveModal.close();
     codexModal.close();
     settingsModal.close();
     challengeModal.close();
@@ -497,7 +500,6 @@ function main(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
-    saveModal.close();
     settingsModal.close();
     challengeModal.close();
     if (sim.mode === 'playing') {
@@ -508,18 +510,24 @@ function main(): void {
     syncOverlays();
   }
 
-  function openSettingsModal(): void {
+  function openSettingsModal(tab: SettingsTabId = 'visual'): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
-    saveModal.close();
     codexModal.close();
     challengeModal.close();
     if (sim.mode === 'playing') {
       autoPausedByModal = true;
       sim.mode = 'paused';
     }
-    settingsModal.open(visualSettings, visualIntensity, applyLiveVisualSettings);
+    settingsModal.open({
+      tab,
+      settings: visualSettings,
+      intensity: visualIntensity,
+      theme: currentTheme,
+      muted: audio.isMuted,
+      onChange: applyLiveVisualSettings,
+    });
     syncOverlays();
   }
 
@@ -534,7 +542,6 @@ function main(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
-    saveModal.close();
     codexModal.close();
     settingsModal.close();
     challengeModal.open(
@@ -575,7 +582,7 @@ function main(): void {
   function openLeaderboardModal(focusId?: string | null): void {
     audio.unlock();
     metaHub.closeMetaModal();
-    saveModal.close();
+    settingsModal.close();
     leaderboardModal.open(exportPosterWithToast, focusId);
   }
 
@@ -600,7 +607,7 @@ function main(): void {
     sim.setWalletShards(metaState.shards);
     sim.setRunLoadout(selectedHull, activeChallenges);
 
-    renderThemePreviewButtons();
+    syncThemeIndicators();
     syncMuteLabels();
     syncAutoAimLabels();
     syncVisualIntensityLabels();
@@ -609,23 +616,17 @@ function main(): void {
     syncCodexTitleBadge();
     syncChallengeTitleBadge();
 
-    // Safely return to synced Title Hub if imported while paused mid-run
+    // Safely return to synced Title Hub if imported/reset while paused mid-run
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
       activeRunClaimedBonusShards = 0;
       lastSettledEntry = null;
+      autoPausedByModal = false;
       hud.reset();
       sim.startTitleDemo();
       syncOverlays();
     }
-    saveModal.close();
-  }
-
-  function openSaveModal(): void {
-    audio.unlock();
-    metaHub.closeMetaModal();
-    leaderboardModal.close();
-    saveModal.open(handleSaveApplied, showToast);
+    settingsModal.close();
   }
 
   function handleMetaPurchase(id: MetaUpgradeId): void {
@@ -829,11 +830,15 @@ function main(): void {
 
   // Wire buttons
   document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);
+  btnTitleTheme.addEventListener('click', () => {
+    audio.unlock();
+    setThemeByIndex(themeIndex + 1);
+  });
   document.getElementById('btn-open-challenge')!.addEventListener('click', openChallengeModal);
   document.getElementById('btn-open-codex')!.addEventListener('click', openCodexModal);
-  document.getElementById('btn-open-settings')!.addEventListener('click', openSettingsModal);
-  document.getElementById('btn-hud-settings')!.addEventListener('click', openSettingsModal);
-  document.getElementById('btn-pause-settings')!.addEventListener('click', openSettingsModal);
+  document.getElementById('btn-open-settings')!.addEventListener('click', () => openSettingsModal('visual'));
+  document.getElementById('btn-hud-settings')!.addEventListener('click', () => openSettingsModal('visual'));
+  document.getElementById('btn-pause-settings')!.addEventListener('click', () => openSettingsModal('visual'));
   document.getElementById('btn-pause-codex')!.addEventListener('click', openCodexModal);
   document.getElementById('btn-open-meta')!.addEventListener('click', openMetaModal);
   document.getElementById('btn-end-meta')!.addEventListener('click', openMetaModal);
@@ -842,16 +847,11 @@ function main(): void {
   document.getElementById('btn-meta-start')!.addEventListener('click', startRunWithMeta);
 
   document.getElementById('btn-open-leaderboard')!.addEventListener('click', () => openLeaderboardModal());
-  document.getElementById('btn-open-save')!.addEventListener('click', openSaveModal);
-  document.getElementById('btn-pause-save')!.addEventListener('click', openSaveModal);
-  document.getElementById('btn-close-save')!.addEventListener('click', () => saveModal.close());
   document.getElementById('btn-end-leaderboard')!.addEventListener('click', () =>
     openLeaderboardModal(lastSettledEntry?.id ?? null),
   );
   document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => leaderboardModal.close());
 
-  btnTitleMute.addEventListener('click', toggleMute);
-  btnPauseMute.addEventListener('click', toggleMute);
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
 
   document.getElementById('btn-autoaim')!.addEventListener('click', toggleAutoAim);
@@ -861,10 +861,6 @@ function main(): void {
     setThemeByIndex(themeIndex + 1);
   });
   document.getElementById('btn-vfx-intensity')!.addEventListener('click', cycleVisualIntensity);
-  btnPauseTheme.addEventListener('click', () => {
-    setThemeByIndex(themeIndex + 1);
-  });
-  btnPauseVfx.addEventListener('click', cycleVisualIntensity);
   document.getElementById('btn-overdrive')!.addEventListener('click', () => {
     audio.unlock();
     input.overdrivePressed = true;
@@ -965,15 +961,26 @@ function main(): void {
       return;
     }
 
-    if (settingsModal.isOpen() || codexModal.isOpen() || challengeModal.isOpen()) {
+    if (settingsModal.isOpen()) {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target !== null &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.isContentEditable);
+      if (!inEditable) {
+        if (code === 'KeyF') {
+          e.preventDefault();
+          setThemeByIndex(themeIndex + 1);
+        } else if (code === 'KeyM') {
+          e.preventDefault();
+          toggleMute();
+        }
+      }
       return;
     }
 
-    if (saveModal.isOpen()) {
-      if (code === 'Escape') {
-        e.preventDefault();
-        saveModal.close();
-      }
+    if (codexModal.isOpen() || challengeModal.isOpen()) {
       return;
     }
 
@@ -1237,7 +1244,7 @@ function main(): void {
   handleResize();
 
   // Initial UI render
-  renderThemePreviewButtons();
+  syncThemeIndicators();
   metaHub.syncTitleHub(metaState);
   syncCodexTitleBadge();
   syncChallengeTitleBadge();
