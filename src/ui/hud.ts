@@ -11,7 +11,7 @@ import {
   MetaState,
 } from '../storage/meta.ts';
 
-export type BannerVariant = 'default' | 'boss';
+export type BannerVariant = 'default' | 'boss' | 'fusion';
 
 export interface BossHudState {
   readonly id: string;
@@ -224,7 +224,7 @@ export class HudController {
     this.bossWrap.classList.add('hidden');
     this.bannerTimer = 0;
     this.bannerEl.classList.add('hidden');
-    this.bannerEl.classList.remove('boss-alert');
+    this.bannerEl.classList.remove('boss-alert', 'fusion-alert');
     this.vignetteEl.classList.remove('active');
     this.hpBlockEl.classList.remove('low');
     this.hpFillEl.classList.remove('low');
@@ -234,9 +234,14 @@ export class HudController {
 
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
     const isBoss = variant === 'boss';
+    const isFusion = variant === 'fusion';
     this.bannerEl.classList.toggle('boss-alert', isBoss);
+    this.bannerEl.classList.toggle('fusion-alert', isFusion);
     if (isBoss) {
       this.bannerEyebrow.textContent = '⚠ 首领降临';
+      this.bannerEyebrow.classList.remove('hidden');
+    } else if (isFusion) {
+      this.bannerEyebrow.textContent = '✦ 双技高阶融合达成';
       this.bannerEyebrow.classList.remove('hidden');
     } else {
       this.bannerEyebrow.textContent = '';
@@ -245,7 +250,7 @@ export class HudController {
     this.bannerTitle.textContent = title;
     this.bannerSub.textContent = subtitle;
     this.bannerEl.classList.remove('hidden');
-    this.bannerTimer = isBoss ? 3.2 : 2.6;
+    this.bannerTimer = isFusion ? 3.5 : isBoss ? 3.2 : 2.6;
   }
 
   setVisible(visible: boolean): void {

@@ -3,7 +3,12 @@ import { SoundSynth } from './audio/synth.ts';
 import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
 import { MetaUpgradeId } from './config/metaUpgrades.ts';
 import { applyThemeCss, THEMES } from './config/themes.ts';
-import { UPGRADE_DEFS, UPGRADE_MAP, UpgradeId } from './config/upgrades.ts';
+import {
+  getFusionHintForCandidate,
+  UPGRADE_DEFS,
+  UPGRADE_MAP,
+  UpgradeId,
+} from './config/upgrades.ts';
 import { APP_VERSION } from './config/version.ts';
 import { createRenderer } from './render/renderer.ts';
 import { renderSharePoster } from './render/sharePoster.ts';
@@ -79,6 +84,36 @@ function main(): void {
   const overlayLevelUp = document.getElementById('overlay-levelup')!;
   const overlayPause = document.getElementById('overlay-pause')!;
   const overlayEnd = document.getElementById('overlay-end')!;
+  const overlayConfirm = document.getElementById('confirm-overlay')!;
+  const confirmTitleEl = document.getElementById('confirm-title')!;
+  const confirmBodyEl = document.getElementById('confirm-body')!;
+  const btnConfirmCancel = document.getElementById('btn-confirm-cancel')!;
+  const btnConfirmOk = document.getElementById('btn-confirm-ok')!;
+  let confirmAction: (() => void) | null = null;
+
+  function isConfirmOpen(): boolean {
+    return !overlayConfirm.classList.contains('hidden');
+  }
+
+  function closeConfirmModal(): void {
+    overlayConfirm.classList.add('hidden');
+    confirmAction = null;
+  }
+
+  function openConfirmModal(opts: {
+    title: string;
+    body: string;
+    okLabel: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+  }): void {
+    confirmTitleEl.textContent = opts.title;
+    confirmBodyEl.textContent = opts.body;
+    btnConfirmOk.textContent = opts.okLabel;
+    btnConfirmCancel.textContent = opts.cancelLabel ?? '继续战斗';
+    confirmAction = opts.onConfirm;
+    overlayConfirm.classList.remove('hidden');
+  }
   const titleThemeGrid = document.getElementById('title-theme-grid')!;
   const draftPanel = document.getElementById('draft-panel')!;
   const draftEyebrow = document.getElementById('draft-eyebrow')!;
@@ -340,24 +375,39 @@ function main(): void {
       const def = UPGRADE_MAP[id];
       const curLv = sim.build[id];
       const nextLv = curLv + 1;
+      const fusionHint = !def.isFusion && !def.infinite ? getFusionHintForCandidate(id, sim.build) : null;
 
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = def.infinite ? 'draft-card draft-card-infinite' : 'draft-card';
+      card.className = def.isFusion
+        ? 'draft-card draft-card-fusion'
+        : def.infinite
+          ? 'draft-card draft-card-infinite'
+          : fusionHint
+            ? 'draft-card draft-card-synergy-ready'
+            : 'draft-card';
       card.style.setProperty('--card-accent', def.accentColor);
 
       const top = document.createElement('div');
       top.className = 'draft-card-top';
 
+      const tagGroup = document.createElement('span');
+      tagGroup.className = 'draft-tag-group';
+
       const tagPill = document.createElement('span');
-      tagPill.className = 'draft-tag-pill';
-      tagPill.textContent = def.infinite ? `∞ ${def.tag}` : def.tag;
+      tagPill.className = def.isFusion ? 'draft-tag-pill draft-tag-fusion' : 'draft-tag-pill';
+      tagPill.textContent = def.isFusion
+        ? '✦ 高阶融合'
+        : def.infinite
+          ? `∞ ${def.tag}`
+          : def.archetype;
+      tagGroup.appendChild(tagPill);
 
       const keyEl = document.createElement('span');
       keyEl.className = 'draft-key';
       keyEl.textContent = String(i + 1);
 
-      top.append(tagPill, keyEl);
+      top.append(tagGroup, keyEl);
 
       const glyphEl = document.createElement('div');
       glyphEl.className = 'draft-glyph';
@@ -369,11 +419,15 @@ function main(): void {
 
       const lvEl = document.createElement('div');
       lvEl.className = 'draft-lv';
-      lvEl.textContent = def.infinite
-        ? `无限超频 · LV ${curLv} → LV ${nextLv}`
-        : curLv === 0
-          ? `新解锁 · LV 1`
-          : `LV ${curLv} → LV ${nextLv}`;
+      lvEl.textContent = def.isFusion
+        ? def.fusionPair
+          ? `双技融合 · 「${UPGRADE_MAP[def.fusionPair[0]].name}」×「${UPGRADE_MAP[def.fusionPair[1]].name}」`
+          : '双技高阶融合'
+        : def.infinite
+          ? `无限超频 · LV ${curLv} → LV ${nextLv}`
+          : curLv === 0
+            ? `新解锁 · LV 1`
+            : `LV ${curLv} → LV ${nextLv}`;
 
       const descList = document.createElement('ul');
       descList.className = 'draft-bullet-list';
@@ -385,6 +439,15 @@ function main(): void {
       }
 
       card.append(top, glyphEl, nameEl, lvEl, descList);
+
+      if (fusionHint) {
+        const callout = document.createElement('div');
+        callout.className = 'draft-fusion-callout';
+        callout.textContent = `✦ 可与「${fusionHint.partnerName}」融合 → ${fusionHint.fusionName}`;
+        card.appendChild(callout);
+      }
+
+      card.addEventListener('mouseenter', () => audio.playCardHover());
       card.addEventListener('click', () => pickUpgrade(i));
       draftCards.appendChild(card);
     });
@@ -482,17 +545,57 @@ function main(): void {
       syncOverlays();
     }
   });
+  btnConfirmCancel.addEventListener('click', () => {
+    audio.unlock();
+    closeConfirmModal();
+  });
+  btnConfirmOk.addEventListener('click', () => {
+    audio.unlock();
+    const fn = confirmAction;
+    closeConfirmModal();
+    fn?.();
+  });
+  overlayConfirm.addEventListener('click', (e) => {
+    if (e.target === overlayConfirm) {
+      closeConfirmModal();
+    }
+  });
+
   document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
-    settleActiveRun(false);
-    startRunWithMeta();
+    audio.unlock();
+    openConfirmModal({
+      title: '重新开启本局',
+      body: '确认重新开启本局？本局已获得的 潮晶 将自动结算保存，但当前波次进度将清空并从第 1 波重新开始。',
+      okLabel: '确认重开',
+      cancelLabel: '继续战斗',
+      onConfirm: () => {
+        const banked = settleActiveRun(false);
+        startRunWithMeta();
+        if (banked > 0) {
+          showToast(`◈ 已自动结算保存 +${formatNumber(banked)} 潮晶 · 从第 1 波重新出击`);
+        }
+      },
+    });
   });
   document.getElementById('btn-pause-title')!.addEventListener('click', () => {
-    settleActiveRun(false);
-    sim.setWalletShards(metaState.shards);
-    hud.reset();
-    sim.startTitleDemo();
-    metaHub.syncTitleHub(metaState);
-    syncOverlays();
+    audio.unlock();
+    openConfirmModal({
+      title: '返回首页',
+      body: '确认返回首页？本局已获得的 潮晶 将自动结算保存，但当前波次进度不会保留，下次进入将重新开始。',
+      okLabel: '确认返回首页',
+      cancelLabel: '继续战斗',
+      onConfirm: () => {
+        const banked = settleActiveRun(false);
+        sim.setWalletShards(metaState.shards);
+        hud.reset();
+        sim.startTitleDemo();
+        metaHub.syncTitleHub(metaState);
+        syncOverlays();
+        if (banked > 0) {
+          showToast(`◈ 本局已自动结算保存 +${formatNumber(banked)} 潮晶`);
+        }
+      },
+    });
   });
   window.addEventListener('beforeunload', () => {
     settleActiveRun(false);
@@ -514,6 +617,14 @@ function main(): void {
   window.addEventListener('keydown', (e) => {
     audio.unlock();
     const code = e.code;
+
+    if (isConfirmOpen()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        closeConfirmModal();
+      }
+      return;
+    }
 
     if (saveModal.isOpen()) {
       if (code === 'Escape') {

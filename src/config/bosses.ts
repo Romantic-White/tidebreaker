@@ -5,7 +5,22 @@ export type BossAttackPattern =
   | 'hex_bulwark'
   | 'fission_nova'
   | 'singularity_pulse'
-  | 'abyss_cataclysm';
+  | 'abyss_cataclysm'
+  | 'twin_seraph'
+  | 'prism_serpent'
+  | 'gear_emperor'
+  | 'void_tesseract';
+
+export type BossVisualShape =
+  | 'hex_core'
+  | 'hex_bulwark'
+  | 'fission_core'
+  | 'singularity_vortex'
+  | 'abyss_emperor'
+  | 'twin_seraph'
+  | 'prism_serpent'
+  | 'gear_emperor'
+  | 'void_tesseract';
 
 /**
  * Enemy projectile & telegraph laser volley tuning for each Boss pattern.
@@ -42,6 +57,7 @@ export interface BossDef {
   readonly accentColor: string;
   readonly accentRgba: RGBA;
   readonly attackPattern: BossAttackPattern;
+  readonly visualShape: BossVisualShape;
   readonly volley: BossVolleyConfig;
   readonly shardReward: number;
   readonly isEndless: boolean;
@@ -63,11 +79,19 @@ export interface WaveConfig {
   readonly wallCount: number;
   readonly enemyHp: number;
   readonly enemySpeed: number;
+  // Core 6 enemy chances
   readonly heavyChance: number;
   readonly fastChance: number;
   readonly sniperChance: number;
   readonly splitterChance: number;
   readonly pulseChance: number;
+  // 6 New geometric enemy chances (progressively unlocked across waves)
+  readonly stealthKiteChance: number;
+  readonly aegisPentagonChance: number;
+  readonly spiralCrossChance: number;
+  readonly octoHiveChance: number;
+  readonly sawChargerChance: number;
+  readonly twinOrbitChance: number;
   readonly boss: BossDef | null;
 }
 
@@ -76,7 +100,11 @@ export const CAMPAIGN_FINAL_WAVE = 15;
 
 const CHAPTER_NAMES: readonly string[] = ['初棱', '折光', '裂辉', '奇点', '圣渊'];
 
-export const CAMPAIGN_BOSSES: readonly BossDef[] = [
+/**
+ * Full roster of 9 distinct Multi-Shape Bosses (5 original + 4 brand-new multi-shape Bosses).
+ */
+export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
+  // ---- Original 5 Bosses ----
   {
     id: 'boss_w3_prism',
     wave: 3,
@@ -92,6 +120,7 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     accentColor: '#ff4791',
     accentRgba: [1.0, 0.28, 0.57, 1.0],
     attackPattern: 'prism_volley',
+    visualShape: 'hex_core',
     volley: {
       attackInterval: 3.1,
       orbCount: 10,
@@ -126,6 +155,7 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     accentColor: '#ff8a3d',
     accentRgba: [1.0, 0.54, 0.24, 1.0],
     attackPattern: 'hex_bulwark',
+    visualShape: 'hex_bulwark',
     volley: {
       attackInterval: 2.95,
       orbCount: 12,
@@ -160,6 +190,7 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     accentColor: '#c85bff',
     accentRgba: [0.78, 0.36, 1.0, 1.0],
     attackPattern: 'fission_nova',
+    visualShape: 'fission_core',
     volley: {
       attackInterval: 2.75,
       orbCount: 14,
@@ -194,6 +225,7 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     accentColor: '#38e8ff',
     accentRgba: [0.22, 0.91, 1.0, 1.0],
     attackPattern: 'singularity_pulse',
+    visualShape: 'singularity_vortex',
     volley: {
       attackInterval: 2.55,
       orbCount: 16,
@@ -228,6 +260,7 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     accentColor: '#ffd166',
     accentRgba: [1.0, 0.82, 0.4, 1.0],
     attackPattern: 'abyss_cataclysm',
+    visualShape: 'abyss_emperor',
     volley: {
       attackInterval: 2.35,
       orbCount: 18,
@@ -247,6 +280,164 @@ export const CAMPAIGN_BOSSES: readonly BossDef[] = [
     shardReward: 150,
     isEndless: false,
   },
+
+  // ---- 4 Brand-New Multi-Shape Bosses ----
+  {
+    id: 'twin_seraph',
+    wave: 3,
+    tier: 1,
+    title: '双子圣核 · 双菱镜像',
+    shortName: '双子圣核',
+    subtitle: '双菱同步镜像齐射 · 连体双星护卫',
+    hp: 1580,
+    radius: 50,
+    speed: 80,
+    shieldSegments: 4,
+    phaseThresholds: [0.5],
+    accentColor: '#5eead4',
+    accentRgba: [0.37, 0.92, 0.83, 1.0],
+    attackPattern: 'twin_seraph',
+    visualShape: 'twin_seraph',
+    volley: {
+      attackInterval: 2.95,
+      orbCount: 10,
+      orbSpeed: 305,
+      orbRadius: 9,
+      orbDamage: 12,
+      orbLife: 3.2,
+      spiralStepRad: 0.42,
+      beamCount: 2,
+      beamTelegraphSec: 0.94,
+      beamLength: 780,
+      beamDamage: 18,
+      sniperSalvoCount: 2,
+      sniperBoltSpeed: 495,
+      phaseTempoBoost: 1.18,
+    },
+    shardReward: 42,
+    isEndless: false,
+  },
+  {
+    id: 'gear_emperor',
+    wave: 6,
+    tier: 2,
+    title: '星轮巨锯 · 八翼齿轮皇',
+    shortName: '星轮巨锯',
+    subtitle: '八翼旋锯弹涡 · 锯齿爆楔冲锋阵',
+    hp: 3850,
+    radius: 58,
+    speed: 78,
+    shieldSegments: 6,
+    phaseThresholds: [0.66, 0.33],
+    accentColor: '#fb7185',
+    accentRgba: [0.98, 0.44, 0.52, 1.0],
+    attackPattern: 'gear_emperor',
+    visualShape: 'gear_emperor',
+    volley: {
+      attackInterval: 2.8,
+      orbCount: 14,
+      orbSpeed: 325,
+      orbRadius: 9.5,
+      orbDamage: 14,
+      orbLife: 3.4,
+      spiralStepRad: 0.28,
+      beamCount: 2,
+      beamTelegraphSec: 0.88,
+      beamLength: 840,
+      beamDamage: 21,
+      sniperSalvoCount: 3,
+      sniperBoltSpeed: 520,
+      phaseTempoBoost: 1.22,
+    },
+    shardReward: 60,
+    isEndless: false,
+  },
+  {
+    id: 'prism_serpent',
+    wave: 9,
+    tier: 3,
+    title: '九节棱蛇 · 多段折光巨兽',
+    shortName: '九节棱蛇',
+    subtitle: '九节游弋折光龙躯 · 螺旋星梭阵列',
+    hp: 7500,
+    radius: 54,
+    speed: 102,
+    shieldSegments: 8,
+    phaseThresholds: [0.66, 0.33],
+    accentColor: '#34d399',
+    accentRgba: [0.2, 0.83, 0.6, 1.0],
+    attackPattern: 'prism_serpent',
+    visualShape: 'prism_serpent',
+    volley: {
+      attackInterval: 2.65,
+      orbCount: 14,
+      orbSpeed: 340,
+      orbRadius: 9.5,
+      orbDamage: 16,
+      orbLife: 3.5,
+      spiralStepRad: 0.48,
+      beamCount: 3,
+      beamTelegraphSec: 0.84,
+      beamLength: 890,
+      beamDamage: 22,
+      sniperSalvoCount: 4,
+      sniperBoltSpeed: 540,
+      phaseTempoBoost: 1.24,
+    },
+    shardReward: 82,
+    isEndless: false,
+  },
+  {
+    id: 'void_tesseract',
+    wave: 12,
+    tier: 4,
+    title: '虚空超立方 · 双重嵌套方阵',
+    shortName: '虚空超立方',
+    subtitle: '四维立方十字光束 · 圣盾幽楔禁卫',
+    hp: 13800,
+    radius: 66,
+    speed: 86,
+    shieldSegments: 10,
+    phaseThresholds: [0.75, 0.5, 0.25],
+    accentColor: '#818cf8',
+    accentRgba: [0.51, 0.55, 0.97, 1.0],
+    attackPattern: 'void_tesseract',
+    visualShape: 'void_tesseract',
+    volley: {
+      attackInterval: 2.48,
+      orbCount: 16,
+      orbSpeed: 360,
+      orbRadius: 10,
+      orbDamage: 18,
+      orbLife: 3.6,
+      spiralStepRad: 0.39,
+      beamCount: 4,
+      beamTelegraphSec: 0.78,
+      beamLength: 940,
+      beamDamage: 25,
+      sniperSalvoCount: 4,
+      sniperBoltSpeed: 560,
+      phaseTempoBoost: 1.25,
+    },
+    shardReward: 112,
+    isEndless: false,
+  },
+];
+
+// Keep CAMPAIGN_BOSSES exported for compatibility
+export const CAMPAIGN_BOSSES: readonly BossDef[] = ALL_BOSS_TEMPLATES.slice(0, 5);
+
+const BOSS_BY_ID: Record<string, BossDef> = Object.fromEntries(
+  ALL_BOSS_TEMPLATES.map((b) => [b.id, b]),
+);
+
+// Tier-appropriate dynamic boss pools for Campaign Waves 3 / 6 / 9 / 12 / 15
+const TIER_BOSS_POOLS: readonly (readonly string[])[] = [
+  ['boss_w3_prism', 'twin_seraph'], // Wave 3
+  ['boss_w6_bulwark', 'gear_emperor'], // Wave 6
+  ['boss_w9_fission', 'prism_serpent'], // Wave 9
+  ['boss_w12_singularity', 'void_tesseract'], // Wave 12
+  ['boss_w15_abyss'], // Wave 15 Finale
 ];
 
 const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -256,6 +447,13 @@ function toRoman(n: number): string {
     return ROMAN_NUMERALS[n - 1];
   }
   return String(n);
+}
+
+function hashSeed(seed: number, salt: number): number {
+  let h = (seed ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
 }
 
 export function isBossWave(waveNumber: number): boolean {
@@ -269,60 +467,72 @@ export function getWavesUntilBoss(waveNumber: number): number {
   return BOSS_WAVE_INTERVAL - (w % BOSS_WAVE_INTERVAL);
 }
 
-export function getBossDefForWave(waveNumber: number): BossDef | null {
+export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | null {
   const w = Math.floor(waveNumber);
   if (!isBossWave(w)) return null;
 
   const bossIndex = Math.floor(w / BOSS_WAVE_INTERVAL) - 1;
-  if (bossIndex < CAMPAIGN_BOSSES.length) {
-    return CAMPAIGN_BOSSES[bossIndex];
+  if (bossIndex < TIER_BOSS_POOLS.length) {
+    const pool = TIER_BOSS_POOLS[bossIndex];
+    const pickIdx = pool.length === 1 ? 0 : hashSeed(runSeed, w * 31 + bossIndex) % pool.length;
+    const base = BOSS_BY_ID[pool[pickIdx]] ?? ALL_BOSS_TEMPLATES[0];
+    return {
+      ...base,
+      wave: w,
+    };
   }
 
-  const extra = bossIndex - (CAMPAIGN_BOSSES.length - 1); // 1 for Wave 18, 2 for Wave 21, ...
-  const template = CAMPAIGN_BOSSES[(extra - 1) % CAMPAIGN_BOSSES.length];
-  const cycle = Math.floor((extra - 1) / CAMPAIGN_BOSSES.length) + 2;
-  const lastCampaign = CAMPAIGN_BOSSES[CAMPAIGN_BOSSES.length - 1];
+  // Wave 18+ Endless: draw varied Bosses across the full 9-Boss pool (no back-to-back repeat!)
+  const extra = bossIndex - (TIER_BOSS_POOLS.length - 1); // 1 for Wave 18, 2 for Wave 21...
+  const totalTemplates = ALL_BOSS_TEMPLATES.length;
+  const startOffset = hashSeed(runSeed, 7919) % totalTemplates;
+  // Coprime stride (4 is coprime to 9) guarantees all 9 bosses appear before cycling!
+  const templateIdx = (startOffset + (extra - 1) * 4) % totalTemplates;
+  const template = ALL_BOSS_TEMPLATES[templateIdx];
+  const cycle = Math.floor((extra - 1) / totalTemplates) + 2;
+  const lastCampaign = BOSS_BY_ID['boss_w15_abyss'];
   const baseVolley = template.volley;
 
   return {
-    id: `boss_w${w}_endless_${extra}`,
+    id: `boss_w${w}_${template.id}_${extra}`,
     wave: w,
-    tier: CAMPAIGN_BOSSES.length + extra,
+    tier: TIER_BOSS_POOLS.length + extra,
     title: `圣渊再临 · ${template.shortName} ${toRoman(cycle)}`,
     shortName: `${template.shortName} ${toRoman(cycle)}`,
     subtitle: `无尽狂潮第 ${w} 波 · ${template.subtitle}`,
-    hp: Math.round(lastCampaign.hp * Math.pow(1.46, extra)),
+    hp: Math.round(lastCampaign.hp * Math.pow(1.44, extra)),
     radius: Math.min(84, template.radius + Math.min(18, extra * 3)),
-    speed: Math.min(130, template.speed + extra * 5),
+    speed: Math.min(134, template.speed + extra * 5),
     shieldSegments: Math.min(16, lastCampaign.shieldSegments + Math.floor(extra * 0.8)),
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: template.accentColor,
     accentRgba: template.accentRgba,
     attackPattern: template.attackPattern,
+    visualShape: template.visualShape,
     volley: {
-      attackInterval: Math.max(1.65, Number((baseVolley.attackInterval - extra * 0.1).toFixed(2))),
+      attackInterval: Math.max(1.62, Number((baseVolley.attackInterval - extra * 0.09).toFixed(2))),
       orbCount: Math.min(26, baseVolley.orbCount + extra * 2),
-      orbSpeed: Math.min(440, baseVolley.orbSpeed + extra * 14),
+      orbSpeed: Math.min(445, baseVolley.orbSpeed + extra * 14),
       orbRadius: baseVolley.orbRadius,
       orbDamage: Math.round(baseVolley.orbDamage + extra * 3),
       orbLife: baseVolley.orbLife,
       spiralStepRad: baseVolley.spiralStepRad,
       beamCount: Math.min(8, Math.max(2, baseVolley.beamCount + Math.floor((extra + 1) * 0.5))),
       beamTelegraphSec: Math.max(0.62, Number((baseVolley.beamTelegraphSec - extra * 0.03).toFixed(2))),
-      beamLength: Math.min(1100, baseVolley.beamLength + extra * 25),
+      beamLength: Math.min(1120, baseVolley.beamLength + extra * 25),
       beamDamage: Math.round(baseVolley.beamDamage + extra * 4),
       sniperSalvoCount: Math.min(7, baseVolley.sniperSalvoCount + Math.floor((extra + 1) * 0.5)),
-      sniperBoltSpeed: Math.min(640, baseVolley.sniperBoltSpeed + extra * 16),
+      sniperBoltSpeed: Math.min(645, baseVolley.sniperBoltSpeed + extra * 16),
       phaseTempoBoost: Math.min(1.42, Number((baseVolley.phaseTempoBoost + extra * 0.03).toFixed(2))),
     },
-    shardReward: lastCampaign.shardReward + extra * 45,
+    shardReward: lastCampaign.shardReward + extra * 48,
     isEndless: true,
   };
 }
 
-export function getWaveConfig(waveNumber: number): WaveConfig {
+export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
   const wave = Math.max(1, Math.floor(waveNumber));
-  const boss = getBossDefForWave(wave);
+  const boss = getBossDefForWave(wave, runSeed);
   const bossWave = boss !== null;
   const chapterIndex = Math.floor((wave - 1) / BOSS_WAVE_INTERVAL);
   const chapterName =
@@ -330,39 +540,55 @@ export function getWaveConfig(waveNumber: number): WaveConfig {
       ? CHAPTER_NAMES[chapterIndex]
       : `无尽狂潮 ${chapterIndex - CHAPTER_NAMES.length + 1}`;
 
-  // Smooth scaling across Campaign Waves 1..15 and Endless Waves 16+
+  // Smooth progressive scaling across Campaign Waves 1..15 and Endless Waves 16+
   const wIdx = wave - 1;
   const endlessExtra = Math.max(0, wave - CAMPAIGN_FINAL_WAVE);
 
-  const durationSec = bossWave ? 0 : Math.min(52, 40 + Math.floor(wIdx * 1.2));
-  const minDurationSec = bossWave ? 0 : Math.min(38, 28 + Math.floor(wIdx * 2.5));
+  const durationSec = bossWave ? 0 : Math.min(52, 38 + Math.floor(wIdx * 1.2));
+  const minDurationSec = bossWave ? 0 : Math.min(38, 26 + Math.floor(wIdx * 2.3));
   const killTarget = bossWave
     ? 0
-    : Math.round(480 + wIdx * 310 + Math.pow(wIdx, 1.5) * 45);
+    : Math.round(440 + wIdx * 300 + Math.pow(wIdx, 1.48) * 42);
 
   const targetCount = Math.min(
     16500,
-    Math.round(520 + wIdx * 380 + Math.pow(wIdx, 1.85) * 32 + endlessExtra * 650),
+    Math.round(480 + wIdx * 370 + Math.pow(wIdx, 1.82) * 30 + endlessExtra * 640),
   );
   const spawnPerSec = Math.min(
     1050,
-    Math.round(78 + wIdx * 26 + Math.pow(wIdx, 1.45) * 4.5 + endlessExtra * 40),
+    Math.round(74 + wIdx * 25 + Math.pow(wIdx, 1.42) * 4.4 + endlessExtra * 38),
   );
-  const wallInterval = Math.max(3.2, Number((7.2 - wIdx * 0.19 - endlessExtra * 0.08).toFixed(2)));
-  const wallCount = Math.min(1300, Math.round(110 + wIdx * 36 + endlessExtra * 55));
+  const wallInterval = Math.max(3.2, Number((7.4 - wIdx * 0.19 - endlessExtra * 0.08).toFixed(2)));
+  const wallCount = Math.min(1300, Math.round(105 + wIdx * 35 + endlessExtra * 55));
 
+  // Smooth approachable start (Wave 1-2) -> steady escalation -> endless ramp
   const enemyHp =
     wave <= CAMPAIGN_FINAL_WAVE
-      ? Math.round(14 + wIdx * 4.2 + Math.pow(wIdx, 1.65) * 0.55)
-      : Math.round(92 * Math.pow(1.16, endlessExtra));
-  const enemySpeed = Math.min(208, Math.round(102 + wIdx * 4.0 + endlessExtra * 3));
+      ? Math.round(13 + wIdx * 4.1 + Math.pow(wIdx, 1.62) * 0.52)
+      : Math.round(90 * Math.pow(1.16, endlessExtra));
+  const enemySpeed = Math.min(210, Math.round(100 + wIdx * 3.9 + endlessExtra * 3));
 
-  const heavyChance = Math.min(0.19, Number((0.05 + wIdx * 0.0075).toFixed(3)));
-  const fastChance = Math.min(0.24, Number((0.11 + wIdx * 0.0075).toFixed(3)));
+  // Core 6 enemies (normalized cleanly so standard swarm always stays healthy)
+  const heavyChance = Math.min(0.11, Number((0.045 + wIdx * 0.0045).toFixed(3)));
+  const fastChance = Math.min(0.15, Number((0.1 + wIdx * 0.004).toFixed(3)));
   const sniperChance =
-    wave <= 1 ? 0.025 : Math.min(0.12, Number((0.035 + (wIdx - 1) * 0.0065).toFixed(3)));
-  const splitterChance = Math.min(0.15, Number((0.05 + wIdx * 0.0055).toFixed(3)));
-  const pulseChance = Math.min(0.13, Number((0.03 + wIdx * 0.0055).toFixed(3)));
+    wave <= 1 ? 0.02 : Math.min(0.08, Number((0.028 + (wIdx - 1) * 0.004).toFixed(3)));
+  const splitterChance = Math.min(0.095, Number((0.042 + wIdx * 0.0038).toFixed(3)));
+  const pulseChance = wave <= 1 ? 0.015 : Math.min(0.08, Number((0.022 + wIdx * 0.0038).toFixed(3)));
+
+  // Smooth progressive unlocking of the 6 brand-new geometric enemy shapes!
+  const stealthKiteChance =
+    wave < 3 ? 0 : Math.min(0.075, Number((0.032 + (wave - 3) * 0.0045).toFixed(3)));
+  const sawChargerChance =
+    wave < 3 ? 0 : Math.min(0.07, Number((0.028 + (wave - 3) * 0.004).toFixed(3)));
+  const aegisPentagonChance =
+    wave < 4 ? 0 : Math.min(0.06, Number((0.024 + (wave - 4) * 0.0035).toFixed(3)));
+  const spiralCrossChance =
+    wave < 5 ? 0 : Math.min(0.065, Number((0.026 + (wave - 5) * 0.004).toFixed(3)));
+  const twinOrbitChance =
+    wave < 6 ? 0 : Math.min(0.058, Number((0.022 + (wave - 6) * 0.0035).toFixed(3)));
+  const octoHiveChance =
+    wave < 7 ? 0 : Math.min(0.05, Number((0.018 + (wave - 7) * 0.003).toFixed(3)));
 
   return {
     wave,
@@ -385,6 +611,12 @@ export function getWaveConfig(waveNumber: number): WaveConfig {
     sniperChance,
     splitterChance,
     pulseChance,
+    stealthKiteChance,
+    aegisPentagonChance,
+    spiralCrossChance,
+    octoHiveChance,
+    sawChargerChance,
+    twinOrbitChance,
     boss,
   };
 }

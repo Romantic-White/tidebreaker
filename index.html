@@ -327,8 +327,8 @@
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
             <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
             <button id="btn-pause-save" class="ghost-btn save-cta-btn" type="button" data-tip="导出当前进度或导入跨设备存档">存档管理</button>
-            <button id="btn-pause-restart" class="ghost-btn" type="button" data-tip="保存本局已获潮晶并重新出征">重新开始本局</button>
-            <button id="btn-pause-title" class="ghost-btn danger-outline" type="button" data-tip="保存本局已获潮晶与战绩并返回首页">保存并返回首页</button>
+            <button id="btn-pause-restart" class="ghost-btn" type="button" data-tip="结算本局潮晶并从第 1 波重新开始">重新开启本局</button>
+            <button id="btn-pause-title" class="ghost-btn danger-outline" type="button" data-tip="结算本局潮晶并返回首页">返回首页</button>
           </div>
         </div>
       </div>
@@ -490,6 +490,19 @@
                 </div>
               </div>
             </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- Custom Prism-Themed Confirmation Modal (Zero Native confirm()) -->
+      <div id="confirm-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <div class="modal-panel confirm-panel">
+          <div id="confirm-eyebrow" class="modal-eyebrow">战术确认 · 潮晶自动结算</div>
+          <h2 id="confirm-title" class="modal-title confirm-title">返回首页</h2>
+          <p id="confirm-body" class="confirm-body"></p>
+          <div class="confirm-actions">
+            <button id="btn-confirm-cancel" class="ghost-btn" type="button">继续战斗</button>
+            <button id="btn-confirm-ok" class="primary-btn confirm-danger-btn" type="button">确认返回首页</button>
           </div>
         </div>
       </div>

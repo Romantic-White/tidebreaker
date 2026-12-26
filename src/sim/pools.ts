@@ -4,7 +4,9 @@ export const MAX_PARTICLES = 16384;
 export const MAX_SHOCKWAVES = 160;
 export const MAX_PICKUPS = 4096;
 export const MAX_TRAILS = 48;
+export const MAX_ENEMY_TETHERS = 256;
 
+// Original 6 + Mite + Sniper
 export const ENEMY_STANDARD = 0; // 游弋方阵 (Square Swarm)
 export const ENEMY_FAST = 1; // 掠袭锋刃 (Dart Striker)
 export const ENEMY_HEAVY = 2; // 重甲壁垒 (Hex Bastion)
@@ -14,7 +16,16 @@ export const ENEMY_PULSE = 5; // 引力脉动环 (Pulse Vortex)
 export const ENEMY_MITE = 6; // 裂变碎屑 (Fast Homing Shard-Mite)
 export const ENEMY_SNIPER = 7; // 棱镜狙击手 (Prism Sniper)
 
+// 6 Brand-New Geometric Enemy Archetypes (12 Total Distinct Shapes!)
+export const ENEMY_STEALTH_KITE = 8; // 隐翼幽楔 (Elongated Kite - Cloaked Burst)
+export const ENEMY_AEGIS_PENTAGON = 9; // 圣盾五棱 (Pentagon - Projects Ally Shield Links)
+export const ENEMY_SPIRAL_CROSS = 10; // 涡轮星梭 (Rotating 4-Blade Cross - Spiral Orbs)
+export const ENEMY_OCTO_HIVE = 11; // 裂巢八面 (Octagon Carrier - Hatches Triangle Swarmers)
+export const ENEMY_SAW_CHARGER = 12; // 锯齿爆楔 (Spiked Star Wheel - Line Charge + Death Ring)
+export const ENEMY_TWIN_ORBIT = 13; // 双星连体 (Twin Linked Diamonds - Orbiting Laser Tether)
+
 export const FLAG_INFECTED = 1;
+export const FLAG_AEGIS_SHIELDED = 2;
 
 export const BULLET_NEEDLE = 0;
 export const BULLET_PIERCE = 1;
@@ -22,6 +33,32 @@ export const BULLET_PIERCE = 1;
 export const PARTICLE_SHARD = 0;
 export const PARTICLE_SPARK = 1;
 export const PARTICLE_GLOW = 2;
+
+export const TETHER_AEGIS = 0; // Pale cyan shield link from Aegis Pentagon to ally
+export const TETHER_TWIN = 1; // Dangerous crimson-magenta laser between Twin Orbit pair
+
+export class EnemyTetherPool {
+  count = 0;
+  readonly x1 = new Float32Array(MAX_ENEMY_TETHERS);
+  readonly y1 = new Float32Array(MAX_ENEMY_TETHERS);
+  readonly x2 = new Float32Array(MAX_ENEMY_TETHERS);
+  readonly y2 = new Float32Array(MAX_ENEMY_TETHERS);
+  readonly kind = new Uint8Array(MAX_ENEMY_TETHERS);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  push(x1: number, y1: number, x2: number, y2: number, kind: number): void {
+    if (this.count >= MAX_ENEMY_TETHERS) return;
+    const i = this.count++;
+    this.x1[i] = x1;
+    this.y1[i] = y1;
+    this.x2[i] = x2;
+    this.y2[i] = y2;
+    this.kind[i] = kind;
+  }
+}
 
 export class EnemyPool {
   count = 0;
@@ -43,8 +80,10 @@ export class EnemyPool {
   readonly infectedDamage = new Float32Array(MAX_ENEMIES);
   readonly infectedGen = new Uint8Array(MAX_ENEMIES);
   readonly colorMix = new Float32Array(MAX_ENEMIES);
-  readonly corePulseTimer = new Float32Array(MAX_ENEMIES); // shared action cooldown (Core pulse / Dart lunge / Pulse orb ring)
-  readonly actionState = new Float32Array(MAX_ENEMIES); // Dart telegraph/lunge timer or Pulse telegraph
+  readonly corePulseTimer = new Float32Array(MAX_ENEMIES); // shared action cooldown
+  readonly actionState = new Float32Array(MAX_ENEMIES); // telegraph/lunge/cloak state
+  readonly partnerId = new Int32Array(MAX_ENEMIES); // linked partner ID for ENEMY_TWIN_ORBIT (-1 if none)
+  readonly aegisTimer = new Float32Array(MAX_ENEMIES); // active ally shield reduction timer
   readonly kind = new Uint8Array(MAX_ENEMIES);
   readonly flags = new Uint8Array(MAX_ENEMIES);
 
@@ -64,6 +103,7 @@ export class EnemyPool {
     colorMix: number,
     angle: number,
     angVel: number,
+    partnerId = -1,
   ): number {
     if (this.count >= MAX_ENEMIES) return -1;
     const i = this.count++;
@@ -91,10 +131,24 @@ export class EnemyPool {
       this.corePulseTimer[i] = 1.4 + Math.random() * 1.6;
     } else if (kind === ENEMY_PULSE) {
       this.corePulseTimer[i] = 2.0 + Math.random() * 1.6;
+    } else if (kind === ENEMY_STEALTH_KITE) {
+      this.corePulseTimer[i] = 1.1 + Math.random() * 1.2;
+    } else if (kind === ENEMY_AEGIS_PENTAGON) {
+      this.corePulseTimer[i] = 0.6 + Math.random() * 0.8;
+    } else if (kind === ENEMY_SPIRAL_CROSS) {
+      this.corePulseTimer[i] = 1.6 + Math.random() * 1.4;
+    } else if (kind === ENEMY_OCTO_HIVE) {
+      this.corePulseTimer[i] = 2.8 + Math.random() * 1.6;
+    } else if (kind === ENEMY_SAW_CHARGER) {
+      this.corePulseTimer[i] = 1.5 + Math.random() * 1.6;
+    } else if (kind === ENEMY_TWIN_ORBIT) {
+      this.corePulseTimer[i] = Math.random() * Math.PI * 2; // orbit phase
     } else {
       this.corePulseTimer[i] = 0;
     }
-    this.actionState[i] = 0;
+    this.actionState[i] = kind === ENEMY_STEALTH_KITE ? 0.25 : 0; // stealth starts cloaked (0.25 alpha)
+    this.partnerId[i] = partnerId;
+    this.aegisTimer[i] = 0;
     this.kind[i] = kind;
     this.flags[i] = 0;
     return i;
@@ -121,6 +175,8 @@ export class EnemyPool {
     this.colorMix[i] = this.colorMix[last];
     this.corePulseTimer[i] = this.corePulseTimer[last];
     this.actionState[i] = this.actionState[last];
+    this.partnerId[i] = this.partnerId[last];
+    this.aegisTimer[i] = this.aegisTimer[last];
     this.kind[i] = this.kind[last];
     this.flags[i] = this.flags[last];
   }
@@ -242,7 +298,6 @@ export class ParticlePool {
     if (this.count < MAX_PARTICLES) {
       i = this.count++;
     } else {
-      // Recycle pseudo-randomly when saturated so bursts stay crisp without allocation
       i = (Math.random() * MAX_PARTICLES) | 0;
     }
     this.x[i] = x;
@@ -365,7 +420,6 @@ export class PickupPool {
 
   spawn(x: number, y: number, vx: number, vy: number, value: number, kind: number): void {
     if (this.count >= MAX_PICKUPS) {
-      // Merge value into an existing nearby slot so XP is never wasted
       const idx = (Math.random() * this.count) | 0;
       if (this.kind[idx] === 0 && kind === 0) {
         this.value[idx] += value;

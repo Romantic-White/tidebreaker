@@ -25,6 +25,21 @@ export type UpgradeId =
   | 'wingmanDrones'
   | 'supernovaSlash'
   | 'critStarburst'
+  // 4 New Base Skills
+  | 'prismBoomerang'
+  | 'prismMortar'
+  | 'mirrorTurret'
+  | 'chronoNova'
+  // 8 Dual-Skill Synergy Fusion Evolutions
+  | 'fusionPermafrostStorm'
+  | 'fusionStellarCollapse'
+  | 'fusionSwarmPrismBurst'
+  | 'fusionSolarBladeTide'
+  | 'fusionStarRingArray'
+  | 'fusionAnnihilationStar'
+  | 'fusionKaleidoBlades'
+  | 'fusionChronoJudgement'
+  // 6 Infinite Overclock Protocols
   | 'infFirepower'
   | 'infHaste'
   | 'infCrit'
@@ -32,20 +47,25 @@ export type UpgradeId =
   | 'infResonance'
   | 'infOverdrive';
 
-export type UpgradeTrack = 'core' | 'support' | 'vfx' | 'infinite';
+export type UpgradeTrack = 'core' | 'support' | 'vfx' | 'fusion' | 'infinite';
 
-export type UpgradeTag = '输出' | '群伤' | '控场' | '生存' | '构筑' | '超频';
+export type UpgradeArchetype = '雷弧' | '极寒' | '光束' | '爆破' | '刃阵' | '弹幕' | '生存';
+
+export type UpgradeTag = UpgradeArchetype | '融合' | '超频';
 
 export interface UpgradeDef {
   readonly id: UpgradeId;
   readonly name: string;
   readonly shortName: string;
   readonly tag: UpgradeTag;
+  readonly archetype: UpgradeArchetype;
   readonly glyph: string;
   readonly track: UpgradeTrack;
   readonly accentColor: string;
   readonly maxLevel: number;
   readonly infinite?: boolean;
+  readonly isFusion?: boolean;
+  readonly fusionPair?: readonly [UpgradeId, UpgradeId];
   readonly getEffectLines: (nextLevel: number) => readonly string[];
   readonly getEffectLine: (nextLevel: number) => string;
   readonly describe: (nextLevel: number) => string;
@@ -76,6 +96,18 @@ export interface ExtendedBuildLevels {
   wingmanDrones: number;
   supernovaSlash: number;
   critStarburst: number;
+  prismBoomerang: number;
+  prismMortar: number;
+  mirrorTurret: number;
+  chronoNova: number;
+  fusionPermafrostStorm: number;
+  fusionStellarCollapse: number;
+  fusionSwarmPrismBurst: number;
+  fusionSolarBladeTide: number;
+  fusionStarRingArray: number;
+  fusionAnnihilationStar: number;
+  fusionKaleidoBlades: number;
+  fusionChronoJudgement: number;
   infFirepower: number;
   infHaste: number;
   infCrit: number;
@@ -110,6 +142,18 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     wingmanDrones: 0,
     supernovaSlash: 0,
     critStarburst: 0,
+    prismBoomerang: 0,
+    prismMortar: 0,
+    mirrorTurret: 0,
+    chronoNova: 0,
+    fusionPermafrostStorm: 0,
+    fusionStellarCollapse: 0,
+    fusionSwarmPrismBurst: 0,
+    fusionSolarBladeTide: 0,
+    fusionStarRingArray: 0,
+    fusionAnnihilationStar: 0,
+    fusionKaleidoBlades: 0,
+    fusionChronoJudgement: 0,
     infFirepower: 0,
     infHaste: 0,
     infCrit: 0,
@@ -144,6 +188,18 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.wingmanDrones = 0;
   target.supernovaSlash = 0;
   target.critStarburst = 0;
+  target.prismBoomerang = 0;
+  target.prismMortar = 0;
+  target.mirrorTurret = 0;
+  target.chronoNova = 0;
+  target.fusionPermafrostStorm = 0;
+  target.fusionStellarCollapse = 0;
+  target.fusionSwarmPrismBurst = 0;
+  target.fusionSolarBladeTide = 0;
+  target.fusionStarRingArray = 0;
+  target.fusionAnnihilationStar = 0;
+  target.fusionKaleidoBlades = 0;
+  target.fusionChronoJudgement = 0;
   target.infFirepower = 0;
   target.infHaste = 0;
   target.infCrit = 0;
@@ -176,7 +232,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'contagion',
     name: '传染脉冲',
     shortName: '传染',
-    tag: '群伤',
+    tag: '雷弧',
+    archetype: '雷弧',
     glyph: '◈',
     track: 'core',
     accentColor: '#ff3df0',
@@ -190,7 +247,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'pierce',
     name: '贯穿极光',
     shortName: '贯穿',
-    tag: '输出',
+    tag: '光束',
+    archetype: '光束',
     glyph: '⟐',
     track: 'core',
     accentColor: '#63f0ff',
@@ -204,7 +262,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'blades',
     name: '旋刃阵列',
     shortName: '旋刃',
-    tag: '群伤',
+    tag: '刃阵',
+    archetype: '刃阵',
     glyph: '✦',
     track: 'core',
     accentColor: '#ff70c8',
@@ -218,7 +277,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'chainAmp',
     name: '连锁共振',
     shortName: '共振',
-    tag: '输出',
+    tag: '雷弧',
+    archetype: '雷弧',
     glyph: '∞',
     track: 'core',
     accentColor: '#ffd166',
@@ -232,7 +292,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'multishot',
     name: '分束齐射',
     shortName: '齐射',
-    tag: '输出',
+    tag: '弹幕',
+    archetype: '弹幕',
     glyph: '⫸',
     track: 'support',
     accentColor: '#ff9f43',
@@ -246,7 +307,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'fireRate',
     name: '高频脉冲',
     shortName: '射速',
-    tag: '输出',
+    tag: '弹幕',
+    archetype: '弹幕',
     glyph: '⚡',
     track: 'support',
     accentColor: '#ffe066',
@@ -260,7 +322,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'dashWave',
     name: '棱镜冲波',
     shortName: '冲波',
-    tag: '控场',
+    tag: '极寒',
+    archetype: '极寒',
     glyph: '»',
     track: 'support',
     accentColor: '#38bdf8',
@@ -275,6 +338,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '引力虹吸',
     shortName: '虹吸',
     tag: '生存',
+    archetype: '生存',
     glyph: '◎',
     track: 'support',
     accentColor: '#2ee6a6',
@@ -289,21 +353,22 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '船体扩容',
     shortName: '船体',
     tag: '生存',
+    archetype: '生存',
     glyph: '✚',
     track: 'support',
     accentColor: '#38ef7d',
     maxLevel: 6,
     getEffectLines: () => [
       `[生命上限] {+25}`,
-      `立即 [生命回复] {+35}`,
-      `[移速] {+10}`,
+      `立即 [生命回复] {+35} · [移速] {+10}`,
     ],
   }),
   makeUpgrade({
     id: 'overdrive',
     name: '深潜反应堆',
     shortName: '深潜',
-    tag: '生存',
+    tag: '弹幕',
+    archetype: '弹幕',
     glyph: '❖',
     track: 'support',
     accentColor: '#ff477e',
@@ -318,6 +383,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '棱镜虹吸核',
     shortName: '吸能',
     tag: '生存',
+    archetype: '生存',
     glyph: '♥',
     track: 'support',
     accentColor: '#34d399',
@@ -331,7 +397,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'armorBreaker',
     name: '碎盾穿甲弹',
     shortName: '碎盾',
-    tag: '输出',
+    tag: '爆破',
+    archetype: '爆破',
     glyph: '⬡',
     track: 'support',
     accentColor: '#fb7185',
@@ -346,6 +413,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '相位折射盾',
     shortName: '折盾',
     tag: '生存',
+    archetype: '生存',
     glyph: '⛨',
     track: 'support',
     accentColor: '#60a5fa',
@@ -356,12 +424,13 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     ],
   }),
 
-  // ==================== 进阶技能 ====================
+  // ==================== 进阶特技（10 原生 + 4 全新） ====================
   makeUpgrade({
     id: 'chainLightning',
     name: '弧光电网',
     shortName: '电弧',
-    tag: '群伤',
+    tag: '雷弧',
+    archetype: '雷弧',
     glyph: '↯',
     track: 'vfx',
     accentColor: '#38e8ff',
@@ -375,7 +444,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'orbitalLaser',
     name: '轨道扫射激光',
     shortName: '激光',
-    tag: '群伤',
+    tag: '光束',
+    archetype: '光束',
     glyph: '✴',
     track: 'vfx',
     accentColor: '#ff3b6b',
@@ -393,7 +463,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'singularity',
     name: '引力奇点黑洞',
     shortName: '黑洞',
-    tag: '控场',
+    tag: '爆破',
+    archetype: '爆破',
     glyph: '◉',
     track: 'vfx',
     accentColor: '#a855f7',
@@ -402,7 +473,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(4.5, 9.5 - lv * 0.9).toFixed(1);
       return [
         `每 {${cd} 秒} 投射 [黑洞] 卷吸四周敌群`,
-        `[引力] 半径 {${toMeters(185 + lv * 28)}} · 结束触发范围 [爆破]`,
+        `[引力] 半径 {${toMeters(185 + lv * 28)}} · 坍缩触发范围 [爆破]`,
       ];
     },
   }),
@@ -410,7 +481,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'homingMissiles',
     name: '追踪棱镜导弹',
     shortName: '导弹',
-    tag: '输出',
+    tag: '爆破',
+    archetype: '爆破',
     glyph: '❖',
     track: 'vfx',
     accentColor: '#ff7b2e',
@@ -428,7 +500,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'frostNova',
     name: '极寒六角冰环',
     shortName: '冰环',
-    tag: '控场',
+    tag: '极寒',
+    archetype: '极寒',
     glyph: '❄',
     track: 'vfx',
     accentColor: '#67e8f9',
@@ -445,7 +518,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'plasmaWake',
     name: '熔光尾迹',
     shortName: '熔尾',
-    tag: '群伤',
+    tag: '爆破',
+    archetype: '爆破',
     glyph: '〰',
     track: 'vfx',
     accentColor: '#ff9e2c',
@@ -459,7 +533,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'splitPrism',
     name: '折射分裂弹',
     shortName: '折射',
-    tag: '输出',
+    tag: '弹幕',
+    archetype: '弹幕',
     glyph: '✧',
     track: 'vfx',
     accentColor: '#f472b6',
@@ -477,7 +552,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'wingmanDrones',
     name: '伴飞浮游子机',
     shortName: '子机',
-    tag: '输出',
+    tag: '光束',
+    archetype: '光束',
     glyph: '◈',
     track: 'vfx',
     accentColor: '#5eead4',
@@ -491,7 +567,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'supernovaSlash',
     name: '超新星月牙斩',
     shortName: '月斩',
-    tag: '群伤',
+    tag: '刃阵',
+    archetype: '刃阵',
     glyph: '☽',
     track: 'vfx',
     accentColor: '#facc15',
@@ -508,7 +585,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'critStarburst',
     name: '会心十字爆星',
     shortName: '爆星',
-    tag: '输出',
+    tag: '雷弧',
+    archetype: '雷弧',
     glyph: '✦',
     track: 'vfx',
     accentColor: '#fde047',
@@ -519,12 +597,228 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     ],
   }),
 
+  // ---- 4 Brand-New Base Skills ----
+  makeUpgrade({
+    id: 'prismBoomerang',
+    name: '量子棱刃',
+    shortName: '棱刃',
+    tag: '刃阵',
+    archetype: '刃阵',
+    glyph: '⟁',
+    track: 'vfx',
+    accentColor: '#38f6ff',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const count = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+      const cd = Math.max(1.2, 2.7 - lv * 0.24).toFixed(1);
+      return [
+        `每 {${cd} 秒} 投出 {${count} 枚} 高速旋转 [棱刃]`,
+        `沿弧线 [贯穿] 折返，往返双段切割敌群`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'prismMortar',
+    name: '星渊重炮',
+    shortName: '重炮',
+    tag: '爆破',
+    archetype: '爆破',
+    glyph: '✺',
+    track: 'vfx',
+    accentColor: '#ff6b4a',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const shells = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+      const cd = Math.max(1.85, 3.8 - lv * 0.32).toFixed(1);
+      return [
+        `每 {${cd} 秒} 向最密集敌群轰击 {${shells} 发} [重炮]`,
+        `落地引爆 {${toMeters(125 + lv * 18)}} 双层 [爆破] 与 [灼烧] 残环`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'mirrorTurret',
+    name: '光棱折镜',
+    shortName: '折镜',
+    tag: '光束',
+    archetype: '光束',
+    glyph: '⬨',
+    track: 'vfx',
+    accentColor: '#7dd3fc',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const turrets = Math.min(4, 1 + Math.floor((lv + 1) / 2));
+      return [
+        `战场部署 {${turrets} 座} 悬浮 [折镜] 节点自动锁敌点射`,
+        `相邻 [折镜] 之间 [折射] 持续 [激光网] 灼烧穿越敌群`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'chronoNova',
+    name: '时停脉波',
+    shortName: '时停',
+    tag: '极寒',
+    archetype: '极寒',
+    glyph: '◔',
+    track: 'vfx',
+    accentColor: '#818cf8',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const cd = Math.max(3.2, 6.4 - lv * 0.6).toFixed(1);
+      const vuln = 22 + lv * 6;
+      return [
+        `每 {${cd} 秒} 绽放 {${toMeters(240 + lv * 36)}} [时停] 震荡环`,
+        `大幅 [减速] 敌群与敌弹，并附加 {+${vuln}%} [易伤]`,
+      ];
+    },
+  }),
+
+  // ==================== 8 大双技协同高阶融合 ====================
+  makeUpgrade({
+    id: 'fusionPermafrostStorm',
+    name: '永冻雷暴',
+    shortName: '永冻雷暴',
+    tag: '融合',
+    archetype: '雷弧',
+    glyph: '⚡',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['chainLightning', 'frostNova'],
+    getEffectLines: () => [
+      `[冰环] 扫过 [冻结] 目标瞬间引落满屏冰蓝连锁 [天雷]`,
+      `对 [冻结] 敌人触发 {200%} 碎冰 [双倍爆伤]`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionStellarCollapse',
+    name: '恒星坍缩',
+    shortName: '恒星坍缩',
+    tag: '融合',
+    archetype: '光束',
+    glyph: '☀',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['singularity', 'orbitalLaser'],
+    getEffectLines: () => [
+      `[黑洞] 持续向四周扫射旋转双轨歼星 [激光]`,
+      `奇点坍缩瞬间引爆大范围恒星 [爆破]`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionSwarmPrismBurst',
+    name: '蜂群棱爆',
+    shortName: '蜂群棱爆',
+    tag: '融合',
+    archetype: '爆破',
+    glyph: '❖',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['homingMissiles', 'splitPrism'],
+    getEffectLines: () => [
+      `[导弹] 命中后裂变 {4 枚} [折射] 追踪棱弹继续索敌`,
+      `次级棱弹命中同样触发范围 [溅射] 伤害`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionSolarBladeTide',
+    name: '烈阳刃潮',
+    shortName: '烈阳刃潮',
+    tag: '融合',
+    archetype: '刃阵',
+    glyph: '☽',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['supernovaSlash', 'plasmaWake'],
+    getEffectLines: () => [
+      `[月牙斩] 进化为双层巨幅烈阳斩击，伤害与宽度大幅提升`,
+      `斩波掠过之处燃起持久 [灼烧] [火带]`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionStarRingArray',
+    name: '星环机阵',
+    shortName: '星环机阵',
+    tag: '融合',
+    archetype: '光束',
+    glyph: '✦',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['wingmanDrones', 'blades'],
+    getEffectLines: () => [
+      `[浮游机] 与 [旋刃] 之间连结持续高能 [激光网] 切线`,
+      `环绕战舰形成高速绞杀光幕，持续切割近身敌群`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionAnnihilationStar',
+    name: '湮灭链星',
+    shortName: '湮灭链星',
+    tag: '融合',
+    archetype: '雷弧',
+    glyph: '✴',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['critStarburst', 'contagion'],
+    getEffectLines: () => [
+      `暴击 [爆星] 自动向周边扩散 [传染] 标记`,
+      `[殉爆] 击破目标时再次引爆二次连锁超新星 [爆破]`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionKaleidoBlades',
+    name: '万花折刃',
+    shortName: '万花折刃',
+    tag: '融合',
+    archetype: '刃阵',
+    glyph: '⟁',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['prismBoomerang', 'mirrorTurret'],
+    getEffectLines: () => [
+      `[棱刃] 掠过 [折镜] 节点时 [折射] 分裂 {3 道} [贯穿] [激光]`,
+      `大幅扩大斩击覆盖面并提升棱刃折返伤害`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionChronoJudgement',
+    name: '震荡天罚',
+    shortName: '震荡天罚',
+    tag: '融合',
+    archetype: '极寒',
+    glyph: '✺',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['prismMortar', 'chronoNova'],
+    getEffectLines: () => [
+      `[时停] 脉波扩散时向受困敌群连落 {3 发} 共振 [重炮]`,
+      `受 [易伤] 目标承受额外 {+40%} 重炮 [爆破] 伤害`,
+    ],
+  }),
+
   // ==================== 无限超频协议（永不封顶） ====================
   makeUpgrade({
     id: 'infFirepower',
     name: '无尽火力超频',
     shortName: '火力超频',
     tag: '超频',
+    archetype: '弹幕',
     glyph: '❖',
     track: 'infinite',
     accentColor: '#ff5d8f',
@@ -540,6 +834,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '无尽极速超频',
     shortName: '极速超频',
     tag: '超频',
+    archetype: '弹幕',
     glyph: '⚡',
     track: 'infinite',
     accentColor: '#ffd166',
@@ -555,6 +850,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '无尽会心超频',
     shortName: '会心超频',
     tag: '超频',
+    archetype: '雷弧',
     glyph: '✦',
     track: 'infinite',
     accentColor: '#fde047',
@@ -570,6 +866,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '无尽装甲超频',
     shortName: '装甲超频',
     tag: '超频',
+    archetype: '生存',
     glyph: '✚',
     track: 'infinite',
     accentColor: '#36f2b4',
@@ -585,6 +882,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '无尽棱镜增幅',
     shortName: '棱镜超频',
     tag: '超频',
+    archetype: '光束',
     glyph: '◈',
     track: 'infinite',
     accentColor: '#c084fc',
@@ -600,6 +898,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     name: '无尽过载超频',
     shortName: '过载超频',
     tag: '超频',
+    archetype: '爆破',
     glyph: '✦',
     track: 'infinite',
     accentColor: '#ff70c8',
@@ -614,7 +913,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'choiceExpand',
     name: '多维协议槽',
     shortName: '协议槽',
-    tag: '构筑',
+    tag: '生存',
+    archetype: '生存',
     glyph: '⊞',
     track: 'support',
     accentColor: '#38f6ff',
@@ -632,6 +932,8 @@ export const VFX_UPGRADE_IDS: readonly UpgradeId[] = UPGRADE_DEFS.filter((u) => 
   (u) => u.id,
 );
 
+export const FUSION_UPGRADE_DEFS: readonly UpgradeDef[] = UPGRADE_DEFS.filter((u) => u.isFusion);
+
 export const INFINITE_UPGRADE_IDS: readonly UpgradeId[] = UPGRADE_DEFS.filter((u) => u.infinite).map(
   (u) => u.id,
 );
@@ -639,3 +941,53 @@ export const INFINITE_UPGRADE_IDS: readonly UpgradeId[] = UPGRADE_DEFS.filter((u
 export const UPGRADE_MAP: Record<UpgradeId, UpgradeDef> = Object.fromEntries(
   UPGRADE_DEFS.map((u) => [u.id, u]),
 ) as Record<UpgradeId, UpgradeDef>;
+
+export interface FusionHint {
+  readonly fusionId: UpgradeId;
+  readonly fusionName: string;
+  readonly partnerId: UpgradeId;
+  readonly partnerName: string;
+}
+
+/**
+ * Returns true if the player owns both halves of a fusion evolution and hasn't picked the fusion yet.
+ */
+export function isFusionUnlocked(fusionId: UpgradeId, build: ExtendedBuildLevels): boolean {
+  const def = UPGRADE_MAP[fusionId];
+  if (!def.isFusion || !def.fusionPair) return false;
+  if (build[fusionId] >= def.maxLevel) return false;
+  const [a, b] = def.fusionPair;
+  return build[a] >= 1 && build[b] >= 1;
+}
+
+/**
+ * If candidate `id` is Half B of a fusion pair and the player ALREADY owns Half A (and doesn't own the fusion yet),
+ * returns the fusion callout hint (`✦ 可与「Half A」融合 → Fusion Name`).
+ */
+export function getFusionHintForCandidate(
+  id: UpgradeId,
+  build: ExtendedBuildLevels,
+): FusionHint | null {
+  for (let i = 0; i < FUSION_UPGRADE_DEFS.length; i++) {
+    const f = FUSION_UPGRADE_DEFS[i];
+    if (!f.fusionPair || build[f.id] > 0) continue;
+    const [a, b] = f.fusionPair;
+    if (id === a && build[b] >= 1) {
+      return {
+        fusionId: f.id,
+        fusionName: f.name,
+        partnerId: b,
+        partnerName: UPGRADE_MAP[b].name,
+      };
+    }
+    if (id === b && build[a] >= 1) {
+      return {
+        fusionId: f.id,
+        fusionName: f.name,
+        partnerId: a,
+        partnerName: UPGRADE_MAP[a].name,
+      };
+    }
+  }
+  return null;
+}

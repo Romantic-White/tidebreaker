@@ -30,10 +30,11 @@ const SHAPE_ORB = 10.0;
 const SHAPE_PLUME = 12.0;
 const SHAPE_HALO = 13.0;
 
-// Extended WebGL2 INST_FRAG shape IDs (14..16) — see VFX_EXTRA_SDF_GLSL below
+// Extended WebGL2 INST_FRAG shape IDs (14..16 + 26) — see VFX_EXTRA_SDF_GLSL below
 export const VFX_SHAPE_HEX_RING = 14.0;
 export const VFX_SHAPE_CRESCENT = 15.0;
 export const VFX_SHAPE_STARBURST = 16.0;
+export const VFX_SHAPE_BOOMERANG = 26.0;
 
 /**
  * Drop-in GLSL snippet to append right after the `// 13:` block in `INST_FRAG` inside `src/render/webglRenderer.ts`.
@@ -544,6 +545,106 @@ export function pushVfxInstances(
     // Tight starburst core glow
     pushInstance(x, y, sc * 1.05, sc * 1.05, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.22);
   }
+
+  // 11. NEW SKILL 1: Quantum Prism Boomerangs (量子棱刃)
+  const bm = vfx.boomerangs;
+  for (let i = 0; i < bm.count; i++) {
+    const x = bm.x[i];
+    const y = bm.y[i];
+    const dia = bm.radius[i] * 2.15;
+    pushInstance(x, y, dia * 1.25, dia * 1.25, 0, SHAPE_GLOW, 0, 0, 0.22, 0.94, 1.0, 0.28);
+    pushInstance(x, y, dia, dia, bm.spin[i], VFX_SHAPE_BOOMERANG, 1.0, 0.25, 0.32, 0.96, 1.0, 0.98);
+    pushInstance(x, y, dia * 0.72, dia * 0.72, -bm.spin[i] * 1.3, SHAPE_RING, 0.09, 0, 0.85, 0.98, 1.0, 0.52);
+  }
+
+  // 12. NEW SKILL 2: Star-Abyss Mortar Shells & Burning Scorch Zones (星渊重炮)
+  const mZones = vfx.mortarZones;
+  for (let i = 0; i < mZones.count; i++) {
+    const t = mZones.life[i] / mZones.maxLife[i];
+    const dia = mZones.radius[i] * 2.0;
+    const isChrono = mZones.isChrono[i] !== 0;
+    const r = isChrono ? 0.55 : 1.0;
+    const g = isChrono ? 0.58 : 0.42;
+    const b = isChrono ? 1.0 : 0.18;
+    pushInstance(mZones.x[i], mZones.y[i], dia, dia, 0, SHAPE_RING, 0.07, 0, r, g, b, t * 0.72);
+    pushInstance(
+      mZones.x[i],
+      mZones.y[i],
+      dia * 0.78,
+      dia * 0.78,
+      simTime * 1.4 + i,
+      SHAPE_HALO,
+      0,
+      0,
+      1.0,
+      isChrono ? 0.78 : 0.74,
+      isChrono ? 1.0 : 0.3,
+      t * 0.5,
+    );
+    pushInstance(mZones.x[i], mZones.y[i], dia * 0.65, dia * 0.65, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.18);
+  }
+
+  const mShells = vfx.mortarShells;
+  for (let i = 0; i < mShells.count; i++) {
+    const prog = mShells.progress[i];
+    const tx = mShells.targetX[i];
+    const ty = mShells.targetY[i];
+    const rad = mShells.blastRadius[i];
+    const isChrono = mShells.isChrono[i] !== 0;
+    const r = isChrono ? 0.58 : 1.0;
+    const g = isChrono ? 0.64 : 0.48;
+    const b = isChrono ? 1.0 : 0.24;
+
+    // Ground impact preview ring tightening toward detonation
+    pushInstance(tx, ty, rad * 2.0, rad * 2.0, 0, SHAPE_RING, 0.04, 0, r, g, b, 0.26 + prog * 0.48);
+    pushInstance(tx, ty, rad * 2.0 * (1 - prog * 0.8), rad * 2.0 * (1 - prog * 0.8), simTime * 3, SHAPE_HALO, 0, 0, 1.0, 0.88, 0.48, 0.45 + prog * 0.4);
+    // Arcing star-core shell in flight
+    pushInstance(mShells.x[i], mShells.y[i], 30, 30, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.1, 0.4, 1.0, 0.92, 0.55, 0.98);
+    pushInstance(mShells.x[i], mShells.y[i], 38, 38, 0, SHAPE_GLOW, 0, 0, r, g, b, 0.55);
+  }
+
+  // 13. NEW SKILL 3: Mirror Turrets & Refracted Laser Lattice / Fusion Beams (光棱折镜 + 融合激光)
+  const mBeams = vfx.mirrorBeams;
+  for (let i = 0; i < mBeams.count; i++) {
+    const t = mBeams.life[i] / mBeams.maxLife[i];
+    const x1 = mBeams.x1[i];
+    const y1 = mBeams.y1[i];
+    const x2 = mBeams.x2[i];
+    const y2 = mBeams.y2[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 2) continue;
+    const ang = Math.atan2(dy, dx);
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const w = mBeams.width[i];
+    pushInstance(mx, my, dist + 8, w * 2.1 * t, ang, SHAPE_BEAM, 0, 0, mBeams.r[i], mBeams.g[i], mBeams.b[i], t * 0.86);
+    pushInstance(mx, my, dist + 2, w * 0.72 * t, ang, SHAPE_BEAM, 0, 0, 0.96, 0.99, 1.0, t);
+  }
+
+  const turrets = vfx.mirrorTurrets;
+  for (let i = 0; i < turrets.count; i++) {
+    const x = turrets.x[i];
+    const y = turrets.y[i];
+    const ang = turrets.angle[i];
+    const pFlash = turrets.pulse[i];
+    pushInstance(x, y, 42, 42, -ang, SHAPE_HALO, 0, 0, 0.48, 0.88, 1.0, 0.55 + pFlash * 0.35);
+    pushInstance(x, y, 24, 24, ang, SHAPE_CRYSTAL, 1.0, pFlash * 0.7, 0.58, 0.94, 1.0, 0.98);
+    pushInstance(x, y, 12, 12, -ang * 2, SHAPE_DIAMOND, 0, pFlash, 1.0, 0.98, 0.9, 0.95);
+  }
+
+  // 14. NEW SKILL 4: Chrono Nova Time-Dilation Rings (时停脉波)
+  const cNovas = vfx.chronoNovas;
+  for (let i = 0; i < cNovas.count; i++) {
+    const t = cNovas.life[i] / cNovas.maxLife[i];
+    const rad = cNovas.radius[i];
+    const x = cNovas.x[i];
+    const y = cNovas.y[i];
+    pushInstance(x, y, rad * 2.02, rad * 2.02, 0, SHAPE_RING, 0.065, 0, 0.52, 0.58, 1.0, t * 0.92);
+    pushInstance(x, y, rad * 1.76, rad * 1.76, cNovas.rot[i], SHAPE_HALO, 0, 0, 0.42, 0.92, 1.0, t * 0.72);
+    pushInstance(x, y, rad * 1.1, rad * 1.1, -cNovas.rot[i] * 1.5, VFX_SHAPE_HEX_RING, 0.08, 0.2, 0.68, 0.56, 1.0, t * 0.48);
+  }
 }
 
 // ==================== Canvas2D Fallback Renderer (Full Visual Parity) ====================
@@ -821,6 +922,111 @@ export function renderVfxCanvas2D(
     ctx.fillStyle = rgbStr(1.0, 0.98, 0.9, t * 0.85);
     drawStarburstPath(ctx, sb.x[i], sb.y[i], sb.scale[i] * 0.56, -sb.rot[i] + Math.PI * 0.25);
     ctx.fill();
+  }
+
+  // 11. Quantum Prism Boomerangs
+  const bm = vfx.boomerangs;
+  for (let i = 0; i < bm.count; i++) {
+    ctx.save();
+    ctx.translate(bm.x[i], bm.y[i]);
+    ctx.rotate(bm.spin[i]);
+    const r = bm.radius[i];
+    ctx.strokeStyle = 'rgba(72,248,255,0.95)';
+    ctx.fillStyle = 'rgba(56,246,255,0.34)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 12. Star-Abyss Mortar Zones & Shells
+  const mZones = vfx.mortarZones;
+  for (let i = 0; i < mZones.count; i++) {
+    const t = mZones.life[i] / mZones.maxLife[i];
+    const isChrono = mZones.isChrono[i] !== 0;
+    ctx.strokeStyle = isChrono ? rgbStr(0.55, 0.6, 1.0, t * 0.72) : rgbStr(1.0, 0.44, 0.2, t * 0.72);
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(mZones.x[i], mZones.y[i], mZones.radius[i], 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const mShells = vfx.mortarShells;
+  for (let i = 0; i < mShells.count; i++) {
+    const prog = mShells.progress[i];
+    ctx.strokeStyle = rgbStr(1.0, 0.52, 0.24, 0.28 + prog * 0.5);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(mShells.targetX[i], mShells.targetY[i], mShells.blastRadius[i], 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,224,130,0.96)';
+    ctx.beginPath();
+    ctx.arc(mShells.x[i], mShells.y[i], 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 13. Mirror Turrets & Refracted Laser Lattice
+  const mBeams = vfx.mirrorBeams;
+  for (let i = 0; i < mBeams.count; i++) {
+    const t = mBeams.life[i] / mBeams.maxLife[i];
+    ctx.strokeStyle = rgbStr(mBeams.r[i], mBeams.g[i], mBeams.b[i], t * 0.88);
+    ctx.lineWidth = mBeams.width[i] * t;
+    ctx.beginPath();
+    ctx.moveTo(mBeams.x1[i], mBeams.y1[i]);
+    ctx.lineTo(mBeams.x2[i], mBeams.y2[i]);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(0.96, 1.0, 1.0, t * 0.95);
+    ctx.lineWidth = Math.max(1.5, mBeams.width[i] * 0.34 * t);
+    ctx.stroke();
+  }
+
+  const turrets = vfx.mirrorTurrets;
+  for (let i = 0; i < turrets.count; i++) {
+    ctx.save();
+    ctx.translate(turrets.x[i], turrets.y[i]);
+    ctx.rotate(turrets.angle[i]);
+    ctx.strokeStyle = 'rgba(125,228,255,0.95)';
+    ctx.fillStyle = 'rgba(86,210,255,0.34)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(0, 11);
+    ctx.lineTo(-14, 0);
+    ctx.lineTo(0, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 14. Chrono Novas
+  const cNovas = vfx.chronoNovas;
+  for (let i = 0; i < cNovas.count; i++) {
+    const t = cNovas.life[i] / cNovas.maxLife[i];
+    ctx.strokeStyle = rgbStr(0.52, 0.58, 1.0, t * 0.92);
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(cNovas.x[i], cNovas.y[i], cNovas.radius[i], 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(0.45, 0.94, 1.0, t * 0.68);
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.arc(cNovas.x[i], cNovas.y[i], cNovas.radius[i] * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   ctx.restore();

@@ -1,17 +1,24 @@
 import { RGBA, ThemePalette } from '../config/themes.ts';
 import {
   BULLET_PIERCE,
+  ENEMY_AEGIS_PENTAGON,
   ENEMY_CORE,
   ENEMY_FAST,
   ENEMY_HEAVY,
   ENEMY_MITE,
+  ENEMY_OCTO_HIVE,
   ENEMY_PULSE,
+  ENEMY_SAW_CHARGER,
   ENEMY_SNIPER,
+  ENEMY_SPIRAL_CROSS,
   ENEMY_SPLITTER,
+  ENEMY_STEALTH_KITE,
+  ENEMY_TWIN_ORBIT,
   FLAG_INFECTED,
   PARTICLE_GLOW,
   PARTICLE_SHARD,
   PARTICLE_SPARK,
+  TETHER_TWIN,
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
@@ -147,23 +154,76 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.translate(x, y);
       ctx.rotate(e.angle[i]);
       if (kind === ENEMY_CORE) {
+        const bossCol = sim.activeBossDef ? sim.activeBossDef.accentColor : colCore;
+        const bossShape = sim.activeBossDef ? sim.activeBossDef.visualShape : 'hex_core';
         ctx.fillStyle = darkFillStr(theme.coreOuter, 0.18, 0.92);
-        ctx.strokeStyle = colCore;
+        ctx.strokeStyle = bossCol;
         ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          const hx = Math.cos(a) * sz * 0.84;
-          const hy = Math.sin(a) * sz * 0.84;
-          if (k === 0) ctx.moveTo(hx, hy);
-          else ctx.lineTo(hx, hy);
+
+        if (bossShape === 'prism_serpent' && sim.bossSerpentCount === 9) {
+          ctx.restore();
+          ctx.save();
+          ctx.strokeStyle = bossCol;
+          ctx.fillStyle = 'rgba(18, 52, 42, 0.92)';
+          ctx.lineWidth = 3.2;
+          for (let s = 8; s >= 0; s--) {
+            const frac = 1 - s / 9;
+            const r = sz * (0.28 + 0.42 * frac);
+            ctx.beginPath();
+            ctx.arc(sim.bossSerpentX[s], sim.bossSerpentY[s], r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (bossShape === 'twin_seraph') {
+          const orb = sz * 0.52;
+          ctx.beginPath();
+          ctx.moveTo(-orb, 0);
+          ctx.lineTo(orb, 0);
+          ctx.stroke();
+          for (const sign of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(sign * orb + sz * 0.45, 0);
+            ctx.lineTo(sign * orb, sz * 0.36);
+            ctx.lineTo(sign * orb - sz * 0.45, 0);
+            ctx.lineTo(sign * orb, -sz * 0.36);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (bossShape === 'gear_emperor') {
+          ctx.beginPath();
+          for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            const r = (k & 1) === 0 ? sz * 0.94 : sz * 0.66;
+            const gx = Math.cos(a) * r;
+            const gy = Math.sin(a) * r;
+            if (k === 0) ctx.moveTo(gx, gy);
+            else ctx.lineTo(gx, gy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (bossShape === 'void_tesseract') {
+          ctx.strokeRect(-sz * 0.78, -sz * 0.78, sz * 1.56, sz * 1.56);
+          ctx.rotate(Math.PI * 0.25);
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.strokeRect(-sz * 0.56, -sz * 0.56, sz * 1.12, sz * 1.12);
+        } else {
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * sz * 0.84;
+            const hy = Math.sin(a) * sz * 0.84;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = rgbaStr(theme.coreInner, 0.9);
+          const innerSz = sz * 0.44 * (0.45 + 0.55 * hpFrac);
+          ctx.fillRect(-innerSz * 0.5, -innerSz * 0.5, innerSz, innerSz);
         }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = rgbaStr(theme.coreInner, 0.9);
-        const innerSz = sz * 0.44 * (0.45 + 0.55 * hpFrac);
-        ctx.fillRect(-innerSz * 0.5, -innerSz * 0.5, innerSz, innerSz);
       } else {
         const infected = (e.flags[i] & FLAG_INFECTED) !== 0;
         const flash = e.hitFlash[i] > 0.3;
@@ -306,6 +366,86 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.beginPath();
           ctx.arc(0, 0, half * 0.26, 0, Math.PI * 2);
           ctx.fill();
+        } else if (kind === ENEMY_STEALTH_KITE) {
+          ctx.globalAlpha = Math.max(0.24, Math.min(1, e.actionState[i] || 0.28));
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(148,184,255,0.96)';
+          ctx.fillStyle = 'rgba(32,46,84,0.88)';
+          ctx.beginPath();
+          ctx.moveTo(half * 1.45, 0);
+          ctx.lineTo(half * 0.2, half * 0.72);
+          ctx.lineTo(-half * 1.25, 0);
+          ctx.lineTo(half * 0.2, -half * 0.72);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_AEGIS_PENTAGON) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(98,242,255,0.98)';
+          ctx.fillStyle = 'rgba(18,52,66,0.92)';
+          ctx.beginPath();
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * Math.PI * 2;
+            const px = Math.cos(a) * half * 1.12;
+            const py = Math.sin(a) * half * 1.12;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_SPIRAL_CROSS) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(255,158,62,0.98)';
+          ctx.fillStyle = 'rgba(64,34,14,0.92)';
+          ctx.lineWidth = 3.0;
+          ctx.beginPath();
+          ctx.moveTo(-half * 1.15, 0);
+          ctx.lineTo(half * 1.15, 0);
+          ctx.moveTo(0, -half * 1.15);
+          ctx.lineTo(0, half * 1.15);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_OCTO_HIVE) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(78,245,164,0.98)';
+          ctx.fillStyle = 'rgba(16,54,36,0.92)';
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            const ox = Math.cos(a) * half * 1.14;
+            const oy = Math.sin(a) * half * 1.14;
+            if (k === 0) ctx.moveTo(ox, oy);
+            else ctx.lineTo(ox, oy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_SAW_CHARGER) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(255,72,92,0.98)';
+          ctx.fillStyle = 'rgba(66,18,24,0.92)';
+          ctx.beginPath();
+          for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            const r = (k & 1) === 0 ? half * 1.24 : half * 0.78;
+            const sx = Math.cos(a) * r;
+            const sy = Math.sin(a) * r;
+            if (k === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_TWIN_ORBIT) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(255,88,210,0.98)';
+          ctx.fillStyle = 'rgba(62,18,54,0.92)';
+          ctx.beginPath();
+          ctx.moveTo(half * 1.28, 0);
+          ctx.lineTo(0, half * 0.88);
+          ctx.lineTo(-half * 1.28, 0);
+          ctx.lineTo(0, -half * 0.88);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
         } else {
           ctx.fillRect(-half, -half, sz, sz);
           ctx.strokeRect(-half, -half, sz, sz);
@@ -313,6 +453,23 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fillStyle = strokeCol;
           ctx.fillRect(-pip * 0.5, -pip * 0.5, pip, pip);
         }
+      }
+      ctx.restore();
+    }
+
+    // Enemy Tethers (Aegis Shield Links + Twin Orbit Dangerous Laser Links)
+    const tethers = sim.enemyTethers;
+    if (tethers.count > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < tethers.count; i++) {
+        const isTwin = tethers.kind[i] === TETHER_TWIN;
+        ctx.strokeStyle = isTwin ? 'rgba(255,46,158,0.9)' : 'rgba(108,240,255,0.65)';
+        ctx.lineWidth = isTwin ? 4.5 : 2.4;
+        ctx.beginPath();
+        ctx.moveTo(tethers.x1[i], tethers.y1[i]);
+        ctx.lineTo(tethers.x2[i], tethers.y2[i]);
+        ctx.stroke();
       }
       ctx.restore();
     }

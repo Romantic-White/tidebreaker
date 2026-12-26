@@ -25,14 +25,18 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   潮晶: 'hp',
 
   电弧: 'arc',
+  天雷: 'arc',
   连锁: 'arc',
   贯穿: 'arc',
   破甲: 'arc',
   浮游机: 'arc',
   护盾: 'arc',
   协议: 'arc',
+  棱刃: 'arc',
+  折镜: 'arc',
 
   激光: 'laser',
+  激光网: 'laser',
   过载: 'laser',
   旋刃: 'laser',
   折射: 'laser',
@@ -41,10 +45,14 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   殉爆: 'contagion',
 
   冰环: 'frost',
+  冻结: 'frost',
   减速: 'frost',
+  时停: 'frost',
 
   灼烧: 'fire',
+  火带: 'fire',
   导弹: 'fire',
+  重炮: 'fire',
   溅射: 'fire',
   尾迹: 'fire',
   齐射: 'fire',
@@ -52,6 +60,7 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   黑洞: 'void',
   引力: 'void',
   爆破: 'void',
+  易伤: 'void',
 
   暴击率: 'crit',
   暴击伤害: 'crit',
@@ -61,6 +70,8 @@ const KEYWORD_TONES: Record<string, KeywordTone> = {
   全伤害: 'crit',
   技能威力: 'crit',
   超频: 'crit',
+  融合: 'crit',
+  双倍爆伤: 'crit',
 
   移速: 'speed',
   冲刺: 'speed',

@@ -137,7 +137,7 @@ export class LeaderboardModalController {
       empty.innerHTML = `
         <div class="lb-empty-glyph">◈</div>
         <div class="lb-empty-title">暂无战绩记录</div>
-        <div class="lb-empty-sub">完成一局突围或暂停保存返回首页后，个人最佳战绩与完整构筑将自动收录于此。</div>
+        <div class="lb-empty-sub">完成一局突围或暂停返回首页后，个人最佳战绩与完整构筑将自动收录于此。</div>
       `;
       this.listEl.appendChild(empty);
       return;

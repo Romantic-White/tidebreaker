@@ -1,17 +1,25 @@
 import { ThemePalette } from '../config/themes.ts';
 import {
   BULLET_PIERCE,
+  ENEMY_AEGIS_PENTAGON,
   ENEMY_CORE,
   ENEMY_FAST,
   ENEMY_HEAVY,
   ENEMY_MITE,
+  ENEMY_OCTO_HIVE,
   ENEMY_PULSE,
+  ENEMY_SAW_CHARGER,
   ENEMY_SNIPER,
+  ENEMY_SPIRAL_CROSS,
   ENEMY_SPLITTER,
+  ENEMY_STEALTH_KITE,
+  ENEMY_TWIN_ORBIT,
+  FLAG_AEGIS_SHIELDED,
   FLAG_INFECTED,
   PARTICLE_GLOW,
   PARTICLE_SHARD,
   PARTICLE_SPARK,
+  TETHER_TWIN,
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { PostProcessPipeline, PostProcessState } from './postProcess.ts';
@@ -85,6 +93,11 @@ const SHAPE_LIGHT_NEEDLE = 17.0;
 const SHAPE_ENEMY_LASER = 18.0;
 const SHAPE_ENEMY_BOLT = 19.0;
 const SHAPE_HEX_SHIELD = 20.0;
+const SHAPE_KITE = 21.0;
+const SHAPE_PENTAGON = 22.0;
+const SHAPE_SPIRAL_CROSS = 23.0;
+const SHAPE_OCTAGON = 24.0;
+const SHAPE_SAW_STAR = 25.0;
 
 const BG_VERT = `#version 300 es
 precision highp float;
@@ -676,7 +689,7 @@ void main() {
     return;
   }
 
-  if (shape > 19.5) {
+  if (shape > 19.5 && shape < 20.5) {
     // 20: Crisp Heavy Enemy Hexagonal Energy Shield Border (param = hpFrac 0.12..1.0, flash = hit flare)
     vec2 a = abs(v_uv);
     float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
@@ -696,6 +709,125 @@ void main() {
     if (alpha < 0.012) discard;
     vec3 shieldCol = mix(v_color.rgb, vec3(0.55, 0.94, 1.0), 0.25 + flash * 0.38);
     vec3 c = shieldCol * ((1.02 + flash * 0.55) * scanShimmer) + vec3(0.95, 0.98, 1.0) * (vertexNode * 0.42 + flash * 0.45);
+    fragColor = vec4(c, alpha);
+    return;
+  }
+
+  if (shape > 20.5 && shape < 21.5) {
+    // 21: Elongated Stealth Kite (+X prow, long swept tail toward -X)
+    float x = v_uv.x;
+    float ay = abs(v_uv.y);
+    float front = (x + 0.18) * 0.85 + ay * 1.15 - 1.0;
+    float rear = (-x - 0.18) * 0.52 + ay * 1.15 - 0.52;
+    float d = max(front, rear);
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    float outerAA = smoothstep(0.0, 0.06, edgeDist);
+    float stroke = 1.0 - smoothstep(0.14, 0.24, edgeDist);
+    float spine = smoothstep(0.06, 0.015, ay) * smoothstep(-0.78, 0.65, x);
+    vec3 fillCol = v_color.rgb * 0.22 + vec3(0.02, 0.02, 0.04);
+    vec3 c = mix(fillCol, v_color.rgb * 1.25 + vec3(0.28), clamp(stroke + spine * 0.72, 0.0, 1.0));
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 21.5 && shape < 22.5) {
+    // 22: Armored Regular Pentagon (Aegis Shield Bastion)
+    float ang = atan(v_uv.y, v_uv.x);
+    float sector = 1.25663706; // 2*PI/5
+    float localA = mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5;
+    float pent = length(v_uv) * cos(localA) / 0.8;
+    if (pent > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.9, pent);
+    float stroke = smoothstep(0.72, 0.82, pent);
+    float innerRing = smoothstep(0.42, 0.48, pent) * (1.0 - smoothstep(0.54, 0.6, pent));
+    float core = smoothstep(0.26, 0.14, pent);
+    vec3 fillCol = v_color.rgb * 0.2 + vec3(0.015, 0.03, 0.045);
+    vec3 c = fillCol;
+    c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.35), clamp(innerRing * 0.88 + core * 0.9, 0.0, 1.0));
+    c = mix(c, v_color.rgb * 1.28 + vec3(0.26), stroke);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 22.5 && shape < 23.5) {
+    // 23: Rotating 4-Blade Spiral Cross / Turbine Shuriken
+    vec2 a = abs(v_uv);
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float armX = max(a.x - 0.96, a.y - mix(0.24, 0.08, a.x));
+    float armY = max(a.y - 0.96, a.x - mix(0.24, 0.08, a.y));
+    float hub = r - 0.36;
+    float d = min(min(armX, armY), hub);
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    float outerAA = smoothstep(0.0, 0.05, edgeDist);
+    float stroke = 1.0 - smoothstep(0.08, 0.14, edgeDist);
+    float core = smoothstep(0.22, 0.08, r);
+    vec3 fillCol = v_color.rgb * 0.25 + vec3(0.02, 0.02, 0.035);
+    vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.26), stroke);
+    c = mix(c, vec3(1.0, 0.96, 0.88), core * 0.9);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 23.5 && shape < 24.5) {
+    // 24: Armored Octagon Hive Carrier (8-sided fortress + glowing honeycomb core)
+    vec2 a = abs(v_uv);
+    float oct = max(max(a.x, a.y), (a.x + a.y) * 0.70710678) / 0.94;
+    if (oct > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.91, oct);
+    float stroke = smoothstep(0.75, 0.84, oct);
+    float innerOct = smoothstep(0.46, 0.52, oct) * (1.0 - smoothstep(0.57, 0.63, oct));
+    float hiveCells = smoothstep(0.18, 0.07, length(fract(v_uv * 2.4 + 0.5) - 0.5)) * smoothstep(0.55, 0.2, oct);
+    vec3 fillCol = v_color.rgb * 0.2 + vec3(0.015, 0.028, 0.024);
+    vec3 c = fillCol;
+    c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.35), clamp(innerOct * 0.85 + hiveCells * 0.85, 0.0, 1.0));
+    c = mix(c, v_color.rgb * 1.24 + vec3(0.24), stroke);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 24.5 && shape < 25.5) {
+    // 25: Spiked 8-Tooth Saw Star Wheel (Saw Charger & Gear Emperor Boss)
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float ang = atan(v_uv.y, v_uv.x);
+    float tooth = 0.72 + 0.28 * pow(max(0.0, cos(ang * 8.0) * 0.5 + 0.5), 1.6);
+    float d = r - tooth;
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    float outerAA = smoothstep(0.0, 0.055, edgeDist);
+    float stroke = 1.0 - smoothstep(0.11, 0.19, edgeDist);
+    float innerRing = smoothstep(0.38, 0.44, r) * (1.0 - smoothstep(0.49, 0.55, r));
+    float core = smoothstep(0.24, 0.1, r);
+    vec3 fillCol = v_color.rgb * 0.22 + vec3(0.03, 0.015, 0.02);
+    vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.3), clamp(stroke + innerRing * 0.85, 0.0, 1.0));
+    c = mix(c, vec3(1.0, 0.92, 0.72), core * 0.95);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 25.5 && shape < 26.5) {
+    // 26: 3-Blade Quantum Prism Boomerang (spinning luminous triangular prism blade)
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float ang = atan(v_uv.y, v_uv.x);
+    float sector = 2.0943951; // 2*PI/3
+    float localA = mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5;
+    float tri = r * cos(localA) / 0.52;
+    float innerCut = smoothstep(0.3, 0.52, r);
+    float blade = smoothstep(1.0, 0.84, tri) * innerCut;
+    float centerHub = smoothstep(0.26, 0.1, r);
+    float alpha = v_color.a * clamp(blade + centerHub, 0.0, 1.0);
+    if (alpha < 0.02) discard;
+    float rim = smoothstep(0.65, 0.92, tri) * blade;
+    vec3 c = v_color.rgb * (1.25 + rim * 0.5) + vec3(1.0) * (rim * 0.65 + centerHub * 0.85);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -1074,8 +1206,10 @@ export class WebGL2Renderer implements IRenderer {
       const hpParam = hpRatio < 0.12 ? 0.12 : hpRatio > 1.0 ? 1.0 : hpRatio;
 
       if (kind === ENEMY_CORE) {
-        // Multi-layered armored rotating Wave Boss fortress
+        // Multi-layered armored rotating Wave Boss fortress (9 distinct Boss silhouettes!)
         const bossCol = sim.activeBossDef ? sim.activeBossDef.accentRgba : co;
+        const bossShape = sim.activeBossDef ? sim.activeBossDef.visualShape : 'hex_core';
+
         // Outer protective ring + rotating shield segment ring when shields remain
         this.pushInstance(x, y, sz * 2.38, sz * 2.38, 0, 3.0, 0.08, 0, bossCol[0], bossCol[1], bossCol[2], 0.56);
         if (sim.bossShieldSegments > 0) {
@@ -1094,51 +1228,100 @@ export class WebGL2Renderer implements IRenderer {
             0.72,
           );
         }
-        // Rotating outer hexagonal fortress armor
-        this.pushInstance(
-          x,
-          y,
-          sz * 1.66,
-          sz * 1.66,
-          eang[i],
-          8.0,
-          hpParam * wireSign,
-          flash,
-          bossCol[0],
-          bossCol[1],
-          bossCol[2],
-          0.98,
-        );
-        // Counter-rotating inner citadel square
-        this.pushInstance(
-          x,
-          y,
-          sz * 0.98,
-          sz * 0.98,
-          -eang[i] * 1.4,
-          0.0,
-          hpParam,
-          flash,
-          ci[0],
-          ci[1],
-          ci[2],
-          0.96,
-        );
-        // Health-proportional inner crystal core
-        this.pushInstance(
-          x,
-          y,
-          sz * 0.5 * (0.42 + 0.58 * hpParam),
-          sz * 0.5 * (0.42 + 0.58 * hpParam),
-          eang[i] * 2.2,
-          5.0,
-          0.0,
-          flash,
-          ci[0],
-          ci[1],
-          ci[2],
-          1.0,
-        );
+
+        if (bossShape === 'twin_seraph') {
+          // 双子圣核 · 双菱镜像: Twin orbiting mirrored diamond cores + luminous connecting bridge
+          const orbR = sz * 0.54;
+          const ox = Math.cos(eang[i] * 1.4) * orbR;
+          const oy = Math.sin(eang[i] * 1.4) * orbR;
+          this.pushInstance(x, y, orbR * 2.1, 14, eang[i] * 1.4, 2.0, 0, flash, bossCol[0], bossCol[1], bossCol[2], 0.92);
+          this.pushInstance(x + ox, y + oy, sz * 0.96, sz * 0.78, eang[i] * 1.4, 9.0, hpParam * wireSign, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x - ox, y - oy, sz * 0.96, sz * 0.78, eang[i] * 1.4 + Math.PI, 9.0, hpParam * wireSign, flash, ci[0], ci[1], ci[2], 0.98);
+          this.pushInstance(x, y, sz * 0.42, sz * 0.42, -eang[i] * 2.0, 5.0, 0, flash, 1.0, 0.98, 0.92, 1.0);
+        } else if (bossShape === 'prism_serpent') {
+          // 九节棱蛇 · 多段折光巨兽: 9 articulated refracting segments tapering from head to tail!
+          const segCount = sim.bossSerpentCount;
+          for (let s = segCount - 1; s >= 1; s--) {
+            const frac = 1 - s / Math.max(1, segCount);
+            const segSz = sz * (0.48 + 0.62 * frac);
+            const segAng = Math.atan2(
+              sim.bossSerpentY[s - 1] - sim.bossSerpentY[s],
+              sim.bossSerpentX[s - 1] - sim.bossSerpentX[s],
+            );
+            this.pushInstance(
+              sim.bossSerpentX[s],
+              sim.bossSerpentY[s],
+              segSz * 1.15,
+              segSz * 0.85,
+              segAng,
+              9.0,
+              hpParam * wireSign,
+              flash * 0.7,
+              bossCol[0] * (0.7 + 0.3 * frac),
+              bossCol[1],
+              bossCol[2] * (0.65 + 0.35 * frac),
+              0.94,
+            );
+          }
+          // Armored serpent head crest
+          this.pushInstance(x, y, sz * 1.48, sz * 1.08, eang[i], 7.0, hpParam * wireSign, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 0.62, sz * 0.62, -eang[i] * 2.0, 5.0, 0, flash, ci[0], ci[1], ci[2], 1.0);
+        } else if (bossShape === 'gear_emperor') {
+          // 星轮巨锯 · 八翼旋转齿轮皇: Colossal counter-rotating 8-tooth spiked saw wheels!
+          this.pushInstance(x, y, sz * 1.88, sz * 1.88, eang[i] * 1.9, SHAPE_SAW_STAR, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.24, sz * 1.24, -eang[i] * 2.6, SHAPE_SAW_STAR, hpParam, flash, ci[0], ci[1], ci[2], 0.94);
+          this.pushInstance(x, y, sz * 0.66, sz * 0.66, eang[i], 8.0, hpParam, flash, 1.0, 0.85, 0.42, 0.98);
+        } else if (bossShape === 'void_tesseract') {
+          // 虚空超立方 · 双重嵌套方阵: Dual nested counter-rotating hypercube frames + inner core!
+          this.pushInstance(x, y, sz * 1.72, sz * 1.72, eang[i] * 0.85, 0.0, -hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.22, sz * 1.22, eang[i] * 0.85 + Math.PI * 0.25, 0.0, -hpParam, flash, 0.45, 0.92, 1.0, 0.95);
+          this.pushInstance(x, y, sz * 0.78, sz * 0.78, -eang[i] * 1.6, 0.0, hpParam, flash, ci[0], ci[1], ci[2], 0.96);
+          this.pushInstance(x, y, sz * 0.42, sz * 0.42, eang[i] * 2.4, 5.0, 0, flash, 1.0, 0.95, 1.0, 1.0);
+        } else {
+          // Classic multi-layered Hex Fortress Bosses
+          this.pushInstance(
+            x,
+            y,
+            sz * 1.66,
+            sz * 1.66,
+            eang[i],
+            8.0,
+            hpParam * wireSign,
+            flash,
+            bossCol[0],
+            bossCol[1],
+            bossCol[2],
+            0.98,
+          );
+          this.pushInstance(
+            x,
+            y,
+            sz * 0.98,
+            sz * 0.98,
+            -eang[i] * 1.4,
+            0.0,
+            hpParam,
+            flash,
+            ci[0],
+            ci[1],
+            ci[2],
+            0.96,
+          );
+          this.pushInstance(
+            x,
+            y,
+            sz * 0.5 * (0.42 + 0.58 * hpParam),
+            sz * 0.5 * (0.42 + 0.58 * hpParam),
+            eang[i] * 2.2,
+            5.0,
+            0.0,
+            flash,
+            ci[0],
+            ci[1],
+            ci[2],
+            1.0,
+          );
+        }
         continue;
       }
 
@@ -1286,6 +1469,49 @@ export class WebGL2Renderer implements IRenderer {
         continue;
       }
 
+      if (kind === ENEMY_STEALTH_KITE) {
+        // 7. 隐翼幽楔 (Stealth Kite): elongated semi-transparent kite that uncloaks on dash
+        const cloakAlpha = Math.max(0.24, Math.min(1.0, e.actionState[i] || 0.28));
+        const col = infected ? pi : ([0.58, 0.72, 1.0, cloakAlpha] as const);
+        this.pushInstance(x, y, sz * 1.56, sz * 0.92, eang[i], SHAPE_KITE, hpParam, flash, col[0], col[1], col[2], cloakAlpha);
+        continue;
+      }
+
+      if (kind === ENEMY_AEGIS_PENTAGON) {
+        // 8. 圣盾五棱 (Aegis Pentagon): cyan-white armored pentagon projecting ally shields
+        const col = infected ? pi : ([0.38, 0.95, 1.0, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.22, sz * 1.22, eang[i], SHAPE_PENTAGON, hpParam, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
+      if (kind === ENEMY_SPIRAL_CROSS) {
+        // 9. 涡轮星梭 (Spiral Cross): rotating 4-blade turbine cross
+        const col = infected ? pi : ([1.0, 0.62, 0.24, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.28, sz * 1.28, eang[i], SHAPE_SPIRAL_CROSS, hpParam, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
+      if (kind === ENEMY_OCTO_HIVE) {
+        // 10. 裂巢八面 (Octo Hive): thick-armored octagon brood carrier
+        const col = infected ? pi : ([0.3, 0.96, 0.64, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.2, sz * 1.2, eang[i], SHAPE_OCTAGON, hpParam, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
+      if (kind === ENEMY_SAW_CHARGER) {
+        // 11. 锯齿爆楔 (Saw Charger): spiked star wheel
+        const col = infected ? pi : ([1.0, 0.28, 0.36, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.28, sz * 1.28, eang[i], SHAPE_SAW_STAR, hpParam, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
+      if (kind === ENEMY_TWIN_ORBIT) {
+        // 12. 双星连体 (Twin Orbit): paired crimson-magenta crystal diamonds
+        const col = infected ? pi : ([1.0, 0.34, 0.82, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.32, sz * 0.96, eang[i], 9.0, hpParam * wireSign, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
       const m = emix[i];
       const r = p1[0] + (p2[0] - p1[0]) * m;
       const g = p1[1] + (p2[1] - p1[1]) * m;
@@ -1333,31 +1559,61 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(x, y, sz, sz, sim.simTime * 2.5 + i, 5.0, 0, 0, r, g, b, isHeal ? 0.86 : 0.56);
     }
 
-    // Heavy Enemy Crisp Hexagonal Energy Shield Borders (ENEMY_HEAVY)
+    // Heavy Enemy Crisp Hexagonal Energy Shield Borders + Aegis-Shielded Ally Halos
     for (let i = 0; i < eCount; i++) {
-      if (ekind[i] !== ENEMY_HEAVY) continue;
+      const k = ekind[i];
+      const isAegisBuffed = (eflags[i] & FLAG_AEGIS_SHIELDED) !== 0;
+      if (k !== ENEMY_HEAVY && !isAegisBuffed) continue;
       const x = ex[i];
       const y = ey[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const sz = esize[i];
-      const hpRatio = Math.max(0.12, Math.min(1.0, ehp[i] / emaxHp[i]));
-      const infected = (eflags[i] & FLAG_INFECTED) !== 0;
-      const sc = infected ? pi : ph;
-      const flash = eflash[i];
-      this.pushInstance(
-        x,
-        y,
-        sz * 1.44,
-        sz * 1.44,
-        -eang[i] * 0.65 + sim.simTime * 0.9,
-        SHAPE_HEX_SHIELD,
-        hpRatio,
-        flash,
-        sc[0],
-        sc[1],
-        sc[2],
-        0.58 + flash * 0.3,
-      );
+      if (k === ENEMY_HEAVY) {
+        const hpRatio = Math.max(0.12, Math.min(1.0, ehp[i] / emaxHp[i]));
+        const infected = (eflags[i] & FLAG_INFECTED) !== 0;
+        const sc = infected ? pi : ph;
+        const flash = eflash[i];
+        this.pushInstance(
+          x,
+          y,
+          sz * 1.44,
+          sz * 1.44,
+          -eang[i] * 0.65 + sim.simTime * 0.9,
+          SHAPE_HEX_SHIELD,
+          hpRatio,
+          flash,
+          sc[0],
+          sc[1],
+          sc[2],
+          0.58 + flash * 0.3,
+        );
+      } else {
+        this.pushInstance(x, y, sz * 1.48, sz * 1.48, 0, 3.0, 0.08, 0, 0.45, 0.95, 1.0, 0.62);
+      }
+    }
+
+    // Enemy Tethers: Aegis Pentagon Pale-Cyan Shield Links + Twin Orbit Dangerous Laser Links
+    const tethers = sim.enemyTethers;
+    for (let i = 0; i < tethers.count; i++) {
+      const x1 = tethers.x1[i];
+      const y1 = tethers.y1[i];
+      const x2 = tethers.x2[i];
+      const y2 = tethers.y2[i];
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) continue;
+      const ang = Math.atan2(dy, dx);
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5;
+      if (tethers.kind[i] === TETHER_TWIN) {
+        // Dangerous Twin Orbit crimson-magenta beam
+        this.pushInstance(mx, my, dist, 11.5, ang, 2.0, 0, 0, 1.0, 0.18, 0.62, 0.88);
+        this.pushInstance(mx, my, dist, 4.2, ang, 2.0, 0, 0, 1.0, 0.88, 0.96, 0.96);
+      } else {
+        // Aegis Pentagon pale-cyan shield tether
+        this.pushInstance(mx, my, dist, 6.4, ang, 2.0, 0, 0, 0.42, 0.94, 1.0, 0.62);
+      }
     }
 
     // Player Ghost Trails (crisp thin dash-only afterimages — zero muddy normal-flight smear)
