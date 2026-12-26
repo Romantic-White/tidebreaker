@@ -30,11 +30,12 @@ const SHAPE_ORB = 10.0;
 const SHAPE_PLUME = 12.0;
 const SHAPE_HALO = 13.0;
 
-// Extended WebGL2 INST_FRAG shape IDs (14..16 + 26) — see VFX_EXTRA_SDF_GLSL below
+// Extended WebGL2 INST_FRAG shape IDs (14..16 + 26..27) — see VFX_EXTRA_SDF_GLSL below
 export const VFX_SHAPE_HEX_RING = 14.0;
 export const VFX_SHAPE_CRESCENT = 15.0;
 export const VFX_SHAPE_STARBURST = 16.0;
 export const VFX_SHAPE_BOOMERANG = 26.0;
+export const VFX_SHAPE_PHOTON_WAVE = 27.0;
 
 /**
  * Drop-in GLSL snippet to append right after the `// 13:` block in `INST_FRAG` inside `src/render/webglRenderer.ts`.
@@ -129,6 +130,7 @@ export function pushVfxInstances(
   theme: ThemePalette,
   simTime: number,
   pushInstance: PushInstanceFn,
+  lightWaveStrength = 1.0,
 ): void {
   // 1. Plasma Wake Nodes & Connecting Molten Ribbons
   const wake = vfx.plasmaWake;
@@ -671,6 +673,128 @@ export function pushVfxInstances(
     pushInstance(x, y, rad * 1.76, rad * 1.76, cNovas.rot[i], SHAPE_HALO, 0, 0, 0.42, 0.92, 1.0, t * 0.72);
     pushInstance(x, y, rad * 1.1, rad * 1.1, -cNovas.rot[i] * 1.5, VFX_SHAPE_HEX_RING, 0.08, 0.2, 0.68, 0.56, 1.0, t * 0.48);
   }
+
+  // 15. Expanding Multi-Harmonic Optical Photon Wavefronts (光子波动环)
+  if (lightWaveStrength > 0.01) {
+    const pw = vfx.photonWaves;
+    const lwGain = Math.min(1.25, lightWaveStrength);
+    for (let i = 0; i < pw.count; i++) {
+      const t = pw.life[i] / pw.maxLife[i];
+      const rad = pw.radius[i];
+      const alpha = Math.pow(t, 1.15) * 0.88 * lwGain;
+      pushInstance(
+        pw.x[i],
+        pw.y[i],
+        rad * 2.04,
+        rad * 2.04,
+        simTime * 0.45 + i,
+        VFX_SHAPE_PHOTON_WAVE,
+        pw.harmonics[i],
+        t,
+        pw.r[i] * 1.25,
+        pw.g[i] * 1.25,
+        pw.b[i] * 1.25,
+        Math.min(1.0, alpha),
+      );
+    }
+  }
+
+  // 16. MEGA SKILL 1: Prism Meteors (棱镜光雨 — orbital light pillar + tightening caustic ring)
+  const meteors = vfx.prismMeteors;
+  for (let i = 0; i < meteors.count; i++) {
+    const prog = meteors.progress[i];
+    const x = meteors.x[i];
+    const y = meteors.y[i];
+    const rad = meteors.radius[i];
+    const isStorm = meteors.isStorm[i] !== 0;
+    const h = meteors.hue[i] * Math.PI * 2;
+    const r = isStorm ? 0.52 : 0.7 + 0.3 * Math.cos(h);
+    const g = isStorm ? 0.94 : 0.65 + 0.35 * Math.cos(h + 2.1);
+    const b = isStorm ? 1.0 : 0.72 + 0.28 * Math.cos(h + 4.2);
+
+    // Ground impact ring & tightening inner lock ring
+    pushInstance(x, y, rad * 2.0, rad * 2.0, 0, SHAPE_RING, 0.045, 0, r * 1.2, g * 1.2, b * 1.2, 0.3 + prog * 0.58);
+    const lockDia = rad * 2.0 * (1.0 - prog * 0.86);
+    pushInstance(x, y, lockDia, lockDia, simTime * 4 + i, VFX_SHAPE_HEX_RING, 0.12, prog, 1.0, 0.95, 0.75, 0.45 + prog * 0.5);
+
+    // Descending orbital prismatic meteor pillar!
+    const fallHeight = (1.0 - prog) * 520;
+    const my = y - fallHeight;
+    const pillarLen = 190 + prog * 140;
+    const pillarW = (18 + prog * 22) * (isStorm ? 1.25 : 1.0);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen, pillarW, Math.PI * 0.5, SHAPE_BEAM, 1.0, 0, r * 1.45, g * 1.45, b * 1.5, 0.86);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen * 0.88, pillarW * 0.42, Math.PI * 0.5, SHAPE_BEAM, 0, 0, 1.9, 1.92, 1.95, 0.96);
+    pushInstance(x, my, 42 + prog * 28, 42 + prog * 28, simTime * 10 + i, VFX_SHAPE_STARBURST, 1.2, 0.4, r * 1.3, g * 1.3, b * 1.3, 0.96);
+  }
+
+  // 17. MEGA SKILL 2: Resonance Rings (脉冲共鸣环 — multi-harmonic sweeping wavefronts)
+  const rr = vfx.resonanceRings;
+  for (let i = 0; i < rr.count; i++) {
+    const t = rr.life[i] / rr.maxLife[i];
+    const rad = rr.radius[i];
+    const isTide = rr.isHarmonicTide[i] !== 0;
+    const r = isTide ? 0.52 : 0.28;
+    const g = isTide ? 0.78 : 0.96;
+    const b = 1.0;
+    pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, isTide ? 4.5 : 3.2, t, r * 1.35, g * 1.35, b * 1.4, t * 0.94);
+    pushInstance(rr.x[i], rr.y[i], rad * 1.96, rad * 1.96, 0, SHAPE_RING, 0.055, 0, 1.0, 0.92, 0.52, t * 0.68);
+  }
+
+  // 18. MEGA SKILL 3: Spectrum Cannon Beams (折射光谱炮 — wide full-screen prismatic rainbow beam)
+  const spec = vfx.spectrumBeams;
+  for (let i = 0; i < spec.count; i++) {
+    const t = spec.life[i] / spec.maxLife[i];
+    const x1 = spec.x1[i];
+    const y1 = spec.y1[i];
+    const x2 = spec.x2[i];
+    const y2 = spec.y2[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 4) continue;
+    const ang = Math.atan2(dy, dx);
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const w = spec.width[i] * (0.35 + 0.65 * t);
+    const offset = w * 0.42;
+
+    // Split RGB spectral parallel rails + wide violet sheath + blinding HDR white core!
+    pushInstance(mx + nx * offset, my + ny * offset, dist + 16, w * 1.25, ang, SHAPE_BEAM, 1.0, 0, 1.45, 0.32, 0.85, t * 0.72);
+    pushInstance(mx - nx * offset, my - ny * offset, dist + 16, w * 1.25, ang, SHAPE_BEAM, 1.0, 0, 0.28, 1.38, 1.55, t * 0.72);
+    pushInstance(mx, my, dist + 12, w * 1.55, ang, SHAPE_BEAM, 1.0, 0, 1.35, 1.15, 0.42, t * 0.78);
+    pushInstance(mx, my, dist + 4, w * 0.55, ang, SHAPE_BEAM, 0, 0, 2.0, 2.0, 2.0, t);
+    pushInstance(x1, y1, w * 2.8, w * 2.8, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.3, 0.5, 1.0, 0.96, 0.82, t);
+  }
+
+  // 19. MEGA SKILL 4: Aurora Ribbon (光子极光带 — multi-hued flowing plasma ribbon)
+  const an = vfx.auroraNodes;
+  for (let i = 0; i < an.count; i++) {
+    const t = an.life[i] / an.maxLife[i];
+    const x = an.x[i];
+    const y = an.y[i];
+    const rad = an.radius[i] * (0.62 + 0.38 * t);
+    const h = an.hue[i] * Math.PI * 2;
+    const r = 0.58 + 0.42 * Math.cos(h);
+    const g = 0.72 + 0.28 * Math.cos(h + 2.09);
+    const b = 0.75 + 0.25 * Math.cos(h + 4.18);
+
+    pushInstance(x, y, rad * 1.2, rad * 1.2, simTime * 2.5 + i, SHAPE_DIAMOND, 0, 0, r * 1.25, g * 1.25, b * 1.35, t * 0.62);
+    if (i > 0) {
+      const px = an.x[i - 1];
+      const py = an.y[i - 1];
+      const dx = x - px;
+      const dy = y - py;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > 16 && dSq < 110 * 110) {
+        const dist = Math.sqrt(dSq);
+        const ang = Math.atan2(dy, dx);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.92, ang, SHAPE_BEAM, 1.0, 0, r * 1.3, g * 1.35, b * 1.4, t * 0.76);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 6, rad * 0.28, ang, SHAPE_BEAM, 0, 0, 1.65, 1.85, 1.9, t * 0.82);
+      }
+    }
+  }
 }
 
 // ==================== Canvas2D Fallback Renderer (Full Visual Parity) ====================
@@ -718,9 +842,12 @@ export function renderVfxCanvas2D(
   vfx: VfxSystemManager,
   theme: ThemePalette,
   simTime: number,
+  vfxOpacity = 1.0,
+  lightWaveStrength = 1.0,
 ): void {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.max(0.15, Math.min(1.0, vfxOpacity));
 
   // 1. Plasma Wake
   const wake = vfx.plasmaWake;
@@ -1067,6 +1194,98 @@ export function renderVfxCanvas2D(
     ctx.arc(cNovas.x[i], cNovas.y[i], cNovas.radius[i] * 0.85, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+
+  // 15. Expanding Multi-Harmonic Optical Photon Wavefronts
+  if (lightWaveStrength > 0.01) {
+    const pw = vfx.photonWaves;
+    const lwGain = Math.min(1.2, lightWaveStrength);
+    for (let i = 0; i < pw.count; i++) {
+      const t = pw.life[i] / pw.maxLife[i];
+      const rad = pw.radius[i];
+      const a = Math.min(1, t * 0.82 * lwGain);
+      ctx.strokeStyle = rgbStr(pw.r[i], pw.g[i], pw.b[i], a);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(pw.x[i], pw.y[i], rad, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgbStr(0.42, 0.96, 1.0, a * 0.52);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(pw.x[i], pw.y[i], rad * 0.84, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgbStr(1.0, 0.88, 0.45, a * 0.36);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(pw.x[i], pw.y[i], rad * 0.68, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // 16. Prism Meteors
+  const meteors = vfx.prismMeteors;
+  for (let i = 0; i < meteors.count; i++) {
+    const prog = meteors.progress[i];
+    const x = meteors.x[i];
+    const y = meteors.y[i];
+    const rad = meteors.radius[i];
+    ctx.strokeStyle = rgbStr(1.0, 0.74, 0.36, 0.35 + prog * 0.55);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const my = y - (1.0 - prog) * 480;
+    ctx.strokeStyle = rgbStr(0.55, 0.95, 1.0, 0.9);
+    ctx.lineWidth = 10 + prog * 10;
+    ctx.beginPath();
+    ctx.moveTo(x, my - 180);
+    ctx.lineTo(x, my);
+    ctx.stroke();
+  }
+
+  // 17. Resonance Rings
+  const rr = vfx.resonanceRings;
+  for (let i = 0; i < rr.count; i++) {
+    const t = rr.life[i] / rr.maxLife[i];
+    ctx.strokeStyle = rgbStr(0.32, 0.96, 1.0, t * 0.92);
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(rr.x[i], rr.y[i], rr.radius[i], 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 18. Spectrum Beams
+  const spec = vfx.spectrumBeams;
+  for (let i = 0; i < spec.count; i++) {
+    const t = spec.life[i] / spec.maxLife[i];
+    ctx.strokeStyle = rgbStr(0.95, 0.52, 1.0, t * 0.78);
+    ctx.lineWidth = spec.width[i] * t;
+    ctx.beginPath();
+    ctx.moveTo(spec.x1[i], spec.y1[i]);
+    ctx.lineTo(spec.x2[i], spec.y2[i]);
+    ctx.stroke();
+    ctx.strokeStyle = rgbStr(1.0, 1.0, 1.0, t);
+    ctx.lineWidth = Math.max(3, spec.width[i] * 0.35 * t);
+    ctx.stroke();
+  }
+
+  // 19. Aurora Ribbon
+  const an = vfx.auroraNodes;
+  for (let i = 1; i < an.count; i++) {
+    const dx = an.x[i] - an.x[i - 1];
+    const dy = an.y[i] - an.y[i - 1];
+    if (dx * dx + dy * dy > 110 * 110) continue;
+    const t = an.life[i] / an.maxLife[i];
+    const h = an.hue[i] * Math.PI * 2;
+    ctx.strokeStyle = rgbStr(0.55 + 0.45 * Math.cos(h), 0.72 + 0.28 * Math.cos(h + 2.1), 0.75 + 0.25 * Math.cos(h + 4.2), t * 0.78);
+    ctx.lineWidth = an.radius[i] * 0.55 * t;
+    ctx.beginPath();
+    ctx.moveTo(an.x[i - 1], an.y[i - 1]);
+    ctx.lineTo(an.x[i], an.y[i]);
+    ctx.stroke();
   }
 
   ctx.restore();

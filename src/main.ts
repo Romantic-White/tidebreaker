@@ -1,6 +1,15 @@
 import './styles.css';
 import { SoundSynth } from './audio/synth.ts';
 import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
+import {
+  ChallengeId,
+  computeChallengeModifiers,
+  getHullDef,
+  HullId,
+  loadActiveChallenges,
+  loadSelectedHull,
+  syncMilestoneUnlockedHulls,
+} from './config/challenges.ts';
 import { MetaUpgradeId } from './config/metaUpgrades.ts';
 import { applyThemeCss, THEMES } from './config/themes.ts';
 import {
@@ -14,6 +23,18 @@ import { createRenderer } from './render/renderer.ts';
 import { renderSharePoster } from './render/sharePoster.ts';
 import { GameSimulation, InputState } from './sim/simulation.ts';
 import {
+  flushCodex,
+  getCodexEntryLabel,
+  getCodexProgress,
+  recordBossEncounter,
+  recordBossKill,
+  recordEnemyEncounter,
+  recordEnemyKill,
+  recordUpgradePicked,
+  recordUpgradeSeen,
+  seedCodexFromLeaderboard,
+} from './storage/codex.ts';
+import {
   createRunId,
   getLeaderboardRank,
   LeaderboardRunEntry,
@@ -25,6 +46,7 @@ import {
   computeMetaBonuses,
   loadMeta,
   purchaseMetaUpgrade,
+  saveMeta,
 } from './storage/meta.ts';
 import {
   commitRunStats,
@@ -36,6 +58,14 @@ import {
 } from './storage/records.ts';
 import { SavePayloadData } from './storage/saveTransfer.ts';
 import {
+  loadVisualSettings,
+  saveVisualSettings,
+  VISUAL_PRESETS,
+  VisualSettings,
+} from './storage/visualSettings.ts';
+import { ChallengeLoadoutSnapshot, ChallengeModal } from './ui/challengeModal.ts';
+import { CodexModal } from './ui/codexModal.ts';
+import {
   formatNumber,
   formatTime,
   HudController,
@@ -45,6 +75,7 @@ import {
 import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { setRichText } from './ui/richText.ts';
 import { SaveModalController } from './ui/saveModal.ts';
+import { SettingsModal } from './ui/settingsModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 
 function main(): void {
@@ -53,19 +84,96 @@ function main(): void {
 
   let records = loadRecords();
   let metaState = loadMeta();
+  let visualSettings: VisualSettings = loadVisualSettings();
   let themeIndex = records.themeIndex;
   let currentTheme = THEMES[themeIndex];
   applyThemeCss(currentTheme);
 
+  // Seed Codex gently from saved Top-50 runs & sync milestone hulls
+  seedCodexFromLeaderboard(loadLeaderboard());
+  syncMilestoneUnlockedHulls({
+    totalKills: records.totalKills,
+    bestKills: metaState.bestKills,
+    bestWave: metaState.bestWave,
+    bestBosses: metaState.bestBosses,
+  });
+  let selectedHull: HullId = loadSelectedHull();
+  let activeChallenges: ChallengeId[] = loadActiveChallenges();
+
   const audio = new SoundSynth(records.muted);
   const sim = new GameSimulation(audio, currentTheme);
   sim.setWalletShards(metaState.shards);
+  sim.setScreenShakeScale(visualSettings.screenShake);
+  sim.setRunLoadout(selectedHull, activeChallenges);
+  renderer.setVisualSettings(visualSettings);
 
   const hud = new HudController();
   const metaHub = new MetaHubController();
   const leaderboardModal = new LeaderboardModalController();
   const saveModal = new SaveModalController();
+  let autoPausedByModal = false;
+  let syncOverlaysRef = (): void => {};
+
+  const codexModal = new CodexModal({
+    onClose: () => {
+      if (autoPausedByModal && sim.mode === 'paused') {
+        autoPausedByModal = false;
+        sim.mode = 'playing';
+      }
+      syncOverlaysRef();
+    },
+  });
+  const settingsModal = new SettingsModal({
+    onChange: (nextSettings, nextIntensity) => {
+      applyLiveVisualSettings(nextSettings, nextIntensity);
+    },
+    onClose: () => {
+      if (autoPausedByModal && sim.mode === 'paused') {
+        autoPausedByModal = false;
+        sim.mode = 'playing';
+      }
+      syncOverlaysRef();
+    },
+  });
+  const challengeModal = new ChallengeModal();
   initGameTooltips();
+
+  const codexToastStack = document.getElementById('codex-toast-stack')!;
+  function showDiscoveryToast(label: string, accent = '✦'): void {
+    const item = document.createElement('div');
+    item.className = 'codex-toast';
+    item.textContent = `${accent} 图鉴点亮：${label}`;
+    codexToastStack.appendChild(item);
+    while (codexToastStack.children.length > 3) {
+      codexToastStack.firstElementChild?.remove();
+    }
+    window.setTimeout(() => {
+      item.classList.add('fading');
+      window.setTimeout(() => item.remove(), 260);
+    }, 2700);
+  }
+
+  const btnCodexBadge = document.getElementById('btn-codex-badge')!;
+  const btnChallengeLabel = document.getElementById('btn-challenge-label')!;
+  const btnChallengeBadge = document.getElementById('btn-challenge-badge')!;
+
+  function syncCodexTitleBadge(): void {
+    const prog = getCodexProgress();
+    btnCodexBadge.textContent = `${prog.discovered}/${prog.total}`;
+  }
+
+  function syncChallengeTitleBadge(): void {
+    const hull = getHullDef(selectedHull);
+    const mods = computeChallengeModifiers(activeChallenges);
+    btnChallengeLabel.textContent =
+      selectedHull === 'prism01' ? '出击配置' : `配置 · ${hull.name}`;
+    if (mods.activeCount > 0) {
+      btnChallengeBadge.textContent = `×${mods.shardBonusMult.toFixed(2)}`;
+      btnChallengeBadge.classList.remove('hidden');
+    } else {
+      btnChallengeBadge.classList.add('hidden');
+    }
+  }
 
   const toastNotice = document.getElementById('toast-notice')!;
   let toastTimer = 0;
@@ -212,16 +320,36 @@ function main(): void {
     btnPauseAutoAim.textContent = autoAim ? '瞄准模式：自动索敌 (R)' : '瞄准模式：鼠标手瞄 (R)';
   }
 
-  function syncVisualIntensityLabels(): void {
-    renderer.setVisualIntensity(visualIntensity);
+  function applyLiveVisualSettings(nextSettings: VisualSettings, nextIntensity: VisualIntensity): void {
+    visualSettings = saveVisualSettings(nextSettings);
+    visualIntensity = nextIntensity;
+    records = { ...records, visualIntensity };
+    saveRecords(records);
+    renderer.setVisualSettings(visualSettings);
+    sim.setScreenShakeScale(visualSettings.screenShake);
     hud.syncVisualIntensity(visualIntensity);
     btnPauseVfx.textContent = `光效强度：${VISUAL_INTENSITY_LABELS[visualIntensity]}`;
+  }
+
+  function syncVisualIntensityLabels(): void {
+    renderer.setVisualSettings(visualSettings);
+    sim.setScreenShakeScale(visualSettings.screenShake);
+    hud.syncVisualIntensity(visualIntensity);
+    btnPauseVfx.textContent = `光效强度：${VISUAL_INTENSITY_LABELS[visualIntensity]}`;
+    settingsModal.sync(visualSettings, visualIntensity);
   }
 
   function cycleVisualIntensity(): void {
     audio.unlock();
     const curIdx = VISUAL_INTENSITY_ORDER.indexOf(visualIntensity);
     visualIntensity = VISUAL_INTENSITY_ORDER[(curIdx + 1) % VISUAL_INTENSITY_ORDER.length];
+    const preset =
+      visualIntensity === 'surge'
+        ? VISUAL_PRESETS.spectacle
+        : visualIntensity === 'radiant'
+          ? VISUAL_PRESETS.balanced
+          : VISUAL_PRESETS.clarity;
+    visualSettings = saveVisualSettings({ ...preset.settings });
     records = { ...records, visualIntensity };
     saveRecords(records);
     syncVisualIntensityLabels();
@@ -241,15 +369,18 @@ function main(): void {
 
   function syncOverlays(): void {
     const m = sim.mode;
+    const hidePauseForSubModal = settingsModal.isOpen() || codexModal.isOpen();
     overlayTitle.classList.toggle('hidden', m !== 'title');
     overlayLevelUp.classList.toggle('hidden', m !== 'levelup');
-    overlayPause.classList.toggle('hidden', m !== 'paused');
+    overlayPause.classList.toggle('hidden', m !== 'paused' || hidePauseForSubModal);
     overlayEnd.classList.toggle('hidden', m !== 'victory' && m !== 'gameover');
     hud.setVisible(m !== 'title');
     syncTouchLayerVisibility();
   }
+  syncOverlaysRef = syncOverlays;
 
   let activeRunClaimedShards = 0;
+  let activeRunClaimedBonusShards = 0;
   let activeRunId = createRunId();
   let lastSettledEntry: LeaderboardRunEntry | null = null;
 
@@ -301,18 +432,45 @@ function main(): void {
         timeSec: sim.runTime,
         maxChain: sim.maxChain,
         won,
-        shardGainMult: sim.getShardGainMult(),
+        shardGainMult: sim.getShardGainMult() * sim.getRunShardMultiplier(),
       },
       activeRunClaimedShards,
     );
     metaState = settled.state;
     activeRunClaimedShards = settled.totalRunShards;
+
+    const totalBonus = sim.getBonusRunShards();
+    const newBonus = Math.max(0, totalBonus - activeRunClaimedBonusShards);
+    if (newBonus > 0) {
+      activeRunClaimedBonusShards = totalBonus;
+      metaState = {
+        ...metaState,
+        shards: metaState.shards + newBonus,
+        totalShardsEarned: metaState.totalShardsEarned + newBonus,
+      };
+      saveMeta(metaState);
+    }
+
+    const syncedHulls = syncMilestoneUnlockedHulls({
+      totalKills: records.totalKills,
+      bestKills: metaState.bestKills,
+      bestWave: metaState.bestWave,
+      bestBosses: metaState.bestBosses,
+    });
+    if (syncedHulls.newlyUnlocked.length > 0) {
+      const names = syncedHulls.newlyUnlocked.map((id) => getHullDef(id).name).join('、');
+      showToast(`◈ 里程碑达成 · 解锁新战舰：${names}`);
+    }
+
+    flushCodex();
     metaHub.syncTitleHub(metaState);
+    syncCodexTitleBadge();
+    syncChallengeTitleBadge();
 
     const entry = buildCurrentRunEntry(won);
     recordLeaderboardRun(entry);
     lastSettledEntry = entry;
-    return settled.shardsEarned;
+    return settled.shardsEarned + newBonus;
   }
 
   function startRunWithMeta(): void {
@@ -320,13 +478,98 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     saveModal.close();
+    codexModal.close();
+    settingsModal.close();
+    challengeModal.close();
+    autoPausedByModal = false;
     activeRunClaimedShards = 0;
+    activeRunClaimedBonusShards = 0;
     activeRunId = createRunId();
     lastSettledEntry = null;
     hud.reset();
+    sim.setRunLoadout(selectedHull, activeChallenges);
     const bonuses = computeMetaBonuses(metaState);
     sim.startNewRun(bonuses, metaState.shards);
     syncOverlays();
+  }
+
+  function openCodexModal(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    saveModal.close();
+    settingsModal.close();
+    challengeModal.close();
+    if (sim.mode === 'playing') {
+      autoPausedByModal = true;
+      sim.mode = 'paused';
+    }
+    codexModal.open();
+    syncOverlays();
+  }
+
+  function openSettingsModal(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    saveModal.close();
+    codexModal.close();
+    challengeModal.close();
+    if (sim.mode === 'playing') {
+      autoPausedByModal = true;
+      sim.mode = 'paused';
+    }
+    settingsModal.open(visualSettings, visualIntensity, applyLiveVisualSettings);
+    syncOverlays();
+  }
+
+  function applyLoadoutSnapshot(snap: ChallengeLoadoutSnapshot): void {
+    selectedHull = snap.selectedHull;
+    activeChallenges = [...snap.activeChallenges];
+    sim.setRunLoadout(selectedHull, activeChallenges);
+    syncChallengeTitleBadge();
+  }
+
+  function openChallengeModal(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    saveModal.close();
+    codexModal.close();
+    settingsModal.close();
+    challengeModal.open(
+      {
+        meta: metaState,
+        progress: {
+          totalKills: records.totalKills,
+          bestKills: metaState.bestKills,
+          bestWave: metaState.bestWave,
+          bestBosses: metaState.bestBosses,
+        },
+      },
+      {
+        onUnlockHull: (_hullId, cost) => {
+          if (cost > 0) {
+            if (metaState.shards < cost) return false;
+            metaState = {
+              ...metaState,
+              shards: metaState.shards - cost,
+            };
+            saveMeta(metaState);
+            sim.setWalletShards(metaState.shards);
+            metaHub.syncTitleHub(metaState);
+          }
+          audio.playLevelUp();
+          return true;
+        },
+        onChange: applyLoadoutSnapshot,
+        onConfirm: (snap) => {
+          applyLoadoutSnapshot(snap);
+          audio.playCardSelect();
+        },
+        onToast: showToast,
+      },
+    );
   }
 
   function openLeaderboardModal(focusId?: string | null): void {
@@ -341,6 +584,13 @@ function main(): void {
     records = applied.records;
     autoAim = records.autoAim;
     visualIntensity = records.visualIntensity;
+    if (applied.visualSettings) {
+      visualSettings = applied.visualSettings;
+    } else {
+      visualSettings = loadVisualSettings();
+    }
+    selectedHull = loadSelectedHull();
+    activeChallenges = loadActiveChallenges();
     themeIndex = ((records.themeIndex % THEMES.length) + THEMES.length) % THEMES.length;
     currentTheme = THEMES[themeIndex];
 
@@ -348,6 +598,7 @@ function main(): void {
     sim.setTheme(currentTheme);
     audio.setMuted(records.muted);
     sim.setWalletShards(metaState.shards);
+    sim.setRunLoadout(selectedHull, activeChallenges);
 
     renderThemePreviewButtons();
     syncMuteLabels();
@@ -355,10 +606,13 @@ function main(): void {
     syncVisualIntensityLabels();
     metaHub.syncTitleHub(metaState);
     metaHub.refreshMetaModal(metaState);
+    syncCodexTitleBadge();
+    syncChallengeTitleBadge();
 
     // Safely return to synced Title Hub if imported while paused mid-run
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
+      activeRunClaimedBonusShards = 0;
       lastSettledEntry = null;
       hud.reset();
       sim.startTitleDemo();
@@ -399,6 +653,11 @@ function main(): void {
     draftCards.textContent = '';
 
     choices.forEach((id, i) => {
+      if (recordUpgradeSeen(id)) {
+        const label = getCodexEntryLabel(UPGRADE_MAP[id].isFusion ? 'fusion' : 'upgrade', id);
+        if (label) showDiscoveryToast(label);
+        syncCodexTitleBadge();
+      }
       const def = UPGRADE_MAP[id];
       const curLv = sim.build[id];
       const nextLv = curLv + 1;
@@ -486,6 +745,11 @@ function main(): void {
     if (sim.mode !== 'levelup') return;
     const id = activeDraftChoices[index];
     if (!id) return;
+    if (recordUpgradePicked(id)) {
+      const label = getCodexEntryLabel(UPGRADE_MAP[id].isFusion ? 'fusion' : 'upgrade', id);
+      if (label) showDiscoveryToast(label);
+      syncCodexTitleBadge();
+    }
     activeDraftChoices = [];
     sim.applyUpgrade(id);
     syncOverlays();
@@ -495,13 +759,18 @@ function main(): void {
     const shardsEarned = settleActiveRun(won);
     metaHub.syncEndSettlement(metaState, shardsEarned);
 
+    const hullSummary = `${sim.activeHullDef.name}${
+      sim.challengeMods.activeCount > 0
+        ? ` · ${sim.challengeMods.difficultyTierLabel} ×${sim.challengeMods.shardBonusMult.toFixed(2)}`
+        : ''
+    }`;
     if (won) {
-      endEyebrow.textContent = '狂潮突破';
+      endEyebrow.textContent = `狂潮突破 · ${hullSummary}`;
       endTitle.textContent = '圣渊破晓';
       endDesc.textContent = `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核 · 棱镜圣渊。你可以进入星港强化，或继续潜入无尽狂潮。`;
       btnEndless.classList.remove('hidden');
     } else {
-      endEyebrow.textContent = sim.endless ? '无尽狂潮终结' : '舰体失压';
+      endEyebrow.textContent = `${sim.endless ? '无尽狂潮终结' : '舰体失压'} · ${hullSummary}`;
       endTitle.textContent = '突围终止';
       endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领。`;
       btnEndless.classList.add('hidden');
@@ -521,10 +790,51 @@ function main(): void {
   sim.onRunEnded = showEndModal;
   sim.onBanner = (title, sub, variant) => hud.showBanner(title, sub, variant);
   sim.onDistortion = (x, y, r, s) => renderer.triggerDistortion(x, y, r, s);
+  sim.onSpaceRipple = (wx, wy, maxR, str, hue) => renderer.triggerSpaceRipple(wx, wy, maxR, str, hue);
   sim.onChroma = (amt) => renderer.triggerChroma(amt);
+  sim.onAnomalyStart = (anomaly) => {
+    hud.showBanner(anomaly.bannerTitle, anomaly.plainSummary, 'anomaly');
+  };
+  sim.onTreasureCrystalBroken = (bonusShards) => {
+    showToast(`❖ 秘宝巨晶击破 · 额外获得 +${formatNumber(bonusShards)} 潮晶！`);
+  };
+  sim.onEnemyEncounter = (kind) => {
+    if (recordEnemyEncounter(kind, sim.wave)) {
+      const label = getCodexEntryLabel('enemy', kind);
+      if (label) showDiscoveryToast(label);
+      syncCodexTitleBadge();
+    }
+  };
+  sim.onEnemyKill = (kind) => {
+    if (recordEnemyKill(kind, sim.wave)) {
+      const label = getCodexEntryLabel('enemy', kind);
+      if (label) showDiscoveryToast(label);
+      syncCodexTitleBadge();
+    }
+  };
+  sim.onBossEncounter = (bossId) => {
+    if (recordBossEncounter(bossId, sim.wave)) {
+      const label = getCodexEntryLabel('boss', bossId);
+      if (label) showDiscoveryToast(label, '♛');
+      syncCodexTitleBadge();
+    }
+  };
+  sim.onBossKill = (bossId) => {
+    if (recordBossKill(bossId, sim.wave)) {
+      const label = getCodexEntryLabel('boss', bossId);
+      if (label) showDiscoveryToast(label, '♛');
+      syncCodexTitleBadge();
+    }
+  };
 
   // Wire buttons
   document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);
+  document.getElementById('btn-open-challenge')!.addEventListener('click', openChallengeModal);
+  document.getElementById('btn-open-codex')!.addEventListener('click', openCodexModal);
+  document.getElementById('btn-open-settings')!.addEventListener('click', openSettingsModal);
+  document.getElementById('btn-hud-settings')!.addEventListener('click', openSettingsModal);
+  document.getElementById('btn-pause-settings')!.addEventListener('click', openSettingsModal);
+  document.getElementById('btn-pause-codex')!.addEventListener('click', openCodexModal);
   document.getElementById('btn-open-meta')!.addEventListener('click', openMetaModal);
   document.getElementById('btn-end-meta')!.addEventListener('click', openMetaModal);
   document.getElementById('btn-close-meta')!.addEventListener('click', () => metaHub.closeMetaModal());
@@ -652,6 +962,10 @@ function main(): void {
         e.preventDefault();
         closeConfirmModal();
       }
+      return;
+    }
+
+    if (settingsModal.isOpen() || codexModal.isOpen() || challengeModal.isOpen()) {
       return;
     }
 
@@ -925,6 +1239,8 @@ function main(): void {
   // Initial UI render
   renderThemePreviewButtons();
   metaHub.syncTitleHub(metaState);
+  syncCodexTitleBadge();
+  syncChallengeTitleBadge();
   syncMuteLabels();
   syncAutoAimLabels();
   syncVisualIntensityLabels();

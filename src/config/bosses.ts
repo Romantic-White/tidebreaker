@@ -9,7 +9,10 @@ export type BossAttackPattern =
   | 'twin_seraph'
   | 'prism_serpent'
   | 'gear_emperor'
-  | 'void_tesseract';
+  | 'void_tesseract'
+  | 'cryo_sovereign'
+  | 'photon_valkyrie'
+  | 'omega_throne';
 
 export type BossVisualShape =
   | 'hex_core'
@@ -20,7 +23,10 @@ export type BossVisualShape =
   | 'twin_seraph'
   | 'prism_serpent'
   | 'gear_emperor'
-  | 'void_tesseract';
+  | 'void_tesseract'
+  | 'cryo_sovereign'
+  | 'photon_valkyrie'
+  | 'omega_throne';
 
 /**
  * Enemy projectile & telegraph laser volley tuning for each Boss pattern.
@@ -85,13 +91,18 @@ export interface WaveConfig {
   readonly sniperChance: number;
   readonly splitterChance: number;
   readonly pulseChance: number;
-  // 6 New geometric enemy chances (progressively unlocked across waves)
+  // 6 geometric enemy chances (progressively unlocked across waves)
   readonly stealthKiteChance: number;
   readonly aegisPentagonChance: number;
   readonly spiralCrossChance: number;
   readonly octoHiveChance: number;
   readonly sawChargerChance: number;
   readonly twinOrbitChance: number;
+  // +4 brand-new geometric enemy chances (Wave 4..7+ unlock)
+  readonly minelayerChance: number;
+  readonly phaseBlinkerChance: number;
+  readonly gravAnchorChance: number;
+  readonly novaBeaconChance: number;
   readonly boss: BossDef | null;
 }
 
@@ -422,6 +433,113 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     shardReward: 112,
     isEndless: false,
   },
+
+  // ---- +3 Brand-New Multi-Phase Bosses (12 Total!) ----
+  {
+    id: 'cryo_sovereign',
+    wave: 6,
+    tier: 2,
+    title: '霜蚀晶皇 · 六芒寒域',
+    shortName: '霜蚀晶皇',
+    subtitle: '旋转寒霜射线 · 晶碎齐射 · 护域冰棱',
+    hp: 3950,
+    radius: 58,
+    speed: 74,
+    shieldSegments: 6,
+    phaseThresholds: [0.66, 0.33],
+    accentColor: '#67e8f9',
+    accentRgba: [0.4, 0.91, 0.98, 1.0],
+    attackPattern: 'cryo_sovereign',
+    visualShape: 'cryo_sovereign',
+    volley: {
+      attackInterval: 2.75,
+      orbCount: 12,
+      orbSpeed: 315,
+      orbRadius: 9.5,
+      orbDamage: 14,
+      orbLife: 3.5,
+      spiralStepRad: 0.5236, // PI/6 snowflake symmetry
+      beamCount: 3,
+      beamTelegraphSec: 0.88,
+      beamLength: 860,
+      beamDamage: 21,
+      sniperSalvoCount: 3,
+      sniperBoltSpeed: 515,
+      phaseTempoBoost: 1.22,
+    },
+    shardReward: 64,
+    isEndless: false,
+  },
+  {
+    id: 'photon_valkyrie',
+    wave: 9,
+    tier: 3,
+    title: '光澜女武神 · 翼矛辉刃',
+    shortName: '光澜女武神',
+    subtitle: '高速侧翼突袭 · 纵横光矛射线 · 棱镜齐射',
+    hp: 7800,
+    radius: 56,
+    speed: 108,
+    shieldSegments: 8,
+    phaseThresholds: [0.66, 0.33],
+    accentColor: '#f472b6',
+    accentRgba: [0.96, 0.45, 0.71, 1.0],
+    attackPattern: 'photon_valkyrie',
+    visualShape: 'photon_valkyrie',
+    volley: {
+      attackInterval: 2.55,
+      orbCount: 14,
+      orbSpeed: 345,
+      orbRadius: 9.5,
+      orbDamage: 16,
+      orbLife: 3.4,
+      spiralStepRad: 0.36,
+      beamCount: 4,
+      beamTelegraphSec: 0.8,
+      beamLength: 920,
+      beamDamage: 23,
+      sniperSalvoCount: 5,
+      sniperBoltSpeed: 565,
+      phaseTempoBoost: 1.25,
+    },
+    shardReward: 88,
+    isEndless: false,
+  },
+  {
+    id: 'omega_throne',
+    wave: 12,
+    tier: 4,
+    title: '终焉棱镜神座 · 十二环圣冠',
+    shortName: '棱镜神座',
+    subtitle: '十二环光牢 · 双旋引力弹幕 · 空间涟漪震荡',
+    hp: 14600,
+    radius: 70,
+    speed: 86,
+    shieldSegments: 12,
+    phaseThresholds: [0.75, 0.5, 0.25],
+    accentColor: '#fde047',
+    accentRgba: [0.99, 0.88, 0.28, 1.0],
+    attackPattern: 'omega_throne',
+    visualShape: 'omega_throne',
+    volley: {
+      attackInterval: 2.4,
+      orbCount: 16,
+      orbSpeed: 365,
+      orbRadius: 10,
+      orbDamage: 19,
+      orbLife: 3.7,
+      spiralStepRad: 0.2618, // PI/12 twelve-ring symmetry
+      beamCount: 6,
+      beamTelegraphSec: 0.76,
+      beamLength: 980,
+      beamDamage: 26,
+      sniperSalvoCount: 5,
+      sniperBoltSpeed: 580,
+      phaseTempoBoost: 1.26,
+    },
+    shardReward: 126,
+    isEndless: false,
+  },
 ];
 
 // Keep CAMPAIGN_BOSSES exported for compatibility
@@ -431,12 +549,12 @@ const BOSS_BY_ID: Record<string, BossDef> = Object.fromEntries(
   ALL_BOSS_TEMPLATES.map((b) => [b.id, b]),
 );
 
-// Tier-appropriate dynamic boss pools for Campaign Waves 3 / 6 / 9 / 12 / 15
+// Tier-appropriate dynamic boss pools for Campaign Waves 3 / 6 / 9 / 12 / 15 (12 total Bosses!)
 const TIER_BOSS_POOLS: readonly (readonly string[])[] = [
   ['boss_w3_prism', 'twin_seraph'], // Wave 3
-  ['boss_w6_bulwark', 'gear_emperor'], // Wave 6
-  ['boss_w9_fission', 'prism_serpent'], // Wave 9
-  ['boss_w12_singularity', 'void_tesseract'], // Wave 12
+  ['boss_w6_bulwark', 'gear_emperor', 'cryo_sovereign'], // Wave 6
+  ['boss_w9_fission', 'prism_serpent', 'photon_valkyrie'], // Wave 9
+  ['boss_w12_singularity', 'void_tesseract', 'omega_throne'], // Wave 12
   ['boss_w15_abyss'], // Wave 15 Finale
 ];
 
@@ -482,12 +600,12 @@ export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | nu
     };
   }
 
-  // Wave 18+ Endless: draw varied Bosses across the full 9-Boss pool (no back-to-back repeat!)
+  // Wave 18+ Endless: draw varied Bosses across the full 12-Boss pool (no back-to-back repeat!)
   const extra = bossIndex - (TIER_BOSS_POOLS.length - 1); // 1 for Wave 18, 2 for Wave 21...
   const totalTemplates = ALL_BOSS_TEMPLATES.length;
   const startOffset = hashSeed(runSeed, 7919) % totalTemplates;
-  // Coprime stride (4 is coprime to 9) guarantees all 9 bosses appear before cycling!
-  const templateIdx = (startOffset + (extra - 1) * 4) % totalTemplates;
+  // Coprime stride (5 is coprime to 12) guarantees all 12 bosses appear before cycling!
+  const templateIdx = (startOffset + (extra - 1) * 5) % totalTemplates;
   const template = ALL_BOSS_TEMPLATES[templateIdx];
   const cycle = Math.floor((extra - 1) / totalTemplates) + 2;
   const lastCampaign = BOSS_BY_ID['boss_w15_abyss'];
@@ -586,9 +704,19 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
   const spiralCrossChance =
     wave < 5 ? 0 : Math.min(0.065, Number((0.026 + (wave - 5) * 0.004).toFixed(3)));
   const twinOrbitChance =
-    wave < 6 ? 0 : Math.min(0.058, Number((0.022 + (wave - 6) * 0.0035).toFixed(3)));
+    wave < 6 ? 0 : Math.min(0.048, Number((0.02 + (wave - 6) * 0.003).toFixed(3)));
   const octoHiveChance =
-    wave < 7 ? 0 : Math.min(0.05, Number((0.018 + (wave - 7) * 0.003).toFixed(3)));
+    wave < 7 ? 0 : Math.min(0.042, Number((0.016 + (wave - 7) * 0.0026).toFixed(3)));
+
+  // +4 brand-new geometric enemies unlocking across Waves 4..7+
+  const minelayerChance =
+    wave < 4 ? 0 : Math.min(0.052, Number((0.022 + (wave - 4) * 0.0032).toFixed(3)));
+  const phaseBlinkerChance =
+    wave < 5 ? 0 : Math.min(0.054, Number((0.022 + (wave - 5) * 0.0034).toFixed(3)));
+  const gravAnchorChance =
+    wave < 6 ? 0 : Math.min(0.044, Number((0.018 + (wave - 6) * 0.0028).toFixed(3)));
+  const novaBeaconChance =
+    wave < 7 ? 0 : Math.min(0.044, Number((0.018 + (wave - 7) * 0.0028).toFixed(3)));
 
   return {
     wave,
@@ -617,6 +745,10 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
     octoHiveChance,
     sawChargerChance,
     twinOrbitChance,
+    minelayerChance,
+    phaseBlinkerChance,
+    gravAnchorChance,
+    novaBeaconChance,
     boss,
   };
 }

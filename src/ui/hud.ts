@@ -12,7 +12,15 @@ import {
   MetaState,
 } from '../storage/meta.ts';
 
-export type BannerVariant = 'default' | 'boss' | 'fusion';
+export type BannerVariant = 'default' | 'boss' | 'fusion' | 'anomaly';
+
+export interface HudAnomalyState {
+  readonly id: string;
+  readonly name: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly plainSummary: string;
+}
 
 export interface BossHudState {
   readonly id: string;
@@ -65,6 +73,7 @@ export interface HudSnapshot {
   readonly chainPct?: number;
   readonly stats: HudCombatStats;
   readonly activeUpgrades: readonly HudActiveUpgrade[];
+  readonly anomaly?: HudAnomalyState | null;
 }
 
 export function formatTime(seconds: number): string {
@@ -107,6 +116,7 @@ export class HudController {
   private readonly timerEl = document.getElementById('hud-timer')!;
   private readonly bossEtaEl = document.getElementById('hud-boss-eta')!;
   private readonly waveFill = document.getElementById('hud-wave-fill')!;
+  private readonly anomalyPillEl = document.getElementById('hud-anomaly-pill');
 
   private readonly bossWrap = document.getElementById('boss-bar-wrap')!;
   private readonly bossTitleEl = document.getElementById('boss-bar-title')!;
@@ -169,6 +179,7 @@ export class HudController {
   private lastBossEtaStr = '';
   private lastBossActive = false;
   private lastWavePct = -1;
+  private lastAnomalyId = '';
 
   private lastBossId = '';
   private lastBossTitle = '';
@@ -227,7 +238,12 @@ export class HudController {
     this.bossWrap.classList.add('hidden');
     this.bannerTimer = 0;
     this.bannerEl.classList.add('hidden');
-    this.bannerEl.classList.remove('boss-alert', 'fusion-alert');
+    this.bannerEl.classList.remove('boss-alert', 'fusion-alert', 'anomaly-alert');
+    this.lastAnomalyId = '';
+    if (this.anomalyPillEl) {
+      this.anomalyPillEl.classList.add('hidden');
+      this.anomalyPillEl.textContent = '';
+    }
     this.vignetteEl.classList.remove('active');
     this.hpBlockEl.classList.remove('low');
     this.hpFillEl.classList.remove('low');
@@ -238,13 +254,18 @@ export class HudController {
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
     const isBoss = variant === 'boss';
     const isFusion = variant === 'fusion';
+    const isAnomaly = variant === 'anomaly';
     this.bannerEl.classList.toggle('boss-alert', isBoss);
     this.bannerEl.classList.toggle('fusion-alert', isFusion);
+    this.bannerEl.classList.toggle('anomaly-alert', isAnomaly);
     if (isBoss) {
       this.bannerEyebrow.textContent = '⚠ 首领降临';
       this.bannerEyebrow.classList.remove('hidden');
     } else if (isFusion) {
       this.bannerEyebrow.textContent = '✦ 双技高阶融合达成';
+      this.bannerEyebrow.classList.remove('hidden');
+    } else if (isAnomaly) {
+      this.bannerEyebrow.textContent = '⚡ 战场空间异象激活';
       this.bannerEyebrow.classList.remove('hidden');
     } else {
       this.bannerEyebrow.textContent = '';
@@ -394,6 +415,21 @@ export class HudController {
     if (wavePct !== this.lastWavePct) {
       this.lastWavePct = wavePct;
       this.waveFill.style.width = `${wavePct}%`;
+    }
+
+    // Non-intrusive Wave Anomaly indicator pill
+    const anomaly = snapshot.anomaly ?? null;
+    const anomalyId = anomaly ? anomaly.id : '';
+    if (anomalyId !== this.lastAnomalyId && this.anomalyPillEl) {
+      this.lastAnomalyId = anomalyId;
+      if (anomaly) {
+        this.anomalyPillEl.textContent = `${anomaly.glyph} 异象：${anomaly.name}`;
+        this.anomalyPillEl.style.setProperty('--anomaly-c', anomaly.accentColor);
+        this.anomalyPillEl.setAttribute('data-tip', anomaly.plainSummary);
+        this.anomalyPillEl.classList.remove('hidden');
+      } else {
+        this.anomalyPillEl.classList.add('hidden');
+      }
     }
 
     if (!boss) return;

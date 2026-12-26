@@ -25,12 +25,16 @@ export type UpgradeId =
   | 'wingmanDrones'
   | 'supernovaSlash'
   | 'critStarburst'
-  // 4 New Base Skills
+  // 8 Base Active Skills (4 v0.3 + 4 New Mega-Spectacle Skills)
   | 'prismBoomerang'
   | 'prismMortar'
   | 'mirrorTurret'
   | 'chronoNova'
-  // 8 Dual-Skill Synergy Fusion Evolutions
+  | 'prismMeteor'
+  | 'resonanceRing'
+  | 'spectrumCannon'
+  | 'auroraRibbon'
+  // 12 Dual-Skill Synergy Fusion Evolutions
   | 'fusionPermafrostStorm'
   | 'fusionStellarCollapse'
   | 'fusionSwarmPrismBurst'
@@ -39,6 +43,10 @@ export type UpgradeId =
   | 'fusionAnnihilationStar'
   | 'fusionKaleidoBlades'
   | 'fusionChronoJudgement'
+  | 'fusionMeteorStorm'
+  | 'fusionHarmonicTide'
+  | 'fusionSevenRaySever'
+  | 'fusionAuroraCascade'
   // 6 Infinite Overclock Protocols
   | 'infFirepower'
   | 'infHaste'
@@ -100,6 +108,10 @@ export interface ExtendedBuildLevels {
   prismMortar: number;
   mirrorTurret: number;
   chronoNova: number;
+  prismMeteor: number;
+  resonanceRing: number;
+  spectrumCannon: number;
+  auroraRibbon: number;
   fusionPermafrostStorm: number;
   fusionStellarCollapse: number;
   fusionSwarmPrismBurst: number;
@@ -108,6 +120,10 @@ export interface ExtendedBuildLevels {
   fusionAnnihilationStar: number;
   fusionKaleidoBlades: number;
   fusionChronoJudgement: number;
+  fusionMeteorStorm: number;
+  fusionHarmonicTide: number;
+  fusionSevenRaySever: number;
+  fusionAuroraCascade: number;
   infFirepower: number;
   infHaste: number;
   infCrit: number;
@@ -146,6 +162,10 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     prismMortar: 0,
     mirrorTurret: 0,
     chronoNova: 0,
+    prismMeteor: 0,
+    resonanceRing: 0,
+    spectrumCannon: 0,
+    auroraRibbon: 0,
     fusionPermafrostStorm: 0,
     fusionStellarCollapse: 0,
     fusionSwarmPrismBurst: 0,
@@ -154,6 +174,10 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     fusionAnnihilationStar: 0,
     fusionKaleidoBlades: 0,
     fusionChronoJudgement: 0,
+    fusionMeteorStorm: 0,
+    fusionHarmonicTide: 0,
+    fusionSevenRaySever: 0,
+    fusionAuroraCascade: 0,
     infFirepower: 0,
     infHaste: 0,
     infCrit: 0,
@@ -192,6 +216,10 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.prismMortar = 0;
   target.mirrorTurret = 0;
   target.chronoNova = 0;
+  target.prismMeteor = 0;
+  target.resonanceRing = 0;
+  target.spectrumCannon = 0;
+  target.auroraRibbon = 0;
   target.fusionPermafrostStorm = 0;
   target.fusionStellarCollapse = 0;
   target.fusionSwarmPrismBurst = 0;
@@ -200,6 +228,10 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.fusionAnnihilationStar = 0;
   target.fusionKaleidoBlades = 0;
   target.fusionChronoJudgement = 0;
+  target.fusionMeteorStorm = 0;
+  target.fusionHarmonicTide = 0;
+  target.fusionSevenRaySever = 0;
+  target.fusionAuroraCascade = 0;
   target.infFirepower = 0;
   target.infHaste = 0;
   target.infCrit = 0;
@@ -674,6 +706,80 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     },
   }),
 
+  // ---- +4 Brand-New High-Spectacle Active Skills ----
+  makeUpgrade({
+    id: 'prismMeteor',
+    name: '棱镜光雨',
+    shortName: '光雨',
+    tag: '爆破',
+    archetype: '爆破',
+    glyph: '☄',
+    track: 'vfx',
+    accentColor: '#ff70a6',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const count = Math.min(5, 1 + Math.ceil((lv + 1) * 0.7));
+      const cd = Math.max(1.8, 3.9 - lv * 0.34).toFixed(1);
+      return [
+        `每 {${cd} 秒} 召唤 {${count} 道} 轨道光柱轰击密集敌群`,
+        `落点引爆 {${toMeters(110 + lv * 16)}} 范围高额 [爆破] [伤害]`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'resonanceRing',
+    name: '脉冲共鸣环',
+    shortName: '共鸣环',
+    tag: '光束',
+    archetype: '光束',
+    glyph: '◎',
+    track: 'vfx',
+    accentColor: '#38e8ff',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const cd = Math.max(2.3, 4.9 - lv * 0.5).toFixed(1);
+      const vuln = 18 + lv * 6;
+      return [
+        `每 {${cd} 秒} 释放 {${toMeters(250 + lv * 38)}} 共鸣波环，清除环内敌方光弹`,
+        `对波及敌群造成 [伤害] 并附加 {+${vuln}%} [易伤]`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'spectrumCannon',
+    name: '折射光谱炮',
+    shortName: '光谱炮',
+    tag: '光束',
+    archetype: '光束',
+    glyph: '⟐',
+    track: 'vfx',
+    accentColor: '#f472ff',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const cd = Math.max(2.1, 4.6 - lv * 0.42).toFixed(1);
+      const splits = Math.min(5, 2 + Math.ceil(lv * 0.55));
+      return [
+        `每 {${cd} 秒} 向首领或密集敌群发射全屏 [贯穿] [激光]`,
+        `命中目标后向四周 [折射] 出 {${splits} 道} 次级光束`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'auroraRibbon',
+    name: '光子极光带',
+    shortName: '极光带',
+    tag: '刃阵',
+    archetype: '刃阵',
+    glyph: '〰',
+    track: 'vfx',
+    accentColor: '#4ade80',
+    maxLevel: 5,
+    getEffectLines: (lv) => [
+      `移动拖曳持续 {${(2.6 + lv * 0.5).toFixed(1)} 秒}、宽 {${toMeters(42 + lv * 8)}} 高能 [尾迹] 切割追敌`,
+      `每 {${Math.max(1.4, 3.0 - lv * 0.3).toFixed(1)} 秒} 从光带释放弧形 [月牙斩] 横扫`,
+    ],
+  }),
+
   // ==================== 8 大双技协同高阶融合 ====================
   makeUpgrade({
     id: 'fusionPermafrostStorm',
@@ -809,6 +915,75 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: () => [
       `[时停] 脉波扩散时向受困敌群连落 {3 发} 共振 [重炮]`,
       `受 [易伤] 目标承受额外 {+40%} 重炮 [爆破] 伤害`,
+    ],
+  }),
+  // ---- +4 Brand-New Dual-Skill Synergy Fusions (12 Total!) ----
+  makeUpgrade({
+    id: 'fusionMeteorStorm',
+    name: '星瀑雷狱',
+    shortName: '星瀑雷狱',
+    tag: '融合',
+    archetype: '爆破',
+    glyph: '☄',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['prismMeteor', 'chainLightning'],
+    getEffectLines: () => [
+      `每道光雨落点引爆大范围 [爆破] 并触发连锁 [天雷] 跳跃`,
+      `光雨轰击 [伤害] 与落点 [范围] 提升 {+35%}`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionHarmonicTide',
+    name: '万象共鸣潮',
+    shortName: '万象共鸣',
+    tag: '融合',
+    archetype: '极寒',
+    glyph: '◎',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['resonanceRing', 'chronoNova'],
+    getEffectLines: () => [
+      `共鸣波环兼具强力 [减速] 与 [易伤] 叠加，并清除范围内敌弹`,
+      `波环抵达最大半径时触发二次全环共鸣 [爆破]`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionSevenRaySever',
+    name: '七曜分光斩',
+    shortName: '七曜分光',
+    tag: '融合',
+    archetype: '光束',
+    glyph: '⟐',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['spectrumCannon', 'prismBoomerang'],
+    getEffectLines: () => [
+      `光谱主炮沿途 [折射] 迸发 {3 枚} 自动追踪折返 [棱刃]`,
+      `主炮与折射次级 [激光] 暴击 [伤害] 提升 {+45%}`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionAuroraCascade',
+    name: '极光星辉瀑',
+    shortName: '极光星辉',
+    tag: '融合',
+    archetype: '刃阵',
+    glyph: '〰',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['auroraRibbon', 'supernovaSlash'],
+    getEffectLines: () => [
+      `极光带周期沿途迸发三连 [月牙斩] 与范围 [爆星] 冲击`,
+      `光带持续切割 [伤害] 提升 {+55%}`,
     ],
   }),
 

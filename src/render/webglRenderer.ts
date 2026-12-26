@@ -1,13 +1,23 @@
 import { ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
+  DEFAULT_VISUAL_SETTINGS,
+  sanitizeVisualSettings,
+  VISUAL_PRESETS,
+  VisualSettings,
+} from '../storage/visualSettings.ts';
+import {
   BULLET_PIERCE,
   ENEMY_AEGIS_PENTAGON,
   ENEMY_CORE,
   ENEMY_FAST,
+  ENEMY_GRAV_ANCHOR,
   ENEMY_HEAVY,
   ENEMY_MITE,
+  ENEMY_NOVA_BEACON,
   ENEMY_OCTO_HIVE,
+  ENEMY_PHASE_BLINKER,
+  ENEMY_PRISM_MINELAYER,
   ENEMY_PULSE,
   ENEMY_SAW_CHARGER,
   ENEMY_SNIPER,
@@ -29,6 +39,7 @@ import {
   pushVfxInstances,
   pushVfxOpaqueInstances,
   VFX_EXTRA_SDF_GLSL,
+  VFX_SHAPE_HEX_RING,
 } from './vfxRendererExt.ts';
 
 export type { PostProcessState } from './postProcess.ts';
@@ -99,6 +110,10 @@ const SHAPE_PENTAGON = 22.0;
 const SHAPE_SPIRAL_CROSS = 23.0;
 const SHAPE_OCTAGON = 24.0;
 const SHAPE_SAW_STAR = 25.0;
+const SHAPE_MINELAYER = 28.0;
+const SHAPE_DODECAGON = 29.0;
+const SHAPE_STAR_PYLON = 30.0;
+const SHAPE_SNOWFLAKE = 31.0;
 
 const BG_VERT = `#version 300 es
 precision highp float;
@@ -129,6 +144,11 @@ uniform float u_overdrive;
 uniform float u_styleMode;
 uniform float u_chainEnergy;
 uniform float u_vfxIntensity;
+uniform float u_lightWaveStrength;
+uniform float u_vfxBrightness;
+uniform float u_vfxOpacity;
+uniform float u_threatClarity;
+uniform vec2 u_playerPos;
 uniform vec4 u_bgInner;
 uniform vec4 u_bgOuter;
 uniform vec4 u_gridColor;
@@ -197,6 +217,23 @@ void main() {
   float comboWave = 0.5 + 0.5 * sin(distOrigin * 0.012 - u_time * (2.2 + u_chainEnergy * 3.5));
   float comboGlow = (u_chainEnergy * 0.65 + u_overdrive * 0.85) * (0.45 + 0.55 * comboWave) * u_vfxIntensity;
   vec3 spectralTint = 0.55 + 0.45 * cos(vec3(0.0, 2.094, 4.188) + distOrigin * 0.004 - u_time * 1.6);
+
+  // Deep-Field Living Prismatic Optical Light Waves (aurora / liquid-crystal harmonic interference beneath the grid!)
+  if (u_lightWaveStrength > 0.005) {
+    float clarityScale = u_threatClarity > 0.5 ? 0.62 : 1.0;
+    float distPlayer = length(worldPos - u_playerPos);
+    float waveA = sin(worldPos.x * 0.0044 + worldPos.y * 0.0029 - u_time * 1.15)
+                * cos(worldPos.y * 0.0051 - worldPos.x * 0.0023 + u_time * 0.88);
+    float waveB = sin((worldPos.x - worldPos.y) * 0.0036 + u_time * 0.92)
+                * cos(distPlayer * 0.0105 - u_time * (1.9 + u_chainEnergy * 2.1 + u_overdrive * 1.4));
+    float filamentA = pow(max(0.0, abs(waveA)), 2.8);
+    float filamentB = pow(max(0.0, 0.5 + 0.5 * waveB), 4.2) * exp(-distPlayer * 0.00085);
+    vec3 waveHueA = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + worldPos.x * 0.0018 - worldPos.y * 0.0014 + u_time * 0.45);
+    vec3 waveHueB = mix(u_gridColor.rgb, spectralTint, 0.65);
+    float waveGain = u_lightWaveStrength * u_vfxBrightness * (0.35 + 0.65 * u_vfxOpacity) * clarityScale;
+    float energyBoost = 1.0 + u_chainEnergy * 0.42 + u_overdrive * 0.55;
+    col += (waveHueA * filamentA * 0.095 + waveHueB * filamentB * 0.145) * waveGain * energyBoost;
+  }
 
   float patternMask = 0.0;
   if (u_styleMode < 0.5) {
@@ -912,6 +949,113 @@ void main() {
     fragColor = vec4(c, alpha);
     return;
   }
+
+  if (shape > 26.5 && shape < 27.5) {
+    // 27: Expanding Multi-Harmonic Optical Photon Wavefront (soft inner harmonics + RGB chromatic crest + cardinal diamond glints)
+    float r = length(v_uv);
+    if (r > 1.0 || r < 0.25) discard;
+    float harms = max(2.0, param);
+    // Razor chromatic RGB-separated outer crest
+    float crestR = exp(-pow((r - 0.92) / 0.032, 2.0));
+    float crestG = exp(-pow((r - 0.945) / 0.026, 2.0));
+    float crestB = exp(-pow((r - 0.97) / 0.032, 2.0));
+    // Soft inner concentric harmonic interference ripples
+    float innerEnv = smoothstep(0.32, 0.88, r) * (1.0 - smoothstep(0.88, 0.96, r));
+    float harmonic = pow(0.5 + 0.5 * sin((1.0 - r) * harms * 6.2831853 - u_time * 7.5), 4.0) * innerEnv * 0.52;
+    // Subtle 4-point diamond phase glints at cardinal wave crossings
+    float ang = atan(v_uv.y, v_uv.x);
+    float glint = pow(max(0.0, abs(cos(ang * 2.0))), 18.0) * crestG * 0.95;
+
+    float alpha = v_color.a * clamp(max(max(crestR, crestG), crestB) + harmonic + glint * 0.5, 0.0, 1.0);
+    if (alpha < 0.012) discard;
+    vec3 chromaCrest = vec3(
+      v_color.r * (0.9 * crestR + 0.5 * crestG),
+      v_color.g * (1.2 * crestG),
+      v_color.b * (0.9 * crestB + 0.5 * crestG)
+    );
+    vec3 c = chromaCrest * 1.3 + v_color.rgb * (harmonic * 1.15) + vec3(1.0, 0.98, 0.95) * (crestG * 0.55 + glint * 1.4);
+    fragColor = vec4(c, alpha);
+    return;
+  }
+
+  if (shape > 27.5 && shape < 28.5) {
+    // 28: Diamond Wing Minelayer Carrier (+X prow, broad diamond wings, glowing mine bay)
+    float x = v_uv.x;
+    float ay = abs(v_uv.y);
+    float hull = max((x + 0.1) * 0.72 + ay * 0.92 - 0.92, (-x + 0.1) * 0.72 + ay * 0.92 - 0.92);
+    float wings = max(abs(x + 0.15) - 0.36, ay - 0.96);
+    float d = min(hull, wings);
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    float outerAA = smoothstep(0.0, 0.055, edgeDist);
+    float stroke = 1.0 - smoothstep(0.12, 0.2, edgeDist);
+    float bay = smoothstep(0.3, 0.16, length(v_uv));
+    vec3 fillCol = v_color.rgb * 0.22 + vec3(0.02, 0.03, 0.045);
+    vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.26), stroke);
+    c = mix(c, vec3(1.0, 0.52, 0.85), bay * 0.9);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 28.5 && shape < 29.5) {
+    // 29: 12-Edge Gravity Pillar Dodecagon (Grav Anchor & Omega Throne)
+    float ang = atan(v_uv.y, v_uv.x);
+    float sector = 0.52359878; // 2*PI/12
+    float localA = mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5;
+    float dodec = length(v_uv) * cos(localA) / 0.92;
+    if (dodec > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.91, dodec);
+    float stroke = smoothstep(0.76, 0.85, dodec);
+    float innerRing = smoothstep(0.46, 0.52, dodec) * (1.0 - smoothstep(0.57, 0.63, dodec));
+    float core = smoothstep(0.28, 0.12, dodec);
+    vec3 fillCol = v_color.rgb * 0.18 + vec3(0.025, 0.02, 0.035);
+    vec3 c = mix(fillCol, mix(v_color.rgb * 1.25, vec3(1.0, 0.95, 0.72), 0.45), clamp(innerRing * 0.9 + core * 0.95, 0.0, 1.0));
+    c = mix(c, v_color.rgb * 1.3 + vec3(0.28), stroke);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 29.5 && shape < 30.5) {
+    // 30: 4-Point Star Pylon (Nova Beacon)
+    vec2 a = abs(v_uv);
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float star = (pow(a.x, 0.68) + pow(a.y, 0.68));
+    if (star > 1.0) discard;
+    float outerAA = smoothstep(1.0, 0.88, star);
+    float stroke = smoothstep(0.68, 0.82, star);
+    float core = smoothstep(0.32, 0.1, r);
+    vec3 fillCol = v_color.rgb * 0.24 + vec3(0.03, 0.02, 0.04);
+    vec3 c = mix(fillCol, v_color.rgb * 1.32 + vec3(0.3), stroke);
+    c = mix(c, vec3(1.0, 0.96, 0.72), core * (0.75 + 0.25 * param));
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 30.5 && shape < 31.5) {
+    // 31: 6-Point Crystalline Snowflake (Cryo Sovereign Boss)
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    float ang = atan(v_uv.y, v_uv.x);
+    float sector = 1.04719755; // 2*PI/6
+    float localA = abs(mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5);
+    float arm = r * sin(localA) - mix(0.16, 0.04, r);
+    float hexHub = max(abs(v_uv.x) * 0.8660254 + abs(v_uv.y) * 0.5, abs(v_uv.y)) - 0.52;
+    float d = min(arm, hexHub);
+    if (d > 0.0) discard;
+    float edgeDist = -d;
+    float outerAA = smoothstep(0.0, 0.05, edgeDist);
+    float stroke = 1.0 - smoothstep(0.08, 0.15, edgeDist);
+    float core = smoothstep(0.32, 0.12, r);
+    vec3 fillCol = v_color.rgb * 0.26 + vec3(0.04, 0.08, 0.12);
+    vec3 c = mix(fillCol, vec3(0.86, 0.98, 1.0) * 1.32, clamp(stroke + core * 0.85, 0.0, 1.0));
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
 ${VFX_EXTRA_SDF_GLSL}
 }
 `;
@@ -965,6 +1109,11 @@ export class WebGL2Renderer implements IRenderer {
     styleMode: WebGLUniformLocation | null;
     chainEnergy: WebGLUniformLocation | null;
     vfxIntensity: WebGLUniformLocation | null;
+    lightWaveStrength: WebGLUniformLocation | null;
+    vfxBrightness: WebGLUniformLocation | null;
+    vfxOpacity: WebGLUniformLocation | null;
+    threatClarity: WebGLUniformLocation | null;
+    playerPos: WebGLUniformLocation | null;
     bgInner: WebGLUniformLocation | null;
     bgOuter: WebGLUniformLocation | null;
     gridColor: WebGLUniformLocation | null;
@@ -989,7 +1138,9 @@ export class WebGL2Renderer implements IRenderer {
   private readonly instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
   private readonly impulseData = new Float32Array(MAX_GRID_IMPULSES * 4);
   private readonly impulseColorData = new Float32Array(MAX_GRID_IMPULSES * 4);
-  private visualIntensity: VisualIntensity = 'surge';
+  private settings: VisualSettings = { ...DEFAULT_VISUAL_SETTINGS };
+  private activeAlphaScale = 1.0;
+  private activeRgbScale = 1.0;
   private instanceCount = 0;
   private currentTime = 0;
   private readonly pushInstBound = this.pushInstance.bind(this);
@@ -998,8 +1149,6 @@ export class WebGL2Renderer implements IRenderer {
   private cssHeight = 720;
   private pxWidth = 1280;
   private pxHeight = 720;
-  private lastCamX = 0;
-  private lastCamY = 0;
   private lastSimTime = 0;
   private hasPrevFrame = false;
 
@@ -1032,6 +1181,11 @@ export class WebGL2Renderer implements IRenderer {
       styleMode: gl.getUniformLocation(this.bgProgram, 'u_styleMode'),
       chainEnergy: gl.getUniformLocation(this.bgProgram, 'u_chainEnergy'),
       vfxIntensity: gl.getUniformLocation(this.bgProgram, 'u_vfxIntensity'),
+      lightWaveStrength: gl.getUniformLocation(this.bgProgram, 'u_lightWaveStrength'),
+      vfxBrightness: gl.getUniformLocation(this.bgProgram, 'u_vfxBrightness'),
+      vfxOpacity: gl.getUniformLocation(this.bgProgram, 'u_vfxOpacity'),
+      threatClarity: gl.getUniformLocation(this.bgProgram, 'u_threatClarity'),
+      playerPos: gl.getUniformLocation(this.bgProgram, 'u_playerPos'),
       bgInner: gl.getUniformLocation(this.bgProgram, 'u_bgInner'),
       bgOuter: gl.getUniformLocation(this.bgProgram, 'u_bgOuter'),
       gridColor: gl.getUniformLocation(this.bgProgram, 'u_gridColor'),
@@ -1108,13 +1262,23 @@ export class WebGL2Renderer implements IRenderer {
   }
 
   /**
-   * Trigger a world-space shockwave space-refraction distortion ring.
+   * Trigger a world-space shockwave space-refraction ripple ring.
    */
   triggerDistortion(worldX: number, worldY: number, radius: number, strength = 0.044): void {
-    const uvX = 0.5 + (worldX - this.lastCamX) / Math.max(1, this.cssWidth);
-    const uvY = 0.5 - (worldY - this.lastCamY) / Math.max(1, this.cssHeight);
-    const maxRadiusUv = radius / Math.max(1, this.cssHeight);
-    this.post.triggerShockwaveDistortion(uvX, uvY, maxRadiusUv, strength);
+    this.post.triggerShockwaveDistortion(worldX, worldY, radius, strength);
+  }
+
+  /**
+   * Trigger a next-gen expanding Space-Time Ripple Wave in the 10-slot ring buffer.
+   */
+  triggerSpaceRipple(
+    worldX: number,
+    worldY: number,
+    maxRadius: number,
+    strength = 0.9,
+    hue = 0.55,
+  ): void {
+    this.post.triggerSpaceRipple(worldX, worldY, maxRadius, strength, hue);
   }
 
   /**
@@ -1125,8 +1289,19 @@ export class WebGL2Renderer implements IRenderer {
   }
 
   setVisualIntensity(level: VisualIntensity): void {
-    this.visualIntensity = level;
+    const preset =
+      level === 'surge'
+        ? VISUAL_PRESETS.spectacle.settings
+        : level === 'radiant'
+          ? VISUAL_PRESETS.balanced.settings
+          : VISUAL_PRESETS.clarity.settings;
+    this.settings = { ...preset };
     this.post.setVisualIntensity(level);
+  }
+
+  setVisualSettings(settings: VisualSettings): void {
+    this.settings = sanitizeVisualSettings(settings);
+    this.post.setVisualSettings(this.settings);
   }
 
   /**
@@ -1161,10 +1336,10 @@ export class WebGL2Renderer implements IRenderer {
     d[o++] = shape;
     d[o++] = param;
     d[o++] = flash;
-    d[o++] = r;
-    d[o++] = g;
-    d[o++] = b;
-    d[o] = a;
+    d[o++] = r * this.activeRgbScale;
+    d[o++] = g * this.activeRgbScale;
+    d[o++] = b * this.activeRgbScale;
+    d[o] = a * this.activeAlphaScale;
     this.instanceCount++;
   }
 
@@ -1210,22 +1385,17 @@ export class WebGL2Renderer implements IRenderer {
     const invHalfH = 1 / halfH;
     this.currentTime = sim.simTime;
 
-    // Frame delta & world-locked camera UV shift for luminous trail persistence
     let dt = 0;
-    let camShiftUvX = 0;
-    let camShiftUvY = 0;
     if (!this.hasPrevFrame || sim.simTime < this.lastSimTime - 0.1) {
       this.post.clearTrails();
       this.hasPrevFrame = true;
       dt = 1 / 60;
     } else {
       dt = Math.max(0, Math.min(0.05, sim.simTime - this.lastSimTime));
-      camShiftUvX = (camX - this.lastCamX) / Math.max(1, this.cssWidth);
-      camShiftUvY = -(camY - this.lastCamY) / Math.max(1, this.cssHeight);
     }
-    this.lastCamX = camX;
-    this.lastCamY = camY;
     this.lastSimTime = sim.simTime;
+    this.activeAlphaScale = 1.0;
+    this.activeRgbScale = 1.0;
 
     // Begin Scene HDR FBO (Pass 1 Background + Pass 2 Entities)
     this.post.beginScene();
@@ -1317,10 +1487,10 @@ export class WebGL2Renderer implements IRenderer {
     }
 
     const chainEnergy = Math.min(1.0, Math.max(0.0, (sim.chainCount - 16) / 184));
-    const vfxGridScale =
-      this.visualIntensity === 'surge' ? 1.0 : this.visualIntensity === 'radiant' ? 0.68 : 0.3;
+    const s = this.settings;
+    const vfxGridScale = Math.max(0, s.rippleStrength) * (s.threatClarity ? 0.82 : 1.0);
 
-    // Pass 1: Background & Interactive Geometry-Wars Space-Time Lattice
+    // Pass 1: Background, Deep-Field Optical Light Waves & Interactive Space-Time Lattice
     gl.disable(gl.BLEND);
     gl.useProgram(this.bgProgram);
     gl.bindVertexArray(this.bgVao);
@@ -1332,6 +1502,11 @@ export class WebGL2Renderer implements IRenderer {
     gl.uniform1f(this.bgLoc.styleMode, theme.styleMode);
     gl.uniform1f(this.bgLoc.chainEnergy, chainEnergy);
     gl.uniform1f(this.bgLoc.vfxIntensity, vfxGridScale);
+    gl.uniform1f(this.bgLoc.lightWaveStrength, s.lightWaveStrength);
+    gl.uniform1f(this.bgLoc.vfxBrightness, s.vfxBrightness);
+    gl.uniform1f(this.bgLoc.vfxOpacity, s.vfxOpacity);
+    gl.uniform1f(this.bgLoc.threatClarity, s.threatClarity ? 1.0 : 0.0);
+    gl.uniform2f(this.bgLoc.playerPos, sim.player.x, sim.player.y);
     gl.uniform4f(this.bgLoc.bgInner, theme.bgInner[0], theme.bgInner[1], theme.bgInner[2], 1.0);
     gl.uniform4f(this.bgLoc.bgOuter, theme.bgOuter[0], theme.bgOuter[1], theme.bgOuter[2], 1.0);
     gl.uniform4f(this.bgLoc.gridColor, theme.gridColor[0], theme.gridColor[1], theme.gridColor[2], theme.gridColor[3]);
@@ -1473,6 +1648,26 @@ export class WebGL2Renderer implements IRenderer {
           this.pushInstance(x, y, sz * 1.22, sz * 1.22, eang[i] * 0.85 + Math.PI * 0.25, 0.0, -hpParam, flash, 0.45, 0.92, 1.0, 0.95);
           this.pushInstance(x, y, sz * 0.78, sz * 0.78, -eang[i] * 1.6, 0.0, hpParam, flash, ci[0], ci[1], ci[2], 0.96);
           this.pushInstance(x, y, sz * 0.42, sz * 0.42, eang[i] * 2.4, 5.0, 0, flash, 1.0, 0.95, 1.0, 1.0);
+        } else if (bossShape === 'cryo_sovereign') {
+          // 霜蚀晶皇 · 六棱雪晶: Crystalline 6-point snowflake + counter-rotating frost hex core
+          this.pushInstance(x, y, sz * 1.96, sz * 1.96, eang[i] * 1.1, SHAPE_SNOWFLAKE, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 1.12, sz * 1.12, -eang[i] * 1.7, 8.0, hpParam, flash, 0.78, 0.98, 1.0, 0.96);
+          this.pushInstance(x, y, sz * 0.56, sz * 0.56, eang[i] * 2.2, SHAPE_STAR_PYLON, 1.0, flash, 1.0, 1.0, 1.0, 1.0);
+        } else if (bossShape === 'photon_valkyrie') {
+          // 光澜女武神 · 黄金翼矛: Radiant gold-magenta winged lance + twin swept prism wings
+          const aimA = Math.atan2(sim.player.y - y, sim.player.x - x);
+          const perpX = -Math.sin(aimA) * (sz * 0.58);
+          const perpY = Math.cos(aimA) * (sz * 0.58);
+          this.pushInstance(x + perpX, y + perpY, sz * 1.25, sz * 0.62, aimA + 0.52, 7.0, hpParam, flash, 1.0, 0.44, 0.82, 0.95);
+          this.pushInstance(x - perpX, y - perpY, sz * 1.25, sz * 0.62, aimA - 0.52, 7.0, hpParam, flash, 1.0, 0.44, 0.82, 0.95);
+          this.pushInstance(x, y, sz * 1.92, sz * 1.02, aimA, 7.0, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 0.54, sz * 0.54, -eang[i] * 2.4, 5.0, 0, flash, 1.0, 0.96, 0.82, 1.0);
+        } else if (bossShape === 'omega_throne') {
+          // 终焉棱镜神座 · 十二环虹光王座: Grand nested 12-edge iridescent prism throne!
+          this.pushInstance(x, y, sz * 2.02, sz * 2.02, eang[i] * 0.75, SHAPE_DODECAGON, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.54, sz * 1.54, -eang[i] * 1.35, SHAPE_SNOWFLAKE, hpParam, flash, 0.36, 0.95, 1.0, 0.94);
+          this.pushInstance(x, y, sz * 1.08, sz * 1.08, eang[i] * 1.9, SHAPE_STAR_PYLON, 1.0, flash, 1.0, 0.84, 0.34, 0.96);
+          this.pushInstance(x, y, sz * 0.52, sz * 0.52, -eang[i] * 2.6, 5.0, 0, flash, 1.0, 0.98, 1.0, 1.0);
         } else {
           // Classic multi-layered Hex Fortress Bosses
           this.pushInstance(
@@ -1708,6 +1903,41 @@ export class WebGL2Renderer implements IRenderer {
         continue;
       }
 
+      if (kind === ENEMY_PRISM_MINELAYER) {
+        // 14. 棱晶布雷舰 (Prism Minelayer): diamond wing carrier
+        const col = infected ? pi : ([0.34, 0.94, 0.98, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.34, sz * 1.18, eang[i], SHAPE_MINELAYER, hpParam, flash, col[0], col[1], col[2], 0.98);
+        continue;
+      }
+
+      if (kind === ENEMY_PHASE_BLINKER) {
+        // 15. 相移跃迁体 (Phase Blinker): dual-ring cyan-magenta phase jumper
+        const col = infected ? pi : ([0.88, 0.42, 1.0, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.24, sz * 1.24, eang[i], 10.0, 0.5, flash, col[0], col[1], col[2], 0.98);
+        this.pushInstance(x, y, sz * 1.56, sz * 1.56, -eang[i] * 1.4, 13.0, 0, flash, 0.36, 0.96, 1.0, 0.78);
+        continue;
+      }
+
+      if (kind === ENEMY_GRAV_ANCHOR) {
+        // 16. 引力锚核 (Grav Anchor): 12-edge golden gravity pillar + projecting golden gravity ring
+        const col = infected ? pi : ([1.0, 0.82, 0.28, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.28, sz * 1.28, eang[i], SHAPE_DODECAGON, hpParam, flash, col[0], col[1], col[2], 0.98);
+        this.pushInstance(x, y, 540, 540, 0, 3.0, 0.016, 0, 1.0, 0.82, 0.28, 0.28);
+        continue;
+      }
+
+      if (kind === ENEMY_NOVA_BEACON) {
+        // 17. 超新星信标 (Nova Beacon): 4-point star pylon + charging halo ring!
+        const charge = Math.max(0, Math.min(1, e.actionState[i]));
+        const col = infected ? pi : ([1.0, 0.52 + charge * 0.42, 0.28, 0.98] as const);
+        this.pushInstance(x, y, sz * 1.38, sz * 1.38, eang[i], SHAPE_STAR_PYLON, charge, flash, col[0], col[1], col[2], 0.98);
+        if (charge > 0.04) {
+          const haloDia = sz * (1.7 + charge * 1.1);
+          this.pushInstance(x, y, haloDia, haloDia, -sim.simTime * 3.0, 3.0, 0.06, 0, 1.0, 0.92, 0.38, 0.35 + charge * 0.6);
+        }
+        continue;
+      }
+
       const m = emix[i];
       const r = p1[0] + (p2[0] - p1[0]) * m;
       const g = p1[1] + (p2[1] - p1[1]) * m;
@@ -1736,8 +1966,11 @@ export class WebGL2Renderer implements IRenderer {
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 
-    // Begin Dedicated HDR Emissive FBO (feeds Luminous Trail Persistence + Dual-Kawase Bloom)
+    // Begin Dedicated HDR Emissive FBO (feeds 4-Level Dual-Kawase Bloom + Anamorphic Streaks + Ripple Lensing)
     this.post.beginEmissivePass();
+    // Apply real-time VisualSettings opacity & brightness to all additive combat VFX!
+    this.activeAlphaScale = s.vfxOpacity;
+    this.activeRgbScale = 0.52 + 0.48 * s.vfxBrightness;
 
     // Pass 3: Additive HDR Emissive Layer (Pickups, Trails, Shockwaves, Hex Shields, Bullets, Blades, Light-Needle Sparks, VFX, Enemy Lasers/Bolts, Thrusters)
     // Pickups (crisp glowing XP crystals & emerald repair orbs — restrained emissive alpha so they stay faceted)
@@ -1812,12 +2045,14 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon
+    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon + 4-Ghost Chromatic Prism Afterimages (Dash / Overdrive)
     const tr = sim.trails;
     const pTrim = theme.playerTrim;
     const pCore = theme.playerCore;
     let prevTrX = sim.player.x;
     let prevTrY = sim.player.y;
+    const showPrismGhosts = sim.player.dashTimer > 0 || sim.overdriveActive;
+    let ghostIdx = 0;
     for (let i = tr.count - 1; i >= 0; i--) {
       const lifeFrac = tr.life[i] / tr.maxLife[i];
       const isDash = tr.isDash[i] !== 0;
@@ -1837,10 +2072,35 @@ export class WebGL2Renderer implements IRenderer {
       prevTrX = tx;
       prevTrY = ty;
 
-      if (isDash) {
-        const alpha = lifeFrac * 0.48;
+      if (showPrismGhosts && ghostIdx < 4) {
+        const alpha = lifeFrac * (0.56 - ghostIdx * 0.1);
+        const scale = (tr.size[i] / 21) * (0.86 + 0.18 * lifeFrac);
+        // 4 Chromatic RGB-shifted afterimage tints: Cyan / Magenta / Gold / Violet
+        const gr = ghostIdx === 0 ? 0.28 : ghostIdx === 1 ? 1.35 : ghostIdx === 2 ? 1.35 : 0.85;
+        const gg = ghostIdx === 0 ? 1.35 : ghostIdx === 1 ? 0.34 : ghostIdx === 2 ? 1.15 : 0.42;
+        const gb = ghostIdx === 0 ? 1.45 : ghostIdx === 1 ? 1.18 : ghostIdx === 2 ? 0.32 : 1.45;
+        this.pushInstance(tx, ty, 56 * scale, 48 * scale, tr.angle[i], 11.0, -1.0, 0, gr, gg, gb, alpha);
+        ghostIdx++;
+      } else if (isDash) {
+        const alpha = lifeFrac * 0.44;
         const scale = (tr.size[i] / 21) * (0.78 + 0.22 * lifeFrac);
         this.pushInstance(tx, ty, 52 * scale, 44 * scale, tr.angle[i], 11.0, -1.0, 0, pCore[0] * 1.25, pCore[1] * 1.25, pCore[2] * 1.25, alpha);
+      }
+    }
+
+    // Overdrive Prism Star-Gate Halo (rotating crystalline hex star-gate + 6 radial light spokes around ship!)
+    if (sim.overdriveActive && sim.overdriveTimer > 0) {
+      const px = sim.player.x;
+      const py = sim.player.y;
+      const odSpin = sim.simTime * 1.35;
+      const odCol = theme.overdriveAura;
+      this.pushInstance(px, py, 148, 148, odSpin, VFX_SHAPE_HEX_RING, 0.11, 0.4, odCol[0] * 1.25, odCol[1] * 1.25, odCol[2] * 1.35, 0.72);
+      this.pushInstance(px, py, 118, 118, -odSpin * 1.4 + 0.5236, VFX_SHAPE_HEX_RING, 0.08, 0.3, 0.36, 1.25, 1.4, 0.56);
+      for (let sp = 0; sp < 6; sp++) {
+        const sa = odSpin + (sp / 6) * Math.PI * 2;
+        const sx = px + Math.cos(sa) * 66;
+        const sy = py + Math.sin(sa) * 66;
+        this.pushInstance(sx, sy, 36, 4.8, sa, 2.0, 1.0, 0, 1.25, 0.96, 0.42, 0.64);
       }
     }
 
@@ -2038,187 +2298,17 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // All 10 Zero-GC WebGL2 VFX Systems (Plasma Wake, Frost Novas, Black Holes, Contagion Links, Orbital Lasers, Missiles, Drones, Crescents, Lightning, Starbursts)
-    pushVfxInstances(sim.vfx, theme, sim.simTime, this.pushInstBound);
+    // All Zero-GC WebGL2 VFX Systems + Expanding Photon Wavefronts
+    pushVfxInstances(sim.vfx, theme, sim.simTime, this.pushInstBound, s.lightWaveStrength);
 
-    // Enemy Warning Lasers & Enemy Sniper Diamond Bolts (optional read-only views from sim or extras)
-    const simCombat = sim as SimulationWithEnemyCombat;
-    const telegraphs = extras?.enemyTelegraphs ?? simCombat.enemyTelegraphs ?? null;
-    if (telegraphs && telegraphs.count > 0) {
-      const tCount = telegraphs.count;
-      const tx1 = telegraphs.x1;
-      const ty1 = telegraphs.y1;
-      const tx2 = telegraphs.x2;
-      const ty2 = telegraphs.y2;
-      const tWidth = telegraphs.width;
-      const tTimer = telegraphs.timer;
-      const tMaxTimer = telegraphs.maxTimer;
-      const tLife = telegraphs.life;
-      const tMaxLife = telegraphs.maxLife;
-      const tProgress = telegraphs.progress;
-      const tFiring = telegraphs.firing;
-      const tKind = (telegraphs as { kind?: Uint8Array }).kind;
-      const trArr = telegraphs.r;
-      const tgArr = telegraphs.g;
-      const tbArr = telegraphs.b;
-
-      for (let i = 0; i < tCount; i++) {
-        const x1 = tx1[i];
-        const y1 = ty1[i];
-        const x2 = tx2[i];
-        const y2 = ty2[i];
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 4) continue;
-
-        let charge = 0.5;
-        if (tProgress) {
-          charge = tProgress[i];
-        } else if (tTimer && tMaxTimer) {
-          const mt = tMaxTimer[i];
-          charge = mt > 0.0001 ? 1 - tTimer[i] / mt : 1;
-        } else if (tLife && tMaxLife) {
-          const ml = tMaxLife[i];
-          charge = ml > 0.0001 ? 1 - tLife[i] / ml : 1;
-        }
-        if (charge < 0) charge = 0;
-        else if (charge > 1) charge = 1;
-
-        const isFiring = tFiring ? tFiring[i] !== 0 : false;
-        const kind = tKind ? tKind[i] : 0;
-        const baseW = tWidth ? tWidth[i] : 22;
-        const ang = Math.atan2(dy, dx);
-        const mx = (x1 + x2) * 0.5;
-        const my = (y1 + y2) * 0.5;
-        let cr = 1.0;
-        let cg = 0.16;
-        let cb = 0.44;
-        if (trArr && tgArr && tbArr) {
-          cr = trArr[i];
-          cg = tgArr[i];
-          cb = tbArr[i];
-        } else if (kind === 1) {
-          // Prism Sniper violet -> hot amber lock-on beam
-          cr = 0.88 + 0.12 * charge;
-          cg = 0.42 + 0.32 * charge;
-          cb = 1.0 - 0.72 * charge;
-        } else if (kind === 2) {
-          // Boss Cataclysm molten gold-crimson beam
-          cr = 1.0;
-          cg = 0.66 - 0.32 * charge;
-          cb = 0.18 + 0.22 * charge;
-        }
-
-        if (isFiring) {
-          this.pushInstance(mx, my, dist + 18, baseW * 2.15, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr, cg, cb, 0.98);
-          this.pushInstance(x1, y1, baseW * 2.4, baseW * 2.4, sim.simTime * 9 + i, 16.0, 1.2, 0, cr, cg, cb, 0.95);
-          this.pushInstance(x2, y2, baseW * 2.0, baseW * 2.0, -sim.simTime * 11 + i, 16.0, 1.15, 0, 1.0, 0.72, 0.9, 0.9);
-        } else {
-          const beamW = baseW * (2.25 - 1.15 * charge);
-          this.pushInstance(
-            mx,
-            my,
-            dist + 8,
-            Math.max(10, beamW),
-            ang,
-            SHAPE_ENEMY_LASER,
-            charge,
-            0,
-            cr,
-            cg,
-            cb,
-            0.55 + charge * 0.45,
-          );
-          // Emitter lock-on ring + charge flash
-          const ringSz = (32 - 14 * charge) * (0.9 + 0.1 * Math.sin(sim.simTime * 28));
-          this.pushInstance(x1, y1, ringSz, ringSz, 0, 3.0, 0.14, 0, cr, cg, cb, 0.55 + charge * 0.45);
-          if (charge > 0.65) {
-            const flareSz = 16 + (charge - 0.65) * 44;
-            this.pushInstance(x1, y1, flareSz, flareSz, sim.simTime * 8 + i, 16.0, 1.3, 0, 1.0, 0.78, 0.92, charge);
-          }
-        }
-      }
-    }
-
-    const enemyBullets = extras?.enemyBullets ?? simCombat.enemyBullets ?? null;
-    if (enemyBullets && enemyBullets.count > 0) {
-      const ebCount = enemyBullets.count;
-      const ebx = enemyBullets.x;
-      const eby = enemyBullets.y;
-      const ebvx = enemyBullets.vx;
-      const ebvy = enemyBullets.vy;
-      const ebAng = enemyBullets.angle;
-      const ebRad = enemyBullets.radius;
-      const ebSize = enemyBullets.size;
-      const ebKind = (enemyBullets as { kind?: Uint8Array }).kind;
-      const ebR = enemyBullets.r;
-      const ebG = enemyBullets.g;
-      const ebB = enemyBullets.b;
-
-      for (let i = 0; i < ebCount; i++) {
-        const x = ebx[i];
-        const y = eby[i];
-        if (x < minX || x > maxX || y < minY || y > maxY) continue;
-
-        const dia = ebRad ? ebRad[i] * 2.55 : ebSize ? ebSize[i] * 1.35 : 18;
-        const bKind = ebKind ? ebKind[i] : 0;
-        let r = 1.0;
-        let g = 0.28;
-        let b = 0.1;
-        if (ebR && ebG && ebB) {
-          r = ebR[i];
-          g = ebG[i];
-          b = ebB[i];
-        } else if (bKind === 0) {
-          // Prism Sniper glowing amber-gold diamond bolt
-          r = 1.0;
-          g = 0.68;
-          b = 0.18;
-        } else if (bKind === 1) {
-          // Boss radial crimson-magenta prism orb
-          r = 1.0;
-          g = 0.22;
-          b = 0.54;
-        } else {
-          // Boss cataclysm solar lance
-          r = 1.0;
-          g = 0.84;
-          b = 0.22;
-        }
-
-        // Velocity-aligned crimson-orange plasma tail
-        if (ebvx && ebvy) {
-          const vx = ebvx[i];
-          const vy = ebvy[i];
-          const spdSq = vx * vx + vy * vy;
-          if (spdSq > 25) {
-            const spd = Math.sqrt(spdSq);
-            const moveAng = Math.atan2(vy, vx);
-            const tailLen = Math.min(48, dia * 1.5 + spd * 0.048);
-            const invSpd = 1 / spd;
-            this.pushInstance(
-              x - vx * invSpd * (tailLen * 0.38),
-              y - vy * invSpd * (tailLen * 0.38),
-              tailLen,
-              dia * 0.56,
-              moveAng,
-              SHAPE_LIGHT_NEEDLE,
-              0.95,
-              0,
-              r,
-              g,
-              b,
-              0.82,
-            );
-          }
-        }
-
-        // Spinning luminous faceted diamond bolt + soft HDR outer glow
-        const spin = (ebAng ? ebAng[i] : 0) + sim.simTime * 8.5 + i * 1.17;
-        this.pushInstance(x, y, dia * 1.85, dia * 1.85, 0, 6.0, 0, 0, r, g * 0.85, b, 0.42);
-        this.pushInstance(x, y, dia, dia, spin, SHAPE_ENEMY_BOLT, i * 0.37, 0, r, g, b, 0.98);
-      }
+    // When threatClarity is OFF, enemy telegraphs & bullets blend into emissive glow;
+    // when threatClarity is ON, they render razor-sharp above all additive glare in Pass 5!
+    if (!s.threatClarity) {
+      this.activeAlphaScale = 1.0;
+      this.activeRgbScale = 1.0;
+      this.pushEnemyCombatInstances(sim, extras, minX, maxX, minY, maxY);
+      this.activeAlphaScale = s.vfxOpacity;
+      this.activeRgbScale = 0.52 + 0.48 * s.vfxBrightness;
     }
 
     // Player Under-Craft Energy: Crisp Twin Thruster Plumes & Forward Lance Shimmer (zero hazy fog blob)
@@ -2299,6 +2389,10 @@ export class WebGL2Renderer implements IRenderer {
     );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
+
+    // Restore full unscaled clarity for Hero Craft, Enemy Threats (when threatClarity=ON), & Tactical Indicators
+    this.activeAlphaScale = 1.0;
+    this.activeRgbScale = 1.0;
 
     // Return to Scene FBO for razor-sharp Hero Craft & crisp geometric rings/indicators
     this.post.resumeScene();
@@ -2511,10 +2605,211 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
+    // Threat-Clarity Guardrail: render enemy warning lasers & enemy bullets at 100% crisp contrast in Pass 5!
+    if (s.threatClarity) {
+      this.pushEnemyCombatInstances(sim, extras, minX, maxX, minY, maxY);
+    }
+
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
 
-    // Final Multi-Pass Composite: Luminous Trails + 5-Level Dual-Kawase HDR Bloom + Shockwave Refraction + RGB Chroma + ACES Tonemap
-    this.post.compositeToScreen(dt, sim.simTime, camShiftUvX, camShiftUvY);
+    // Final Multi-Pass Composite: 4-Level Dual-Kawase HDR Bloom + Anamorphic Streaks + 10-Slot Space-Time Ripples + Combo Aurora Rim + ACES Tonemap
+    const comboEnergy = Math.min(1.0, Math.max(0.0, (sim.chainCount - 30) / 270));
+    this.post.compositeToScreen(dt, sim.simTime, camX, camY, this.cssWidth, this.cssHeight, comboEnergy);
+  }
+
+  private pushEnemyCombatInstances(
+    sim: GameSimulation,
+    extras: RenderExtras | undefined,
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number,
+  ): void {
+    const simCombat = sim as SimulationWithEnemyCombat;
+    const telegraphs = extras?.enemyTelegraphs ?? simCombat.enemyTelegraphs ?? null;
+    if (telegraphs && telegraphs.count > 0) {
+      const tCount = telegraphs.count;
+      const tx1 = telegraphs.x1;
+      const ty1 = telegraphs.y1;
+      const tx2 = telegraphs.x2;
+      const ty2 = telegraphs.y2;
+      const tWidth = telegraphs.width;
+      const tTimer = telegraphs.timer;
+      const tMaxTimer = telegraphs.maxTimer;
+      const tLife = telegraphs.life;
+      const tMaxLife = telegraphs.maxLife;
+      const tProgress = telegraphs.progress;
+      const tFiring = telegraphs.firing;
+      const tKind = (telegraphs as { kind?: Uint8Array }).kind;
+      const trArr = telegraphs.r;
+      const tgArr = telegraphs.g;
+      const tbArr = telegraphs.b;
+
+      for (let i = 0; i < tCount; i++) {
+        const x1 = tx1[i];
+        const y1 = ty1[i];
+        const x2 = tx2[i];
+        const y2 = ty2[i];
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4) continue;
+
+        let charge = 0.5;
+        if (tProgress) {
+          charge = tProgress[i];
+        } else if (tTimer && tMaxTimer) {
+          const mt = tMaxTimer[i];
+          charge = mt > 0.0001 ? 1 - tTimer[i] / mt : 1;
+        } else if (tLife && tMaxLife) {
+          const ml = tMaxLife[i];
+          charge = ml > 0.0001 ? 1 - tLife[i] / ml : 1;
+        }
+        if (charge < 0) charge = 0;
+        else if (charge > 1) charge = 1;
+
+        const isFiring = tFiring ? tFiring[i] !== 0 : false;
+        const kind = tKind ? tKind[i] : 0;
+        const baseW = tWidth ? tWidth[i] : 22;
+        const ang = Math.atan2(dy, dx);
+        const mx = (x1 + x2) * 0.5;
+        const my = (y1 + y2) * 0.5;
+        let cr = 1.0;
+        let cg = 0.16;
+        let cb = 0.44;
+        if (trArr && tgArr && tbArr) {
+          cr = trArr[i];
+          cg = tgArr[i];
+          cb = tbArr[i];
+        } else if (kind === 1) {
+          cr = 0.88 + 0.12 * charge;
+          cg = 0.42 + 0.32 * charge;
+          cb = 1.0 - 0.72 * charge;
+        } else if (kind === 2) {
+          cr = 1.0;
+          cg = 0.66 - 0.32 * charge;
+          cb = 0.18 + 0.22 * charge;
+        }
+
+        if (isFiring) {
+          this.pushInstance(mx, my, dist + 18, baseW * 2.15, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr, cg, cb, 0.98);
+          this.pushInstance(x1, y1, baseW * 2.4, baseW * 2.4, sim.simTime * 9 + i, 16.0, 1.2, 0, cr, cg, cb, 0.95);
+          this.pushInstance(x2, y2, baseW * 2.0, baseW * 2.0, -sim.simTime * 11 + i, 16.0, 1.15, 0, 1.0, 0.72, 0.9, 0.9);
+        } else {
+          const beamW = baseW * (2.25 - 1.15 * charge);
+          this.pushInstance(
+            mx,
+            my,
+            dist + 8,
+            Math.max(10, beamW),
+            ang,
+            SHAPE_ENEMY_LASER,
+            charge,
+            0,
+            cr,
+            cg,
+            cb,
+            0.6 + charge * 0.4,
+          );
+          const ringSz = (32 - 14 * charge) * (0.9 + 0.1 * Math.sin(sim.simTime * 28));
+          this.pushInstance(x1, y1, ringSz, ringSz, 0, 3.0, 0.14, 0, cr, cg, cb, 0.6 + charge * 0.4);
+          if (charge > 0.65) {
+            const flareSz = 16 + (charge - 0.65) * 44;
+            this.pushInstance(x1, y1, flareSz, flareSz, sim.simTime * 8 + i, 16.0, 1.3, 0, 1.0, 0.78, 0.92, charge);
+          }
+        }
+      }
+    }
+
+    const enemyBullets = extras?.enemyBullets ?? simCombat.enemyBullets ?? null;
+    if (enemyBullets && enemyBullets.count > 0) {
+      const ebCount = enemyBullets.count;
+      const ebx = enemyBullets.x;
+      const eby = enemyBullets.y;
+      const ebvx = enemyBullets.vx;
+      const ebvy = enemyBullets.vy;
+      const ebAng = enemyBullets.angle;
+      const ebRad = enemyBullets.radius;
+      const ebSize = enemyBullets.size;
+      const ebKind = (enemyBullets as { kind?: Uint8Array }).kind;
+      const ebR = enemyBullets.r;
+      const ebG = enemyBullets.g;
+      const ebB = enemyBullets.b;
+
+      for (let i = 0; i < ebCount; i++) {
+        const x = ebx[i];
+        const y = eby[i];
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+
+        const dia = ebRad ? ebRad[i] * 2.55 : ebSize ? ebSize[i] * 1.35 : 18;
+        const bKind = ebKind ? ebKind[i] : 0;
+        let r = 1.0;
+        let g = 0.28;
+        let b = 0.1;
+        if (ebR && ebG && ebB) {
+          r = ebR[i];
+          g = ebG[i];
+          b = ebB[i];
+        } else if (bKind === 0) {
+          r = 1.0;
+          g = 0.68;
+          b = 0.18;
+        } else if (bKind === 1) {
+          r = 1.0;
+          g = 0.22;
+          b = 0.54;
+        } else {
+          r = 1.0;
+          g = 0.84;
+          b = 0.22;
+        }
+
+        if (ebvx && ebvy) {
+          const vx = ebvx[i];
+          const vy = ebvy[i];
+          const spdSq = vx * vx + vy * vy;
+          if (spdSq > 25) {
+            const spd = Math.sqrt(spdSq);
+            const moveAng = Math.atan2(vy, vx);
+            const tailLen = Math.min(48, dia * 1.5 + spd * 0.048);
+            const invSpd = 1 / spd;
+            this.pushInstance(
+              x - vx * invSpd * (tailLen * 0.38),
+              y - vy * invSpd * (tailLen * 0.38),
+              tailLen,
+              dia * 0.56,
+              moveAng,
+              SHAPE_LIGHT_NEEDLE,
+              0.95,
+              0,
+              r,
+              g,
+              b,
+              0.86,
+            );
+          }
+        }
+
+        const spin = (ebAng ? ebAng[i] : 0) + sim.simTime * 8.5 + i * 1.17;
+        this.pushInstance(x, y, dia * 1.85, dia * 1.85, 0, 6.0, 0, 0, r, g * 0.85, b, 0.45);
+        this.pushInstance(x, y, dia, dia, spin, SHAPE_ENEMY_BOLT, i * 0.37, 0, r, g, b, 1.0);
+      }
+    }
+
+    // Pulsing Stationary Prism Mines (from Prism Minelayer) with contracting countdown ring!
+    const mines = sim.prismMines;
+    for (let i = 0; i < mines.count; i++) {
+      const mx = mines.x[i];
+      const my = mines.y[i];
+      if (mx < minX || mx > maxX || my < minY || my > maxY) continue;
+      const frac = Math.max(0, Math.min(1, mines.fuse[i] / mines.maxFuse[i]));
+      const rad = mines.radius[i];
+      const warnPulse = 0.72 + 0.28 * Math.sin(sim.simTime * (12 + (1 - frac) * 28));
+      // Outer danger ring + contracting countdown halo + spinning glowing diamond mine
+      this.pushInstance(mx, my, rad * 2.1, rad * 2.1, 0, 3.0, 0.06, 0, 1.0, 0.28 + frac * 0.4, 0.56, 0.62 * warnPulse);
+      this.pushInstance(mx, my, rad * (0.55 + 1.55 * frac), rad * (0.55 + 1.55 * frac), sim.simTime * 3.5, 13.0, 0, 0, 1.0, 0.86, 0.34, 0.82);
+      this.pushInstance(mx, my, rad * 1.18, rad * 1.18, sim.simTime * 4.0 + i, SHAPE_ENEMY_BOLT, i * 0.25, 0, 1.0, 0.34, 0.72, 1.0);
+    }
   }
 
   dispose(): void {

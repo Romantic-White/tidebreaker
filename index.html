@@ -51,6 +51,7 @@
               <div class="bar-track wave-track">
                 <div id="hud-wave-fill" class="bar-fill wave-fill"></div>
               </div>
+              <div id="hud-anomaly-pill" class="anomaly-pill hidden" role="status"></div>
             </div>
 
             <!-- Prominent Top-Center Boss HP Bar (hidden unless Boss is active) -->
@@ -97,6 +98,9 @@
               <button id="btn-vfx-intensity" class="hud-btn" type="button" data-tip="切换光效：狂潮 / 璀璨 / 标准">
                 光效：狂潮
               </button>
+              <button id="btn-hud-settings" class="hud-btn" type="button" data-tip="实时调整亮度、透明度、空间涟漪与光波动">
+                画面
+              </button>
               <button id="btn-mute" class="hud-btn icon-btn" type="button" data-tip="切换音效静音 (M)">
                 声
               </button>
@@ -107,12 +111,15 @@
           </div>
         </div>
 
-        <!-- Floating Wave / Boss Alert Banner -->
+        <!-- Floating Wave / Boss / Anomaly Alert Banner -->
         <div id="event-banner" class="event-banner hidden">
           <div id="event-banner-eyebrow" class="event-banner-eyebrow hidden"></div>
           <div id="event-banner-title" class="event-banner-title"></div>
           <div id="event-banner-sub" class="event-banner-sub"></div>
         </div>
+
+        <!-- Non-blocking Codex First-Discovery Toast Stack -->
+        <div id="codex-toast-stack" class="codex-toast-stack" aria-live="polite"></div>
 
         <!-- Prominent Bottom-Center Player Command Dock -->
         <div class="hud-bottom">
@@ -248,9 +255,20 @@
 
           <div class="title-actions">
             <button id="btn-start" class="primary-btn" type="button">开始突围</button>
+            <button id="btn-open-challenge" class="ghost-btn challenge-cta-btn" type="button" data-tip="选择战舰机体并叠加极限挑战协议，赢取高倍潮晶收益">
+              <span id="btn-challenge-label">出击配置</span>
+              <span id="btn-challenge-badge" class="title-cta-badge challenge-mult-badge hidden">×1.00</span>
+            </button>
             <button id="btn-open-meta" class="meta-cta-btn" type="button">
               <span>星港强化</span>
               <span id="btn-meta-badge" class="affordable-badge hidden">可强化</span>
+            </button>
+            <button id="btn-open-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查阅敌群、首领、技能与融合进化实战档案">
+              <span>棱镜图鉴</span>
+              <span id="btn-codex-badge" class="title-cta-badge">0/86</span>
+            </button>
+            <button id="btn-open-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="实时调校特效亮度、透明度、空间涟漪与光波动">
+              画面设置
             </button>
             <button id="btn-open-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看本地 Top 50 历史战绩与构筑复盘">
               荣耀榜
@@ -329,6 +347,8 @@
             <button id="btn-pause-autoaim" class="ghost-btn" type="button">瞄准模式：自动索敌 (R)</button>
             <button id="btn-pause-theme" class="ghost-btn" type="button">切换视觉主题 (F)</button>
             <button id="btn-pause-vfx" class="ghost-btn" type="button">光效强度：狂潮</button>
+            <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开实时滑块微调亮度、涟漪与光波动">画面与光效设置</button>
+            <button id="btn-pause-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查看已点亮的敌群、首领与融合图鉴">查看图鉴</button>
             <button id="btn-pause-mute" class="ghost-btn" type="button">音效：开</button>
             <button id="btn-pause-save" class="ghost-btn save-cta-btn" type="button" data-tip="导出当前进度或导入跨设备存档">存档管理</button>
             <button id="btn-pause-restart" class="ghost-btn" type="button" data-tip="结算本局潮晶并从第 1 波重新开始">重新开启本局</button>

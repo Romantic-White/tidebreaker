@@ -1,16 +1,24 @@
 import { VisualIntensity } from '../storage/records.ts';
+import {
+  DEFAULT_VISUAL_SETTINGS,
+  sanitizeVisualSettings,
+  VISUAL_PRESETS,
+  VisualSettings,
+} from '../storage/visualSettings.ts';
 
 /**
  * AAA Multi-Pass WebGL2 HDR Optical Post-Processing Pipeline for 《棱镜狂潮 · Prism Surge》:
  * - RGBA16F HDR floating-point offscreen FBOs (with seamless RGBA8 fallback)
  * - 4-level Dual-Kawase Bloom pyramid (1/2, 1/4, 1/8, 1/16): razor tight halo + silky wide prismatic glow
  * - 2-pass Anamorphic Horizontal Prism Flare Streaks extracted from HDR > 1.35 luminance highlights
- * - Dynamic Impulse Spectral Chromatic Dispersion (spikes 100-240ms on impacts/fusions, decays to ~0.0007 steady state)
- *   applied strictly to emissive+bloom layers so opaque geometry and dodge readability remain razor-sharp
- * - ACES Filmic Tone Mapping with incandescent white-hot HDR core roll-off + hyper-saturated prism halos
+ * - 10-slot Expanding Screen-Space Space-Time Ripple Ring Buffer with sinusoidal gravitational lensing
+ *   + Snell-refraction iridescent prismatic caustic crests (threat-clarity capped so bullets stay razor-sharp!)
+ * - Dynamic Impulse Spectral Chromatic Dispersion + ACES Filmic Tone Mapping
+ * - Real-time VisualSettings controls (vfxBrightness, vfxOpacity, rippleStrength, lightWaveStrength, threatClarity)
  */
 
-export const MAX_SHOCKWAVE_DISTORTIONS = 4;
+export const MAX_SPACE_RIPPLES = 10;
+export const MAX_SHOCKWAVE_DISTORTIONS = MAX_SPACE_RIPPLES;
 const BLOOM_MIP_COUNT = 4; // 1/2, 1/4, 1/8, 1/16
 
 export interface PostProcessState {
@@ -21,6 +29,7 @@ export interface PostProcessState {
   readonly activeDistortions: number;
   readonly chroma: number;
   readonly intensity: VisualIntensity;
+  readonly settings: VisualSettings;
 }
 
 interface RenderTarget {
@@ -43,7 +52,7 @@ void main() {
 }
 `;
 
-// Soft-knee HDR bright-pass extraction (keeps obsidian space clean while letting HDR >1.0 stack gloriously)
+// Soft-knee HDR bright-pass extraction
 const BRIGHT_FRAG = `#version 300 es
 precision highp float;
 
@@ -132,7 +141,7 @@ void main() {
 }
 `;
 
-// Anamorphic Horizontal Prism Flare Extraction (only brightest HDR highlights > 1.38 luminance)
+// Anamorphic Horizontal Prism Flare Extraction
 const ANAMORPHIC_EXTRACT_FRAG = `#version 300 es
 precision highp float;
 
@@ -153,13 +162,11 @@ vec3 extractPeak(vec2 uv) {
 void main() {
   float stepX = u_texelSize.x * 2.2;
   vec3 acc = extractPeak(v_uv) * 0.24;
-  // Prismatic horizontal streak taps (subtle cyan/gold/magenta spectral wings)
   for (int i = 1; i <= 4; i++) {
     float fi = float(i);
     float w = 0.21 * exp(-fi * 0.44);
     vec3 leftC = extractPeak(v_uv - vec2(stepX * fi, 0.0));
     vec3 rightC = extractPeak(v_uv + vec2(stepX * fi, 0.0));
-    // Gentle spectral prism tint along outer anamorphic arms
     vec3 prismL = vec3(1.0 + 0.08 * fi, 0.96, 1.0 + 0.14 * fi);
     vec3 prismR = vec3(1.0 + 0.12 * fi, 0.98, 1.0 + 0.06 * fi);
     acc += leftC * prismL * w + rightC * prismR * w;
@@ -168,7 +175,7 @@ void main() {
 }
 `;
 
-// Second wide horizontal optical stretch pass for silky sci-fi lens streaks
+// Second wide horizontal optical stretch pass
 const ANAMORPHIC_BLUR_FRAG = `#version 300 es
 precision highp float;
 
@@ -192,7 +199,11 @@ void main() {
 }
 `;
 
-// Final Screen Composite: Sharp Scene + Spectral-Dispersed Emissive & Bloom + Anamorphic Flares + ACES Filmic
+// Final Screen Composite:
+// - Up to 10 expanding Space-Time Ripples (sinusoidal lensing + Snell-refraction prismatic caustic crest)
+// - Threat-clarity capped scene distortion (<= 0.006, further attenuated when threatClarity=true)
+// - Dynamic impulse spectral dispersion on emissive & bloom
+// - 4-level bloom + Anamorphic flares + ACES Filmic Tone Mapping
 const POST_FRAG = `#version 300 es
 precision highp float;
 
@@ -205,8 +216,19 @@ uniform sampler2D u_bloom;
 uniform sampler2D u_anamorphic;
 uniform float u_bloomStrength;
 uniform float u_flareStrength;
+uniform float u_emissiveGain;
 uniform float u_chroma;
 uniform float u_exposure;
+uniform float u_aspect;
+uniform float u_rippleScale;
+uniform float u_causticGain;
+uniform float u_threatClarity;
+uniform float u_time;
+uniform float u_comboEnergy;
+uniform float u_auroraRimGain;
+uniform int u_rippleCount;
+uniform vec4 u_ripplesA[10]; // uvX, uvY, radiusUv, thicknessUv
+uniform vec4 u_ripplesB[10]; // strengthFade, hue, 0, 0
 
 vec3 acesFilm(vec3 x) {
   const float a = 2.51;
@@ -225,39 +247,115 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
-void main() {
-  // Keep opaque scene (player craft, enemies, grid) 100% razor-sharp and unwarped!
-  vec3 s = safeRgb(texture(u_scene, v_uv).rgb);
+vec3 hueTint(float h) {
+  return 0.6 + 0.4 * cos(6.2831853 * (vec3(h) + vec3(0.0, 0.33, 0.67)));
+}
 
-  // Dynamic Impulse Spectral Chromatic Dispersion on emissive & bloom light only
+void main() {
+  // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + Iridescent Snell Caustics)
+  vec2 glowWarp = vec2(0.0);
+  vec2 sceneWarp = vec2(0.0);
+  vec3 rippleCaustic = vec3(0.0);
+  float rippleDispersion = 0.0;
+
+  if (u_rippleCount > 0 && u_rippleScale > 0.001) {
+    float sceneFactor = u_threatClarity > 0.5 ? 0.0022 : 0.0052;
+    for (int i = 0; i < 10; i++) {
+      if (i >= u_rippleCount) break;
+      vec4 ra = u_ripplesA[i];
+      vec4 rb = u_ripplesB[i];
+      vec2 delta = vec2((v_uv.x - ra.x) * u_aspect, v_uv.y - ra.y);
+      float dist = length(delta);
+      float r = ra.z;
+      float thick = max(ra.w, 0.014);
+      float diff = dist - r;
+      if (abs(diff) > thick * 2.8) continue;
+
+      float normD = diff / thick;
+      float band = exp(-(normD * normD));
+      float wave = sin((diff / (thick * 0.42)) * 3.14159265) * band * rb.x * u_rippleScale;
+
+      vec2 dir = dist > 0.0005 ? (delta / dist) : vec2(0.0);
+      vec2 uvDir = vec2(dir.x / max(u_aspect, 0.5), dir.y);
+      glowWarp += uvDir * wave * 0.022;
+      sceneWarp += uvDir * wave * sceneFactor;
+      rippleDispersion += abs(wave) * 0.0042;
+
+      // Razor-crisp iridescent Snell-refraction prismatic caustic crest (phase-shifted R/G/B)
+      float dR = (diff - thick * 0.14) / (thick * 0.25);
+      float dG = diff / (thick * 0.22);
+      float dB = (diff + thick * 0.14) / (thick * 0.25);
+      vec3 snell = vec3(
+        exp(-(dR * dR)),
+        exp(-(dG * dG)),
+        exp(-(dB * dB))
+      );
+      // Secondary subtle inner echo harmonic crest
+      float dEcho = (diff + thick * 0.55) / (thick * 0.18);
+      float echo = exp(-(dEcho * dEcho)) * 0.36;
+      vec3 tint = mix(vec3(1.0), hueTint(rb.y), 0.55);
+      rippleCaustic += (snell * tint + tint * echo) * rb.x * u_causticGain;
+    }
+
+    // Hard-cap scene warp <= 0.006 so enemy projectiles and hulls never jitter!
+    float swLen = length(sceneWarp);
+    float swCap = u_threatClarity > 0.5 ? 0.0032 : 0.006;
+    if (swLen > swCap) {
+      sceneWarp *= (swCap / swLen);
+    }
+    float gwLen = length(glowWarp);
+    if (gwLen > 0.026) {
+      glowWarp *= (0.026 / gwLen);
+    }
+  }
+
+  vec2 sceneUv = clamp(v_uv + sceneWarp, vec2(0.001), vec2(0.999));
+  vec2 glowUv = clamp(v_uv + glowWarp, vec2(0.001), vec2(0.999));
+
+  vec3 s = safeRgb(texture(u_scene, sceneUv).rgb);
+
+  // 2. Dynamic Impulse Spectral Chromatic Dispersion on emissive & bloom only
   vec2 fromCenter = v_uv - vec2(0.5);
   float distC = length(fromCenter);
-  vec2 chromaShift = fromCenter * (u_chroma * (0.45 + 1.15 * distC));
+  float totalChroma = u_chroma + min(0.005, rippleDispersion);
+  vec2 chromaShift = fromCenter * (totalChroma * (0.45 + 1.15 * distC));
 
   vec3 e;
   vec3 b;
-  if (u_chroma > 0.0005) {
+  if (totalChroma > 0.0005) {
     e = vec3(
-      safeRgb(texture(u_emissive, v_uv + chromaShift).rgb).r,
-      safeRgb(texture(u_emissive, v_uv).rgb).g,
-      safeRgb(texture(u_emissive, v_uv - chromaShift).rgb).b
+      safeRgb(texture(u_emissive, clamp(glowUv + chromaShift, vec2(0.001), vec2(0.999))).rgb).r,
+      safeRgb(texture(u_emissive, glowUv).rgb).g,
+      safeRgb(texture(u_emissive, clamp(glowUv - chromaShift, vec2(0.001), vec2(0.999))).rgb).b
     );
     b = vec3(
-      safeRgb(texture(u_bloom, v_uv + chromaShift * 1.4).rgb).r,
-      safeRgb(texture(u_bloom, v_uv).rgb).g,
-      safeRgb(texture(u_bloom, v_uv - chromaShift * 1.4).rgb).b
+      safeRgb(texture(u_bloom, clamp(glowUv + chromaShift * 1.4, vec2(0.001), vec2(0.999))).rgb).r,
+      safeRgb(texture(u_bloom, glowUv).rgb).g,
+      safeRgb(texture(u_bloom, clamp(glowUv - chromaShift * 1.4, vec2(0.001), vec2(0.999))).rgb).b
     );
   } else {
-    e = safeRgb(texture(u_emissive, v_uv).rgb);
-    b = safeRgb(texture(u_bloom, v_uv).rgb);
+    e = safeRgb(texture(u_emissive, glowUv).rgb);
+    b = safeRgb(texture(u_bloom, glowUv).rgb);
   }
 
-  vec3 flare = safeRgb(texture(u_anamorphic, v_uv).rgb);
+  vec3 flare = safeRgb(texture(u_anamorphic, glowUv).rgb);
 
-  // Combine HDR radiance layers
-  vec3 hdr = s + e + b * u_bloomStrength + flare * u_flareStrength;
+  // 3. Combine HDR Radiance Layers + Prismatic Ripple Caustic Crest
+  vec3 hdr = s + e * u_emissiveGain + b * u_bloomStrength + flare * u_flareStrength + rippleCaustic;
 
-  // Preserve rich saturation in midtones while smoothly rolling HDR peaks (>1.42) into incandescent white-hot centers!
+  // 3b. Combo Aurora Edge Spectrum (strictly outer 12% viewport rim; center 88% stays 100% crisp!)
+  if (u_comboEnergy > 0.005 && u_auroraRimGain > 0.005) {
+    float edgeDist = max(abs(v_uv.x - 0.5), abs(v_uv.y - 0.5));
+    float rim = smoothstep(0.38, 0.5, edgeDist);
+    if (rim > 0.001) {
+      float ang = atan(v_uv.y - 0.5, v_uv.x - 0.5);
+      float ribbon = 0.55 + 0.45 * sin(ang * 4.0 - u_time * 2.8 + edgeDist * 18.0);
+      vec3 auroraCol = 0.55 + 0.45 * cos(vec3(0.0, 2.094, 4.188) + ang * 2.0 - u_time * 1.4);
+      hdr += auroraCol * (rim * rim * ribbon * u_comboEnergy * u_auroraRimGain * 0.62);
+    }
+  }
+
+  // White-hot incandescent shoulder on genuinely over-bright HDR peaks
   float maxChan = max(hdr.r, max(hdr.g, hdr.b));
   if (maxChan > 1.42) {
     float whiteMix = clamp((maxChan - 1.42) * 0.28, 0.0, 0.68);
@@ -265,7 +363,6 @@ void main() {
   }
 
   vec3 mapped = acesFilm(hdr * u_exposure);
-  // Subtle micro-contrast polish while keeping deep space velvety black
   mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.08);
   fragColor = vec4(mapped, 1.0);
 }
@@ -392,8 +489,19 @@ export class PostProcessPipeline {
     anamorphic: WebGLUniformLocation | null;
     bloomStrength: WebGLUniformLocation | null;
     flareStrength: WebGLUniformLocation | null;
+    emissiveGain: WebGLUniformLocation | null;
     chroma: WebGLUniformLocation | null;
     exposure: WebGLUniformLocation | null;
+    aspect: WebGLUniformLocation | null;
+    rippleScale: WebGLUniformLocation | null;
+    causticGain: WebGLUniformLocation | null;
+    threatClarity: WebGLUniformLocation | null;
+    time: WebGLUniformLocation | null;
+    comboEnergy: WebGLUniformLocation | null;
+    auroraRimGain: WebGLUniformLocation | null;
+    rippleCount: WebGLUniformLocation | null;
+    ripplesA: WebGLUniformLocation | null;
+    ripplesB: WebGLUniformLocation | null;
   };
 
   private internalFormat: number;
@@ -405,6 +513,24 @@ export class PostProcessPipeline {
   private height = 0;
   private chromaImpulse = 0;
   private intensity: VisualIntensity = 'surge';
+  private settings: VisualSettings = { ...DEFAULT_VISUAL_SETTINGS };
+
+  // Zero-GC 10-slot Expanding Space-Time Ripple Ring Buffer
+  private readonly rippleWorldX = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleWorldY = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleRadius = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleMaxRadius = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleThickness = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleStrengthArr = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleAge = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleMaxAge = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleHue = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleActive = new Uint8Array(MAX_SPACE_RIPPLES);
+  private rippleCursor = 0;
+  private activeRippleCount = 0;
+
+  private readonly ripplesUniformA = new Float32Array(MAX_SPACE_RIPPLES * 4);
+  private readonly ripplesUniformB = new Float32Array(MAX_SPACE_RIPPLES * 4);
 
   private sceneTarget: RenderTarget | null = null;
   private emissiveTarget: RenderTarget | null = null;
@@ -476,8 +602,19 @@ export class PostProcessPipeline {
       anamorphic: gl.getUniformLocation(this.postProgram, 'u_anamorphic'),
       bloomStrength: gl.getUniformLocation(this.postProgram, 'u_bloomStrength'),
       flareStrength: gl.getUniformLocation(this.postProgram, 'u_flareStrength'),
+      emissiveGain: gl.getUniformLocation(this.postProgram, 'u_emissiveGain'),
       chroma: gl.getUniformLocation(this.postProgram, 'u_chroma'),
       exposure: gl.getUniformLocation(this.postProgram, 'u_exposure'),
+      aspect: gl.getUniformLocation(this.postProgram, 'u_aspect'),
+      rippleScale: gl.getUniformLocation(this.postProgram, 'u_rippleScale'),
+      causticGain: gl.getUniformLocation(this.postProgram, 'u_causticGain'),
+      threatClarity: gl.getUniformLocation(this.postProgram, 'u_threatClarity'),
+      time: gl.getUniformLocation(this.postProgram, 'u_time'),
+      comboEnergy: gl.getUniformLocation(this.postProgram, 'u_comboEnergy'),
+      auroraRimGain: gl.getUniformLocation(this.postProgram, 'u_auroraRimGain'),
+      rippleCount: gl.getUniformLocation(this.postProgram, 'u_rippleCount'),
+      ripplesA: gl.getUniformLocation(this.postProgram, 'u_ripplesA[0]'),
+      ripplesB: gl.getUniformLocation(this.postProgram, 'u_ripplesB[0]'),
     };
   }
 
@@ -491,6 +628,23 @@ export class PostProcessPipeline {
 
   setVisualIntensity(level: VisualIntensity): void {
     this.intensity = level;
+    const preset =
+      level === 'surge'
+        ? VISUAL_PRESETS.spectacle.settings
+        : level === 'radiant'
+          ? VISUAL_PRESETS.balanced.settings
+          : VISUAL_PRESETS.clarity.settings;
+    this.settings = { ...preset };
+  }
+
+  setVisualSettings(settings: VisualSettings): void {
+    this.settings = sanitizeVisualSettings(settings);
+    this.intensity =
+      this.settings.vfxBrightness >= 1.15
+        ? 'surge'
+        : this.settings.vfxBrightness <= 0.72
+          ? 'standard'
+          : 'radiant';
   }
 
   getState(): PostProcessState {
@@ -499,9 +653,10 @@ export class PostProcessPipeline {
       isHdr: this.hdrSupported,
       width: this.width,
       height: this.height,
-      activeDistortions: 0,
+      activeDistortions: this.activeRippleCount,
       chroma: this.chromaImpulse,
       intensity: this.intensity,
+      settings: this.settings,
     };
   }
 
@@ -609,6 +764,8 @@ export class PostProcessPipeline {
 
   clearTrails(): void {
     this.chromaImpulse = 0;
+    this.rippleActive.fill(0);
+    this.activeRippleCount = 0;
   }
 
   beginScene(): void {
@@ -643,15 +800,46 @@ export class PostProcessPipeline {
   }
 
   /**
-   * Localized grid ripples are handled in BG_FRAG via world-space impulses; no full-screen UV warp dizziness.
+   * Queues an expanding world-space Space-Time Ripple in the 10-slot zero-GC ring buffer.
    */
-  triggerShockwaveDistortion(_uvX: number, _uvY: number, _maxRadiusUv: number, _strength = 0): void {
-    // Handled cleanly in BG_FRAG space-time lattice without blurring gameplay foreground.
+  triggerSpaceRipple(
+    worldX: number,
+    worldY: number,
+    maxRadius: number,
+    strength = 0.9,
+    hue = 0.55,
+  ): void {
+    if (this.settings.rippleStrength <= 0.001) return;
+    const clampedRadius = Math.max(90, Math.min(960, maxRadius));
+    const idx = this.rippleCursor;
+    this.rippleCursor = (this.rippleCursor + 1) % MAX_SPACE_RIPPLES;
+
+    this.rippleWorldX[idx] = worldX;
+    this.rippleWorldY[idx] = worldY;
+    this.rippleRadius[idx] = 18;
+    this.rippleMaxRadius[idx] = clampedRadius;
+    this.rippleThickness[idx] = Math.max(36, Math.min(96, clampedRadius * 0.14));
+    this.rippleStrengthArr[idx] = Math.max(0.2, Math.min(1.5, strength));
+    this.rippleAge[idx] = 0;
+    this.rippleMaxAge[idx] = Math.max(0.55, Math.min(1.3, 0.48 + clampedRadius / 780));
+    this.rippleHue[idx] = ((hue % 1) + 1) % 1;
+    this.rippleActive[idx] = 1;
   }
 
   /**
-   * Triggers a crisp 100-240ms Dynamic Impulse Spectral Chromatic Dispersion spike
-   * (decays cleanly to ~0.0007 steady state so eyes never get fatigued).
+   * Legacy distortion hook: routes into the new expanding Space-Time Ripple ring buffer.
+   */
+  triggerShockwaveDistortion(
+    worldX: number,
+    worldY: number,
+    maxRadiusWorld: number,
+    strength = 0.044,
+  ): void {
+    this.triggerSpaceRipple(worldX, worldY, maxRadiusWorld, Math.min(1.25, strength * 16), 0.58);
+  }
+
+  /**
+   * Triggers a crisp 100-240ms Dynamic Impulse Spectral Chromatic Dispersion spike.
    */
   triggerChromaBurst(amount: number): void {
     if (amount <= 0) return;
@@ -661,7 +849,15 @@ export class PostProcessPipeline {
     }
   }
 
-  compositeToScreen(dt: number, _time: number, _camShiftUvX = 0, _camShiftUvY = 0): void {
+  compositeToScreen(
+    dt: number,
+    time: number,
+    camX = 0,
+    camY = 0,
+    cssWidth = 1280,
+    cssHeight = 720,
+    comboEnergy = 0,
+  ): void {
     const gl = this.gl;
     if (
       !this.enabled ||
@@ -675,46 +871,71 @@ export class PostProcessPipeline {
       return;
     }
 
+    const s = this.settings;
+    const safeW = Math.max(1, cssWidth);
+    const safeH = Math.max(1, cssHeight);
+    const aspect = safeW / safeH;
+
+    // Advance & pack active expanding Space-Time Ripples (zero GC)
+    let packed = 0;
+    if (s.rippleStrength > 0.001) {
+      for (let i = 0; i < MAX_SPACE_RIPPLES; i++) {
+        if (this.rippleActive[i] === 0) continue;
+        this.rippleAge[i] += dt;
+        const maxAge = this.rippleMaxAge[i];
+        if (this.rippleAge[i] >= maxAge) {
+          this.rippleActive[i] = 0;
+          continue;
+        }
+        const prog = this.rippleAge[i] / maxAge;
+        const eased = 1 - Math.pow(1 - prog, 2.35);
+        const curRad = 18 + (this.rippleMaxRadius[i] - 18) * eased;
+        this.rippleRadius[i] = curRad;
+        // Smooth attack & silky tail fade
+        const fade = Math.sin(Math.min(1, prog * 5.0) * Math.PI * 0.5) * Math.pow(1 - prog, 1.35);
+
+        const uvX = 0.5 + (this.rippleWorldX[i] - camX) / safeW;
+        const uvY = 0.5 - (this.rippleWorldY[i] - camY) / safeH;
+        const radUv = curRad / safeH;
+        const thickUv = this.rippleThickness[i] / safeH;
+
+        const o = packed * 4;
+        this.ripplesUniformA[o] = uvX;
+        this.ripplesUniformA[o + 1] = uvY;
+        this.ripplesUniformA[o + 2] = radUv;
+        this.ripplesUniformA[o + 3] = thickUv;
+        this.ripplesUniformB[o] = this.rippleStrengthArr[i] * fade;
+        this.ripplesUniformB[o + 1] = this.rippleHue[i];
+        this.ripplesUniformB[o + 2] = 0;
+        this.ripplesUniformB[o + 3] = 0;
+        packed++;
+      }
+    } else {
+      this.rippleActive.fill(0);
+    }
+    this.activeRippleCount = packed;
+
     // Exponentially decay chroma impulse (~140-220ms crisp impact window)
     if (this.chromaImpulse > 0.0001) {
       this.chromaImpulse *= Math.exp(-10.5 * Math.max(0.001, dt));
       if (this.chromaImpulse < 0.0001) this.chromaImpulse = 0;
     }
 
-    const isSurge = this.intensity === 'surge';
-    const isRadiant = this.intensity === 'radiant';
-    const bloomStrength = this.hdrSupported
-      ? isSurge
-        ? 0.64
-        : isRadiant
-          ? 0.45
-          : 0.25
-      : isSurge
-        ? 0.56
-        : isRadiant
-          ? 0.4
-          : 0.22;
-    const flareStrength = this.hdrSupported
-      ? isSurge
-        ? 0.58
-        : isRadiant
-          ? 0.34
-          : 0.1
-      : isSurge
-        ? 0.46
-        : isRadiant
-          ? 0.28
-          : 0.08;
-    const chromaScale = isSurge ? 1.0 : isRadiant ? 0.62 : 0.18;
-    const steadyChroma = isSurge ? 0.0008 : isRadiant ? 0.0004 : 0.0;
+    // Real-time VisualSettings optical scaling
+    const bright = s.vfxBrightness; // 0.30..1.40
+    const opac = s.vfxOpacity; // 0.20..1.00
+    const clarityCap = s.threatClarity ? 0.92 : 1.04;
+
+    const baseBloom = this.hdrSupported ? 0.52 : 0.46;
+    const bloomStrength = baseBloom * bright * (0.42 + 0.58 * opac) * clarityCap;
+    const baseFlare = this.hdrSupported ? 0.44 : 0.36;
+    const flareStrength = baseFlare * Math.max(0, bright - 0.18) * opac;
+    const emissiveGain = (0.38 + 0.62 * bright) * (s.threatClarity ? 0.96 : 1.04);
+    const chromaScale = Math.max(0, (bright - 0.3) * 0.92) * (s.threatClarity ? 0.8 : 1.05);
+    const steadyChroma = bright > 0.9 ? 0.0006 * (bright - 0.5) : 0.0;
     const activeChroma = steadyChroma + this.chromaImpulse * chromaScale;
-    const exposure = this.hdrSupported
-      ? isSurge
-        ? 1.18
-        : isRadiant
-          ? 1.14
-          : 1.1
-      : 1.12;
+    const exposure = (this.hdrSupported ? 1.04 : 1.01) + 0.13 * bright;
+    const causticGain = 0.56 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.78 : 1.05);
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quadVao);
@@ -754,7 +975,6 @@ export class PostProcessPipeline {
     }
 
     // 3. 4-Level Dual-Kawase Upsample (1/16 -> 1/8 -> 1/4 -> 1/2)
-    // Balances razor-crisp tight halo (mip 0/1) with rich atmospheric glow (mip 2/3)
     gl.useProgram(this.upProgram);
     gl.uniform1i(this.upLoc.lowTex, 0);
     gl.uniform1i(this.upLoc.highTex, 1);
@@ -774,7 +994,6 @@ export class PostProcessPipeline {
 
       gl.uniform2f(this.upLoc.halfPixel, 0.5 / lowTarget.width, 0.5 / lowTarget.height);
       gl.uniform1f(this.upLoc.offset, i === 0 ? 0.9 : 1.05);
-      // Mip 0: razor crisp halo dominant; Mip 1/2: silky wide glow
       gl.uniform1f(this.upLoc.highWeight, i === 0 ? 0.8 : i === 1 ? 0.7 : 0.58);
       gl.uniform1f(this.upLoc.lowWeight, i === 0 ? 0.44 : i === 1 ? 0.48 : 0.46);
 
@@ -812,7 +1031,7 @@ export class PostProcessPipeline {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 5. Final ACES Filmic Composite Pass
+    // 5. Final ACES Filmic + Space-Time Ripple Composite Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
     gl.useProgram(this.postProgram);
@@ -835,8 +1054,24 @@ export class PostProcessPipeline {
 
     gl.uniform1f(this.postLoc.bloomStrength, bloomStrength);
     gl.uniform1f(this.postLoc.flareStrength, flareStrength);
+    gl.uniform1f(this.postLoc.emissiveGain, emissiveGain);
     gl.uniform1f(this.postLoc.chroma, activeChroma);
     gl.uniform1f(this.postLoc.exposure, exposure);
+    gl.uniform1f(this.postLoc.aspect, aspect);
+    gl.uniform1f(this.postLoc.rippleScale, s.rippleStrength);
+    gl.uniform1f(this.postLoc.causticGain, causticGain);
+    gl.uniform1f(this.postLoc.threatClarity, s.threatClarity ? 1.0 : 0.0);
+    gl.uniform1f(this.postLoc.time, time);
+    gl.uniform1f(this.postLoc.comboEnergy, Math.max(0, Math.min(1, comboEnergy)));
+    gl.uniform1f(
+      this.postLoc.auroraRimGain,
+      s.vfxOpacity * s.vfxBrightness * s.lightWaveStrength * (s.threatClarity ? 0.65 : 1.0),
+    );
+    gl.uniform1i(this.postLoc.rippleCount, packed);
+    if (packed > 0) {
+      gl.uniform4fv(this.postLoc.ripplesA, this.ripplesUniformA);
+      gl.uniform4fv(this.postLoc.ripplesB, this.ripplesUniformB);
+    }
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 

@@ -41,6 +41,11 @@ export const MAX_MORTAR_ZONES = 24;
 export const MAX_MIRROR_TURRETS = 6;
 export const MAX_MIRROR_BEAMS = 96;
 export const MAX_CHRONO_NOVAS = 16;
+export const MAX_PHOTON_WAVES = 24;
+export const MAX_PRISM_METEORS = 20;
+export const MAX_RESONANCE_RINGS = 12;
+export const MAX_SPECTRUM_BEAMS = 12;
+export const MAX_AURORA_NODES = 120;
 
 const TWO_PI = Math.PI * 2;
 const MAX_SPLITS_PER_FRAME = 18;
@@ -62,6 +67,10 @@ export type VfxDamageSource =
   | 'prismMortar'
   | 'mirrorTurret'
   | 'chronoNova'
+  | 'prismMeteor'
+  | 'resonanceRing'
+  | 'spectrumCannon'
+  | 'auroraRibbon'
   | 'fusion';
 
 export interface VfxPlayerView {
@@ -102,6 +111,13 @@ export interface VfxUpdateContext {
   readonly blades?: VfxBladePositionsView;
   readonly audio?: SoundSynth;
   readonly onChroma?: (amount: number) => void;
+  readonly onSpaceRipple?: (
+    worldX: number,
+    worldY: number,
+    maxRadius: number,
+    strength: number,
+    hue: number,
+  ) => void;
   readonly theme?: ThemePalette;
   readonly simTime?: number;
   readonly overdriveActive?: boolean;
@@ -1170,6 +1186,259 @@ export class ChronoNovaPool {
   }
 }
 
+export class PhotonWavePool {
+  count = 0;
+  readonly x = new Float32Array(MAX_PHOTON_WAVES);
+  readonly y = new Float32Array(MAX_PHOTON_WAVES);
+  readonly radius = new Float32Array(MAX_PHOTON_WAVES);
+  readonly maxRadius = new Float32Array(MAX_PHOTON_WAVES);
+  readonly life = new Float32Array(MAX_PHOTON_WAVES);
+  readonly maxLife = new Float32Array(MAX_PHOTON_WAVES);
+  readonly r = new Float32Array(MAX_PHOTON_WAVES);
+  readonly g = new Float32Array(MAX_PHOTON_WAVES);
+  readonly b = new Float32Array(MAX_PHOTON_WAVES);
+  readonly harmonics = new Float32Array(MAX_PHOTON_WAVES);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(
+    x: number,
+    y: number,
+    maxRadius: number,
+    life: number,
+    r: number,
+    g: number,
+    b: number,
+    harmonics = 3.0,
+  ): void {
+    const i = this.count < MAX_PHOTON_WAVES ? this.count++ : 0;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.radius[i] = 16;
+    this.maxRadius[i] = maxRadius;
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.r[i] = r;
+    this.g[i] = g;
+    this.b[i] = b;
+    this.harmonics[i] = harmonics;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x[i] = this.x[last];
+    this.y[i] = this.y[last];
+    this.radius[i] = this.radius[last];
+    this.maxRadius[i] = this.maxRadius[last];
+    this.life[i] = this.life[last];
+    this.maxLife[i] = this.maxLife[last];
+    this.r[i] = this.r[last];
+    this.g[i] = this.g[last];
+    this.b[i] = this.b[last];
+    this.harmonics[i] = this.harmonics[last];
+  }
+}
+
+export class PrismMeteorPool {
+  count = 0;
+  readonly x = new Float32Array(MAX_PRISM_METEORS);
+  readonly y = new Float32Array(MAX_PRISM_METEORS);
+  readonly progress = new Float32Array(MAX_PRISM_METEORS);
+  readonly duration = new Float32Array(MAX_PRISM_METEORS);
+  readonly radius = new Float32Array(MAX_PRISM_METEORS);
+  readonly damage = new Float32Array(MAX_PRISM_METEORS);
+  readonly isStorm = new Uint8Array(MAX_PRISM_METEORS);
+  readonly hue = new Float32Array(MAX_PRISM_METEORS);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(
+    x: number,
+    y: number,
+    duration: number,
+    radius: number,
+    damage: number,
+    isStorm: number,
+    hue: number,
+  ): void {
+    const i = this.count < MAX_PRISM_METEORS ? this.count++ : 0;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.progress[i] = 0;
+    this.duration[i] = Math.max(0.24, duration);
+    this.radius[i] = radius;
+    this.damage[i] = damage;
+    this.isStorm[i] = isStorm;
+    this.hue[i] = hue;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x[i] = this.x[last];
+    this.y[i] = this.y[last];
+    this.progress[i] = this.progress[last];
+    this.duration[i] = this.duration[last];
+    this.radius[i] = this.radius[last];
+    this.damage[i] = this.damage[last];
+    this.isStorm[i] = this.isStorm[last];
+    this.hue[i] = this.hue[last];
+  }
+}
+
+export class ResonanceRingPool {
+  count = 0;
+  readonly x = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly y = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly radius = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly prevRadius = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly maxRadius = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly life = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly maxLife = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly damage = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly vulnBonus = new Float32Array(MAX_RESONANCE_RINGS);
+  readonly isHarmonicTide = new Uint8Array(MAX_RESONANCE_RINGS);
+  readonly secondBlastDone = new Uint8Array(MAX_RESONANCE_RINGS);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(
+    x: number,
+    y: number,
+    maxRadius: number,
+    life: number,
+    damage: number,
+    vulnBonus: number,
+    isHarmonicTide: number,
+  ): void {
+    const i = this.count < MAX_RESONANCE_RINGS ? this.count++ : 0;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.radius[i] = 20;
+    this.prevRadius[i] = 0;
+    this.maxRadius[i] = maxRadius;
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.damage[i] = damage;
+    this.vulnBonus[i] = vulnBonus;
+    this.isHarmonicTide[i] = isHarmonicTide;
+    this.secondBlastDone[i] = 0;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x[i] = this.x[last];
+    this.y[i] = this.y[last];
+    this.radius[i] = this.radius[last];
+    this.prevRadius[i] = this.prevRadius[last];
+    this.maxRadius[i] = this.maxRadius[last];
+    this.life[i] = this.life[last];
+    this.maxLife[i] = this.maxLife[last];
+    this.damage[i] = this.damage[last];
+    this.vulnBonus[i] = this.vulnBonus[last];
+    this.isHarmonicTide[i] = this.isHarmonicTide[last];
+    this.secondBlastDone[i] = this.secondBlastDone[last];
+  }
+}
+
+export class SpectrumBeamPool {
+  count = 0;
+  readonly x1 = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly y1 = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly x2 = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly y2 = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly width = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly life = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly maxLife = new Float32Array(MAX_SPECTRUM_BEAMS);
+  readonly hueShift = new Float32Array(MAX_SPECTRUM_BEAMS);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    width: number,
+    life: number,
+    hueShift: number,
+  ): void {
+    const i = this.count < MAX_SPECTRUM_BEAMS ? this.count++ : 0;
+    this.x1[i] = x1;
+    this.y1[i] = y1;
+    this.x2[i] = x2;
+    this.y2[i] = y2;
+    this.width[i] = width;
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.hueShift[i] = hueShift;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x1[i] = this.x1[last];
+    this.y1[i] = this.y1[last];
+    this.x2[i] = this.x2[last];
+    this.y2[i] = this.y2[last];
+    this.width[i] = this.width[last];
+    this.life[i] = this.life[last];
+    this.maxLife[i] = this.maxLife[last];
+    this.hueShift[i] = this.hueShift[last];
+  }
+}
+
+export class AuroraNodePool {
+  count = 0;
+  readonly x = new Float32Array(MAX_AURORA_NODES);
+  readonly y = new Float32Array(MAX_AURORA_NODES);
+  readonly radius = new Float32Array(MAX_AURORA_NODES);
+  readonly life = new Float32Array(MAX_AURORA_NODES);
+  readonly maxLife = new Float32Array(MAX_AURORA_NODES);
+  readonly tickTimer = new Float32Array(MAX_AURORA_NODES);
+  readonly damage = new Float32Array(MAX_AURORA_NODES);
+  readonly hue = new Float32Array(MAX_AURORA_NODES);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(x: number, y: number, radius: number, life: number, damage: number, hue: number): void {
+    const i = this.count < MAX_AURORA_NODES ? this.count++ : 0;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.radius[i] = radius;
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.tickTimer[i] = 0.06;
+    this.damage[i] = damage;
+    this.hue[i] = hue;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x[i] = this.x[last];
+    this.y[i] = this.y[last];
+    this.radius[i] = this.radius[last];
+    this.life[i] = this.life[last];
+    this.maxLife[i] = this.maxLife[last];
+    this.tickTimer[i] = this.tickTimer[last];
+    this.damage[i] = this.damage[last];
+    this.hue[i] = this.hue[last];
+  }
+}
+
 // ==================== Main Zero-GC VFX Simulation Manager ====================
 
 export class VfxSystemManager {
@@ -1187,13 +1456,20 @@ export class VfxSystemManager {
   readonly starbursts = new StarburstPool();
   readonly contagionLinks = new ContagionLinkPool();
 
-  // 4 New Base Skill Pools + Fusion Laser Web Pool
+  // Base Skill Pools + Fusion Laser Web Pool + Expanding Photon Wavefronts
   readonly boomerangs = new BoomerangPool();
   readonly mortarShells = new MortarShellPool();
   readonly mortarZones = new MortarZonePool();
   readonly mirrorTurrets = new MirrorTurretPool();
   readonly mirrorBeams = new MirrorBeamPool();
   readonly chronoNovas = new ChronoNovaPool();
+  readonly photonWaves = new PhotonWavePool();
+
+  // Mega-Content 4 New High-Spectacle Active Skill Pools
+  readonly prismMeteors = new PrismMeteorPool();
+  readonly resonanceRings = new ResonanceRingPool();
+  readonly spectrumBeams = new SpectrumBeamPool();
+  readonly auroraNodes = new AuroraNodePool();
 
   // Enemy chill & chrono vulnerability tracking parallel to EnemyPool (validated by enemy id)
   private readonly chillTimer = new Float32Array(MAX_ENEMIES);
@@ -1212,6 +1488,11 @@ export class VfxSystemManager {
   private boomerangTimer = 1.3;
   private mortarTimer = 1.9;
   private chronoTimer = 2.4;
+  private meteorTimer = 1.7;
+  private resonanceTimer = 2.1;
+  private spectrumTimer = 2.3;
+  private auroraSlashTimer = 1.6;
+  private auroraDistAccum = 0;
   private mirrorLinkTimer = 0.12;
   private starRingTickTimer = 0.1;
   private wakeDistAccum = 0;
@@ -1226,6 +1507,7 @@ export class VfxSystemManager {
   private splitsThisFrame = 0;
   private lightningChainsThisFrame = 0;
   private critSplashesThisFrame = 0;
+  private lastVfxRippleAt = -10;
 
   // Pre-allocated scratch arrays (zero GC)
   private readonly chainVisitedIds = new Int32Array(20);
@@ -1251,6 +1533,12 @@ export class VfxSystemManager {
     this.mirrorTurrets.clear();
     this.mirrorBeams.clear();
     this.chronoNovas.clear();
+    this.photonWaves.clear();
+    this.prismMeteors.clear();
+    this.resonanceRings.clear();
+    this.spectrumBeams.clear();
+    this.auroraNodes.clear();
+    this.lastVfxRippleAt = -10;
 
     this.chillTimer.fill(0);
     this.chillSlow.fill(0);
@@ -1267,6 +1555,11 @@ export class VfxSystemManager {
     this.boomerangTimer = 1.3;
     this.mortarTimer = 1.9;
     this.chronoTimer = 2.4;
+    this.meteorTimer = 1.7;
+    this.resonanceTimer = 2.1;
+    this.spectrumTimer = 2.3;
+    this.auroraSlashTimer = 1.6;
+    this.auroraDistAccum = 0;
     this.mirrorLinkTimer = 0.12;
     this.starRingTickTimer = 0.1;
     this.wakeDistAccum = 0;
@@ -1279,6 +1572,37 @@ export class VfxSystemManager {
     this.splitsThisFrame = 0;
     this.lightningChainsThisFrame = 0;
     this.critSplashesThisFrame = 0;
+  }
+
+  spawnPhotonWave(
+    x: number,
+    y: number,
+    maxRadius: number,
+    life: number,
+    r: number,
+    g: number,
+    b: number,
+    harmonics = 3.0,
+  ): void {
+    this.photonWaves.spawn(x, y, maxRadius, life, r, g, b, harmonics);
+  }
+
+  private emitRateLimitedRipple(
+    x: number,
+    y: number,
+    maxRadius: number,
+    strength: number,
+    hue: number,
+    r: number,
+    g: number,
+    b: number,
+    ctx: VfxUpdateContext,
+    minInterval = 0.52,
+  ): void {
+    if (this.elapsedTime - this.lastVfxRippleAt < minInterval) return;
+    this.lastVfxRippleAt = this.elapsedTime;
+    this.photonWaves.spawn(x, y, maxRadius * 0.92, Math.min(0.95, 0.48 + maxRadius / 820), r, g, b, 3.0);
+    ctx.onSpaceRipple?.(x, y, maxRadius, strength, hue);
   }
 
   getEnemyChillIntensity(enemyIdx: number, enemyId: number): number {
@@ -1316,29 +1640,41 @@ export class VfxSystemManager {
     // 1. Periodic emitters driven by upgrade levels
     this.updatePeriodicTriggers(dt, ctx, amp);
 
-    // 2. Plasma wake emission from movement
-    if (build.plasmaWake > 0) {
-      const dx = p.x - this.lastPlayerX;
-      const dy = p.y - this.lastPlayerY;
-      const moved = Math.hypot(dx, dy);
-      if (moved > 0.1 && moved < 400) {
-        this.wakeDistAccum += moved;
-        const spacing = p.dashTimer > 0 ? 18 : 28;
-        if (this.wakeDistAccum >= spacing) {
-          this.wakeDistAccum %= spacing;
-          const lv = build.plasmaWake;
-          const isDash = p.dashTimer > 0 ? 1 : 0;
-          const rad = (38 + lv * 7 + isDash * 14) * Math.min(1.35, 0.9 + amp * 0.15);
-          const life = 2.4 + lv * 0.55 + isDash * 0.8;
-          const dmg = (10 + lv * 5.5) * ctx.damageMult * (isDash ? 1.45 : 1.0);
-          this.plasmaWake.spawn(p.x, p.y, rad, life, dmg, isDash);
-        }
+    // 2. Plasma wake & Aurora ribbon emission from movement
+    const movedX = p.x - this.lastPlayerX;
+    const movedY = p.y - this.lastPlayerY;
+    const moved = Math.hypot(movedX, movedY);
+    if (build.plasmaWake > 0 && moved > 0.1 && moved < 400) {
+      this.wakeDistAccum += moved;
+      const spacing = p.dashTimer > 0 ? 18 : 28;
+      if (this.wakeDistAccum >= spacing) {
+        this.wakeDistAccum %= spacing;
+        const lv = build.plasmaWake;
+        const isDash = p.dashTimer > 0 ? 1 : 0;
+        const rad = (38 + lv * 7 + isDash * 14) * Math.min(1.35, 0.9 + amp * 0.15);
+        const life = 2.4 + lv * 0.55 + isDash * 0.8;
+        const dmg = (10 + lv * 5.5) * ctx.damageMult * (isDash ? 1.45 : 1.0);
+        this.plasmaWake.spawn(p.x, p.y, rad, life, dmg, isDash);
+      }
+    }
+    if (build.auroraRibbon > 0 && moved > 0.1 && moved < 400) {
+      this.auroraDistAccum += moved;
+      const spacing = p.dashTimer > 0 ? 16 : 24;
+      if (this.auroraDistAccum >= spacing) {
+        this.auroraDistAccum %= spacing;
+        const lv = build.auroraRibbon;
+        const isCascade = build.fusionAuroraCascade > 0;
+        const rad = (36 + lv * 7) * (isCascade ? 1.25 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
+        const life = 2.8 + lv * 0.45 + (isCascade ? 0.65 : 0);
+        const dmg = (14 + lv * 7.5) * ctx.damageMult * (isCascade ? 1.55 : 1.0);
+        const hue = (this.elapsedTime * 0.35 + p.x * 0.0012 + p.y * 0.0012) % 1;
+        this.auroraNodes.spawn(p.x, p.y, rad, life, dmg, hue < 0 ? hue + 1 : hue);
       }
     }
     this.lastPlayerX = p.x;
     this.lastPlayerY = p.y;
 
-    // 3. Active simulation pools (original 10 + 4 new base skills + 8 fusion synergies)
+    // 3. Active simulation pools (all base skills + 12 fusion synergies)
     this.updateOrbitalLasers(dt, ctx, amp);
     this.updateSingularities(dt, ctx, amp);
     this.updateHomingMissiles(dt, ctx, amp);
@@ -1350,13 +1686,18 @@ export class VfxSystemManager {
     this.updateMortars(dt, ctx, amp);
     this.updateMirrorTurrets(dt, ctx, amp);
     this.updateChronoNovasAndVuln(dt, ctx, amp);
+    this.updatePrismMeteors(dt, ctx, amp);
+    this.updateResonanceRings(dt, ctx, amp);
+    this.updateAuroraNodes(dt, ctx, amp);
 
     // 4. Visual-only decay pools
     this.updateLightningPools(dt);
     this.updateDroneBeams(dt);
     this.updateMirrorBeams(dt);
+    this.updateSpectrumBeams(dt);
     this.updateStarbursts(dt);
     this.updateContagionLinks(dt);
+    this.updatePhotonWaves(dt);
   }
 
   onBulletHit(
@@ -1474,6 +1815,7 @@ export class VfxSystemManager {
     const dmg = (24 + lv * 9) * ctx.damageMult;
     this.starbursts.spawn(x, y, 92 * amp, Math.random() * Math.PI, 0.34, 1.0, 0.42, 0.96);
     ctx.shockwaves.spawn(x, y, 10, rad, 11, 0.28, 1.0, 0.84, 0.34, 0.92);
+    this.emitRateLimitedRipple(x, y, rad * 1.9, 0.72, 0.86, 1.0, 0.46, 0.94, ctx, 0.65);
     this.damageInRadius(x, y, rad, dmg, true, 'fusion', -1, ctx, false);
     if (!ctx.isDemo) ctx.audio?.playStarburstPop(x);
   }
@@ -1538,6 +1880,8 @@ export class VfxSystemManager {
     }
 
     this.starbursts.spawn(x, y, 56 * amp, dirAngle, 0.24, 0.45, 0.95, 1.0);
+    const swc = ctx.theme ? ctx.theme.playerTrim : ([0.42, 0.95, 1.0, 1.0] as const);
+    this.photonWaves.spawn(x, y, 220, 0.46, swc[0], swc[1], swc[2], 2.5);
   }
 
   onOverdrivePulse(x: number, y: number, ctx: VfxUpdateContext): void {
@@ -1548,6 +1892,8 @@ export class VfxSystemManager {
     const rad = 115 + build.supernovaSlash * 18 + build.overdrive * 12;
     const dmg = (30 + build.overdrive * 12 + build.supernovaSlash * 12) * ctx.damageMult;
     const aura = ctx.theme ? ctx.theme.overdriveAura : ([1.0, 0.34, 0.68, 1.0] as const);
+    this.photonWaves.spawn(x, y, 540, 0.88, aura[0], aura[1], aura[2], 4.0);
+    this.photonWaves.spawn(x, y, 360, 0.64, 0.34, 0.96, 1.0, 3.0);
 
     for (let k = 0; k < count; k++) {
       const a = (k / count) * TWO_PI + this.elapsedTime * 0.4;
@@ -1818,6 +2164,7 @@ export class VfxSystemManager {
         const dmg = (20 + lv * 9) * ctx.damageMult;
         const vuln = 0.22 + lv * 0.06;
         this.chronoNovas.spawn(p.x, p.y, maxRad, 0.78, dmg, vuln);
+        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.15, 0.78, 0.64, 0.52, 0.62, 1.0, ctx, 0.5);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
 
         // Fusion 8: Chrono Judgement — call down 3 resonant Star-Abyss Mortars onto trapped targets!
@@ -1833,6 +2180,152 @@ export class VfxSystemManager {
             this.mortarShells.spawn(p.x, p.y, tx, ty, 0.44 + k * 0.13, blastRad, mDmg, 1);
           }
         }
+      }
+    }
+
+    // 9. MEGA SKILL 1: Prism Meteor (棱镜光雨 + Fusion 9: fusionMeteorStorm 星瀑雷狱!)
+    if (build.prismMeteor > 0) {
+      this.meteorTimer -= dt * odSpeed;
+      if (this.meteorTimer <= 0) {
+        const lv = build.prismMeteor;
+        const isStorm = build.fusionMeteorStorm > 0 ? 1 : 0;
+        this.meteorTimer = Math.max(1.5, 3.6 - lv * 0.34);
+        const count = Math.min(5, 2 + Math.floor(lv * 0.7));
+        const rad = (108 + lv * 18) * (isStorm ? 1.32 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
+        const dmg = (44 + lv * 18) * ctx.damageMult * (isStorm ? 1.38 : 1.0);
+        for (let m = 0; m < count; m++) {
+          const tIdx = this.findDenseClusterEnemy(p.x, p.y, 640, ctx.enemies, m * 31 + ((this.elapsedTime * 10) | 0));
+          const fallbackA = p.angle + (m / count) * TWO_PI;
+          const tx =
+            tIdx >= 0
+              ? ctx.enemies.x[tIdx] + (Math.random() - 0.5) * 46
+              : p.x + Math.cos(fallbackA) * (190 + m * 52);
+          const ty =
+            tIdx >= 0
+              ? ctx.enemies.y[tIdx] + (Math.random() - 0.5) * 46
+              : p.y + Math.sin(fallbackA) * (190 + m * 52);
+          const hue = (0.08 + m * 0.17 + this.elapsedTime * 0.08) % 1;
+          this.prismMeteors.spawn(tx, ty, 0.36 + m * 0.09, rad, dmg, isStorm, hue);
+        }
+      }
+    }
+
+    // 10. MEGA SKILL 2: Resonance Ring (脉冲共鸣环 + Fusion 10: fusionHarmonicTide 万象共鸣潮!)
+    if (build.resonanceRing > 0) {
+      this.resonanceTimer -= dt * odSpeed;
+      if (this.resonanceTimer <= 0) {
+        const lv = build.resonanceRing;
+        const isTide = build.fusionHarmonicTide > 0 ? 1 : 0;
+        this.resonanceTimer = Math.max(1.9, 4.4 - lv * 0.42);
+        const maxRad = (235 + lv * 38) * (isTide ? 1.24 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
+        const dmg = (24 + lv * 11) * ctx.damageMult * (isTide ? 1.42 : 1.0);
+        const vuln = 0.22 + lv * 0.05 + (isTide ? 0.12 : 0);
+        this.resonanceRings.spawn(p.x, p.y, maxRad, 0.72, dmg, vuln, isTide);
+        this.photonWaves.spawn(p.x, p.y, maxRad, 0.72, isTide ? 0.48 : 0.28, isTide ? 0.72 : 0.96, 1.0, isTide ? 4.0 : 3.0);
+        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.15, isTide ? 0.95 : 0.65, isTide ? 0.62 : 0.52, 0.32, 0.96, 1.0, ctx, 0.45);
+        if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
+      }
+    }
+
+    // 11. MEGA SKILL 3: Spectrum Cannon (折射光谱炮 + Fusion 11: fusionSevenRaySever 七曜分光斩!)
+    if (build.spectrumCannon > 0) {
+      this.spectrumTimer -= dt * odSpeed;
+      if (this.spectrumTimer <= 0) {
+        const lv = build.spectrumCannon;
+        const isSeven = build.fusionSevenRaySever > 0;
+        this.spectrumTimer = Math.max(1.8, 4.3 - lv * 0.42);
+        const tIdx = this.findDenseClusterEnemy(p.x, p.y, 760, ctx.enemies, (this.elapsedTime * 13) | 0);
+        const ang =
+          tIdx >= 0
+            ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x)
+            : p.angle;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const len = 1100;
+        const width = (32 + lv * 6) * (isSeven ? 1.25 : 1.0) * Math.min(1.3, 0.9 + amp * 0.12);
+        const dmg = (48 + lv * 20) * ctx.damageMult * (isSeven ? 1.45 : 1.0);
+        const endX = p.x + ca * len;
+        const endY = p.y + sa * len;
+        this.spectrumBeams.spawn(p.x + ca * 18, p.y + sa * 18, endX, endY, width, 0.46, (this.elapsedTime * 0.4) % 1);
+        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', 0.92, 0.58, 1.0, ctx, amp);
+
+        // Refract into 3-5 secondary split prism beams from impact focus point
+        const impactDist = tIdx >= 0 ? Math.min(len * 0.85, Math.hypot(ctx.enemies.x[tIdx] - p.x, ctx.enemies.y[tIdx] - p.y)) : 320;
+        const ix = p.x + ca * impactDist;
+        const iy = p.y + sa * impactDist;
+        const splits = Math.min(5, 2 + Math.ceil(lv * 0.6) + (isSeven ? 1 : 0));
+        const splitLen = 460;
+        const splitDmg = dmg * 0.62;
+        for (let s = 0; s < splits; s++) {
+          const frac = splits === 1 ? 0 : s / (splits - 1) - 0.5;
+          const sAng = ang + frac * 1.48;
+          const sca = Math.cos(sAng);
+          const ssa = Math.sin(sAng);
+          const hue = (s / splits) * TWO_PI;
+          const sr = 0.65 + 0.35 * Math.sin(hue);
+          const sg = 0.65 + 0.35 * Math.sin(hue + 2.1);
+          const sb = 0.65 + 0.35 * Math.sin(hue + 4.2);
+          this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, sr, sg, sb);
+          this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', sr, sg, sb, ctx, amp);
+        }
+        this.starbursts.spawn(ix, iy, 128 * amp, ang, 0.34, 1.0, 0.92, 0.65);
+
+        // Fusion 11: Seven-Ray Sever spawns 3 spinning homing quantum blades along the beam!
+        if (isSeven) {
+          const bLv = Math.max(1, build.prismBoomerang);
+          const bDmg = (34 + bLv * 14) * ctx.damageMult * 1.3;
+          for (let k = 0; k < 3; k++) {
+            const distAlong = 140 + k * 140;
+            const bx = p.x + ca * distAlong;
+            const by = p.y + sa * distAlong;
+            const bAng = ang + (k - 1) * 0.72;
+            this.boomerangs.spawn(bx, by, bAng, 680, k === 1 ? 1 : -1, 32 + bLv * 3, bDmg);
+          }
+          this.emitRateLimitedRipple(ix, iy, 320, 0.85, 0.82, 0.98, 0.52, 1.0, ctx, 0.45);
+        }
+        if (!ctx.isDemo) {
+          ctx.audio?.playOrbitalLaser(p.x);
+          ctx.onChroma?.(isSeven ? 0.0085 : 0.0055);
+        }
+      }
+    }
+
+    // 12. MEGA SKILL 4: Aurora Ribbon periodic light-wave slashes (+ Fusion 12: fusionAuroraCascade 极光星辉瀑!)
+    if (build.auroraRibbon > 0) {
+      this.auroraSlashTimer -= dt * odSpeed;
+      if (this.auroraSlashTimer <= 0) {
+        const lv = build.auroraRibbon;
+        const isCascade = build.fusionAuroraCascade > 0;
+        this.auroraSlashTimer = Math.max(1.05, 2.5 - lv * 0.25);
+        const rad = (104 + lv * 16) * (isCascade ? 1.3 : 1.0);
+        const dmg = (24 + lv * 11) * ctx.damageMult * (isCascade ? 1.55 : 1.0);
+        const moveAng = Math.hypot(p.vx, p.vy) > 25 ? Math.atan2(p.vy, p.vx) : p.angle;
+        const slashCount = isCascade ? 3 : 1;
+        for (let k = 0; k < slashCount; k++) {
+          const offset = slashCount === 1 ? 0 : (k - 1) * 0.56;
+          const a = moveAng + Math.PI + offset; // sweeps back through pursuing enemies!
+          const isAlt = (k & 1) === 1;
+          this.crescents.spawn(
+            p.x,
+            p.y,
+            a,
+            540 + lv * 24,
+            rad,
+            isCascade ? 1.55 : 1.25,
+            0.46,
+            dmg,
+            isAlt ? 1.0 : 0.34,
+            isAlt ? 0.48 : 0.98,
+            isAlt ? 0.96 : 0.78,
+            isCascade ? 1 : 0,
+          );
+        }
+        if (isCascade) {
+          this.starbursts.spawn(p.x, p.y, 112 * amp, moveAng, 0.32, 0.46, 1.0, 0.86);
+          this.photonWaves.spawn(p.x, p.y, 260 + lv * 28, 0.58, 0.38, 1.0, 0.82, 3.5);
+          this.emitRateLimitedRipple(p.x, p.y, 290, 0.76, 0.44, 0.38, 1.0, 0.82, ctx, 0.55);
+        }
+        if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
       }
     }
   }
@@ -2306,12 +2799,16 @@ export class VfxSystemManager {
         ctx.shockwaves.spawn(sx, sy, coreRad * 0.2, blastRad * 0.72, 16, 0.34, 1.0, 0.86, 0.42, 0.95);
         if (isStellar) {
           ctx.shockwaves.spawn(sx, sy, coreRad * 0.1, blastRad * 1.15, 14, 0.52, 1.0, 0.96, 0.78, 0.98);
+          this.emitRateLimitedRipple(sx, sy, blastRad * 1.45, 1.15, 0.14, 1.0, 0.86, 0.42, ctx, 0.35);
           if (!ctx.isDemo) {
             ctx.audio?.playMortarBoom(sx);
             ctx.onChroma?.(0.011);
           }
-        } else if (!ctx.isDemo) {
-          ctx.onChroma?.(0.007);
+        } else {
+          this.emitRateLimitedRipple(sx, sy, blastRad * 1.25, 0.85, 0.76, 0.76, 0.42, 1.0, ctx, 0.45);
+          if (!ctx.isDemo) {
+            ctx.onChroma?.(0.007);
+          }
         }
         this.starbursts.spawn(sx, sy, (isStellar ? 190 : 138) * amp, sing.spinAngle[i], 0.44, 0.84, 0.48, 1.0);
         this.starbursts.spawn(
@@ -2494,6 +2991,7 @@ export class VfxSystemManager {
         );
       }
       if (!ctx.isDemo) ctx.audio?.playSplitBurst(x);
+      this.emitRateLimitedRipple(x, y, 220, 0.68, 0.92, 1.0, 0.58, 0.88, ctx, 0.65);
     }
   }
 
@@ -2567,6 +3065,7 @@ export class VfxSystemManager {
                     amp,
                     true,
                   );
+                  this.emitRateLimitedRipple(nx, ny, novas.maxRadius[i] * 1.18, 0.86, 0.54, 0.42, 0.96, 1.0, ctx, 0.55);
                   if (!ctx.isDemo) ctx.audio?.playLightning(e.x[idx]);
                 }
 
@@ -3084,6 +3583,18 @@ export class VfxSystemManager {
 
         this.damageInRadius(tx, ty, rad, dmg, true, isChrono ? 'fusion' : 'prismMortar', -1, ctx);
         this.mortarZones.spawn(tx, ty, rad * 0.78, 2.5, dmg * 0.22, isChrono);
+        this.emitRateLimitedRipple(
+          tx,
+          ty,
+          rad * 1.45,
+          isChrono ? 0.92 : 0.74,
+          isChrono ? 0.66 : 0.08,
+          r,
+          g,
+          b,
+          ctx,
+          0.55,
+        );
         if (!ctx.isDemo) {
           ctx.audio?.playMortarBoom(tx);
           ctx.onChroma?.(isChrono ? 0.0095 : 0.0065);
@@ -3334,6 +3845,197 @@ export class VfxSystemManager {
     for (let i = links.count - 1; i >= 0; i--) {
       links.life[i] -= dt;
       if (links.life[i] <= 0) links.swapRemove(i);
+    }
+  }
+
+  private updatePhotonWaves(dt: number): void {
+    const pw = this.photonWaves;
+    for (let i = pw.count - 1; i >= 0; i--) {
+      pw.life[i] -= dt;
+      if (pw.life[i] <= 0) {
+        pw.swapRemove(i);
+        continue;
+      }
+      const prog = 1 - pw.life[i] / pw.maxLife[i];
+      const eased = 1 - Math.pow(1 - prog, 2.4);
+      pw.radius[i] = 16 + (pw.maxRadius[i] - 16) * eased;
+    }
+  }
+
+  private updatePrismMeteors(dt: number, ctx: VfxUpdateContext, amp: number): void {
+    const ms = this.prismMeteors;
+    for (let i = ms.count - 1; i >= 0; i--) {
+      ms.progress[i] += dt / ms.duration[i];
+      if (ms.progress[i] < 1) continue;
+
+      const x = ms.x[i];
+      const y = ms.y[i];
+      const rad = ms.radius[i];
+      const dmg = ms.damage[i];
+      const isStorm = ms.isStorm[i] !== 0;
+      const h = ms.hue[i];
+      const r = isStorm ? 0.55 : 0.72 + 0.28 * Math.cos(h * TWO_PI);
+      const g = isStorm ? 0.92 : 0.64 + 0.32 * Math.cos((h + 0.33) * TWO_PI);
+      const b = isStorm ? 1.0 : 0.72 + 0.28 * Math.cos((h + 0.67) * TWO_PI);
+
+      ctx.shockwaves.spawn(x, y, 12, rad, 18, 0.38, r, g, b, 0.98);
+      ctx.shockwaves.spawn(x, y, 8, rad * 0.62, 11, 0.26, 1.0, 0.96, 0.72, 0.95);
+      this.starbursts.spawn(x, y, 126 * amp, Math.random() * Math.PI, 0.34, r, g, b);
+      this.photonWaves.spawn(x, y, rad * 1.25, 0.56, r, g, b, isStorm ? 4.0 : 2.5);
+      this.damageInRadius(x, y, rad, dmg, true, isStorm ? 'fusion' : 'prismMeteor', -1, ctx);
+
+      const sparks = Math.min(18, Math.round(12 * amp));
+      for (let k = 0; k < sparks; k++) {
+        const a = (k / sparks) * TWO_PI + Math.random() * 0.25;
+        const spd = 190 + Math.random() * 250;
+        ctx.particles.spawn(
+          x,
+          y,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd,
+          a,
+          0,
+          4.8,
+          0.28 + Math.random() * 0.14,
+          r,
+          g,
+          b,
+          0.98,
+          PARTICLE_SPARK,
+        );
+      }
+
+      if (isStorm) {
+        const boltLv = Math.max(2, ctx.build.chainLightning);
+        this.triggerChainLightning(x, y, -1, boltLv, ctx, amp, true);
+        this.emitRateLimitedRipple(x, y, rad * 1.9, 1.0, 0.56, 0.45, 0.95, 1.0, ctx, 0.38);
+      } else {
+        this.emitRateLimitedRipple(x, y, rad * 1.45, 0.72, h, r, g, b, ctx, 0.5);
+      }
+
+      if (!ctx.isDemo) {
+        ctx.audio?.playMortarBoom(x);
+        ctx.onChroma?.(isStorm ? 0.0085 : 0.005);
+      }
+      ms.swapRemove(i);
+    }
+  }
+
+  private updateResonanceRings(dt: number, ctx: VfxUpdateContext, amp: number): void {
+    const rr = this.resonanceRings;
+    const e = ctx.enemies;
+    const grid = ctx.grid;
+    const eb = ctx.enemyBullets;
+
+    for (let i = rr.count - 1; i >= 0; i--) {
+      rr.life[i] -= dt;
+      if (rr.life[i] <= 0) {
+        rr.swapRemove(i);
+        continue;
+      }
+
+      const prog = 1 - rr.life[i] / rr.maxLife[i];
+      const eased = 1 - (1 - prog) * (1 - prog);
+      rr.prevRadius[i] = rr.radius[i];
+      rr.radius[i] = 20 + (rr.maxRadius[i] - 20) * eased;
+
+      const nx = rr.x[i];
+      const ny = rr.y[i];
+      const rOuter = rr.radius[i] + 20;
+      const rOuterSq = rOuter * rOuter;
+      const rInner = Math.max(0, rr.prevRadius[i] - 20);
+      const rInnerSq = rInner * rInner;
+      const isTide = rr.isHarmonicTide[i] !== 0;
+
+      // Vaporize enemy orbs inside the harmonic wavefront sweep!
+      if (eb && eb.count > 0) {
+        for (let b = eb.count - 1; b >= 0; b--) {
+          if (eb.kind[b] === 2) continue; // keep heavy boss lances intact, vaporize orbs/bolts
+          const bdx = eb.x[b] - nx;
+          const bdy = eb.y[b] - ny;
+          const dSq = bdx * bdx + bdy * bdy;
+          if (dSq >= rInnerSq && dSq <= rOuterSq) {
+            ctx.particles.spawn(eb.x[b], eb.y[b], 0, 0, 0, 0, 5.5, 0.2, 0.35, 0.98, 1.0, 0.95, PARTICLE_GLOW);
+            eb.swapRemove(b);
+          }
+        }
+      }
+
+      const minCx = grid.cellX(nx - rOuter);
+      const maxCx = grid.cellX(nx + rOuter);
+      const minCy = grid.cellY(ny - rOuter);
+      const maxCy = grid.cellY(ny + rOuter);
+      const dmg = rr.damage[i];
+      const vuln = rr.vulnBonus[i];
+
+      for (let gy = minCy; gy <= maxCy; gy++) {
+        const row = gy << GRID_SHIFT;
+        for (let gx = minCx; gx <= maxCx; gx++) {
+          let idx = grid.head[row | gx];
+          while (idx !== -1) {
+            if (e.hp[idx] > 0) {
+              const dx = e.x[idx] - nx;
+              const dy = e.y[idx] - ny;
+              const dSq = dx * dx + dy * dy;
+              if (dSq >= rInnerSq && dSq <= rOuterSq) {
+                const eid = e.id[idx];
+                this.vulnEnemyId[idx] = eid;
+                if (this.vulnTimer[idx] < 4.5) this.vulnTimer[idx] = 4.5;
+                if (this.vulnBonus[idx] < vuln) this.vulnBonus[idx] = vuln;
+                if (isTide) {
+                  this.chillEnemyId[idx] = eid;
+                  if (this.chillTimer[idx] < 4.2) this.chillTimer[idx] = 4.2;
+                  if (this.chillSlow[idx] < 0.68) this.chillSlow[idx] = 0.68;
+                }
+                ctx.damageEnemy(idx, dmg, false, isTide ? 'fusion' : 'resonanceRing');
+              }
+            }
+            idx = grid.next[idx];
+          }
+        }
+      }
+
+      // Fusion 10 (`fusionHarmonicTide`): trigger secondary full-ring harmonic blast at peak expansion!
+      if (isTide && rr.secondBlastDone[i] === 0 && prog >= 0.78) {
+        rr.secondBlastDone[i] = 1;
+        this.damageInRadius(nx, ny, rr.maxRadius[i], dmg * 1.15, true, 'fusion', -1, ctx);
+        ctx.shockwaves.spawn(nx, ny, 24, rr.maxRadius[i] * 1.05, 16, 0.36, 0.45, 0.84, 1.0, 0.96);
+        this.starbursts.spawn(nx, ny, 128 * amp, this.elapsedTime, 0.34, 0.46, 0.92, 1.0);
+        this.emitRateLimitedRipple(nx, ny, rr.maxRadius[i] * 1.3, 0.92, 0.58, 0.45, 0.88, 1.0, ctx, 0.35);
+      }
+    }
+  }
+
+  private updateSpectrumBeams(dt: number): void {
+    const sb = this.spectrumBeams;
+    for (let i = sb.count - 1; i >= 0; i--) {
+      sb.life[i] -= dt;
+      if (sb.life[i] <= 0) sb.swapRemove(i);
+    }
+  }
+
+  private updateAuroraNodes(dt: number, ctx: VfxUpdateContext, _amp: number): void {
+    const an = this.auroraNodes;
+    for (let i = an.count - 1; i >= 0; i--) {
+      an.life[i] -= dt;
+      if (an.life[i] <= 0) {
+        an.swapRemove(i);
+        continue;
+      }
+      an.tickTimer[i] -= dt;
+      if (an.tickTimer[i] <= 0) {
+        an.tickTimer[i] = 0.18;
+        this.damageInRadius(
+          an.x[i],
+          an.y[i],
+          an.radius[i],
+          an.damage[i],
+          false,
+          ctx.build.fusionAuroraCascade > 0 ? 'fusion' : 'auroraRibbon',
+          -1,
+          ctx,
+        );
+      }
     }
   }
 

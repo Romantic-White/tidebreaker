@@ -1,5 +1,18 @@
+import {
+  ChallengeId,
+  HullId,
+  isChallengeId,
+  isHullId,
+  loadActiveChallenges,
+  loadSelectedHull,
+  loadUnlockedHulls,
+  saveActiveChallenges,
+  saveSelectedHull,
+  saveUnlockedHulls,
+} from '../config/challenges.ts';
 import { createDefaultMetaLevels, META_UPGRADES } from '../config/metaUpgrades.ts';
 import { DEFAULT_THEME_INDEX, THEMES } from '../config/themes.ts';
+import { CodexState, loadCodex, sanitizeCodex, saveCodex } from './codex.ts';
 import {
   compareByCompositeRank,
   LeaderboardRunEntry,
@@ -14,6 +27,12 @@ import {
   saveMeta,
 } from './meta.ts';
 import { loadRecords, LocalRecords, sanitizeVisualIntensity, saveRecords } from './records.ts';
+import {
+  loadVisualSettings,
+  sanitizeVisualSettings,
+  saveVisualSettings,
+  VisualSettings,
+} from './visualSettings.ts';
 
 export const SAVE_APP_ID = 'prism-surge' as const;
 export const SAVE_SCHEMA_VERSION = 1 as const;
@@ -38,6 +57,11 @@ export interface SavePayloadData {
   readonly meta: MetaState;
   readonly records: LocalRecords;
   readonly leaderboard: LeaderboardRunEntry[];
+  readonly codex?: CodexState;
+  readonly visualSettings?: VisualSettings;
+  readonly selectedHull?: HullId;
+  readonly unlockedHulls?: HullId[];
+  readonly activeChallenges?: ChallengeId[];
 }
 
 export interface SaveEnvelope {
@@ -261,11 +285,38 @@ export function computeSaveSummary(data: SavePayloadData): SaveSummary {
   };
 }
 
+function sanitizeOptionalHullId(raw: unknown): HullId | undefined {
+  return isHullId(raw) ? raw : undefined;
+}
+
+function sanitizeOptionalHullList(raw: unknown): HullId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<HullId>(['prism01']);
+  for (const item of raw) {
+    if (isHullId(item)) set.add(item);
+  }
+  return [...set];
+}
+
+function sanitizeOptionalChallengeList(raw: unknown): ChallengeId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<ChallengeId>();
+  for (const item of raw) {
+    if (isChallengeId(item)) set.add(item);
+  }
+  return [...set];
+}
+
 export function readCurrentSaveData(): SavePayloadData {
   return {
     meta: loadMeta(),
     records: loadRecords(),
     leaderboard: loadLeaderboard(),
+    codex: loadCodex(),
+    visualSettings: loadVisualSettings(),
+    selectedHull: loadSelectedHull(),
+    unlockedHulls: loadUnlockedHulls(),
+    activeChallenges: loadActiveChallenges(),
   };
 }
 
@@ -277,6 +328,11 @@ export function buildSaveEnvelope(
     meta: sanitizeMetaState(data.meta),
     records: sanitizeRecords(data.records),
     leaderboard: sanitizeLeaderboardEntries(data.leaderboard),
+    ...(data.codex ? { codex: sanitizeCodex(data.codex) } : {}),
+    ...(data.visualSettings ? { visualSettings: sanitizeVisualSettings(data.visualSettings) } : {}),
+    ...(data.selectedHull ? { selectedHull: sanitizeOptionalHullId(data.selectedHull) ?? 'prism01' } : {}),
+    ...(data.unlockedHulls ? { unlockedHulls: sanitizeOptionalHullList(data.unlockedHulls) ?? ['prism01'] } : {}),
+    ...(data.activeChallenges ? { activeChallenges: sanitizeOptionalChallengeList(data.activeChallenges) ?? [] } : {}),
   };
   const checksum = computeFnv1aHex(canonicalStringify(cleanData));
   return {
@@ -422,6 +478,19 @@ export function parseSaveInput(rawInput: string): ParseSaveResult {
     meta: sanitizeMetaState(rawData.meta),
     records: sanitizeRecords(rawData.records),
     leaderboard: sanitizeLeaderboardEntries(rawData.leaderboard),
+    ...(rawData.codex ? { codex: sanitizeCodex(rawData.codex) } : {}),
+    ...(rawData.visualSettings
+      ? { visualSettings: sanitizeVisualSettings(rawData.visualSettings as Partial<VisualSettings>) }
+      : {}),
+    ...(rawData.selectedHull !== undefined
+      ? { selectedHull: sanitizeOptionalHullId(rawData.selectedHull) ?? 'prism01' }
+      : {}),
+    ...(rawData.unlockedHulls !== undefined
+      ? { unlockedHulls: sanitizeOptionalHullList(rawData.unlockedHulls) ?? ['prism01'] }
+      : {}),
+    ...(rawData.activeChallenges !== undefined
+      ? { activeChallenges: sanitizeOptionalChallengeList(rawData.activeChallenges) ?? [] }
+      : {}),
   };
 
   const exportedAt =
@@ -449,6 +518,22 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
   saveMeta(cleanMeta);
   saveRecords(cleanRecords);
   saveLeaderboard(cleanLeaderboard);
+
+  if (envelope.data.codex) {
+    saveCodex(sanitizeCodex(envelope.data.codex));
+  }
+  if (envelope.data.visualSettings) {
+    saveVisualSettings(sanitizeVisualSettings(envelope.data.visualSettings));
+  }
+  if (envelope.data.unlockedHulls) {
+    saveUnlockedHulls(sanitizeOptionalHullList(envelope.data.unlockedHulls) ?? ['prism01']);
+  }
+  if (envelope.data.selectedHull) {
+    saveSelectedHull(sanitizeOptionalHullId(envelope.data.selectedHull) ?? 'prism01');
+  }
+  if (envelope.data.activeChallenges) {
+    saveActiveChallenges(sanitizeOptionalChallengeList(envelope.data.activeChallenges) ?? []);
+  }
 
   return readCurrentSaveData();
 }

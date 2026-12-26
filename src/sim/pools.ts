@@ -5,6 +5,7 @@ export const MAX_SHOCKWAVES = 160;
 export const MAX_PICKUPS = 4096;
 export const MAX_TRAILS = 48;
 export const MAX_ENEMY_TETHERS = 256;
+export const MAX_PRISM_MINES = 96;
 
 // Original 6 + Mite + Sniper
 export const ENEMY_STANDARD = 0; // 游弋方阵 (Square Swarm)
@@ -23,6 +24,12 @@ export const ENEMY_SPIRAL_CROSS = 10; // 涡轮星梭 (Rotating 4-Blade Cross - 
 export const ENEMY_OCTO_HIVE = 11; // 裂巢八面 (Octagon Carrier - Hatches Triangle Swarmers)
 export const ENEMY_SAW_CHARGER = 12; // 锯齿爆楔 (Spiked Star Wheel - Line Charge + Death Ring)
 export const ENEMY_TWIN_ORBIT = 13; // 双星连体 (Twin Linked Diamonds - Orbiting Laser Tether)
+
+// +4 Brand-New Geometric Enemies (17 Total Non-Boss Archetypes!)
+export const ENEMY_PRISM_MINELAYER = 14; // 棱晶布雷舰 (Diamond Wing Carrier - Lays Prism Mines)
+export const ENEMY_PHASE_BLINKER = 15; // 相移跃迁体 (Dual-Ring Phase Jumper - Telegraph Blink + 3-Bolt Burst)
+export const ENEMY_GRAV_ANCHOR = 16; // 引力锚核 (12-Edge Gravity Pillar - Golden Pull Field + Reverse Blast)
+export const ENEMY_NOVA_BEACON = 17; // 超新星信标 (4-Point Star Pylon - Charges 8-Way Volley, 3x Bonus Drop)
 
 export const FLAG_INFECTED = 1;
 export const FLAG_AEGIS_SHIELDED = 2;
@@ -57,6 +64,42 @@ export class EnemyTetherPool {
     this.x2[i] = x2;
     this.y2[i] = y2;
     this.kind[i] = kind;
+  }
+}
+
+export class PrismMinePool {
+  count = 0;
+  readonly x = new Float32Array(MAX_PRISM_MINES);
+  readonly y = new Float32Array(MAX_PRISM_MINES);
+  readonly fuse = new Float32Array(MAX_PRISM_MINES);
+  readonly maxFuse = new Float32Array(MAX_PRISM_MINES);
+  readonly radius = new Float32Array(MAX_PRISM_MINES);
+  readonly ownerId = new Int32Array(MAX_PRISM_MINES);
+
+  clear(): void {
+    this.count = 0;
+  }
+
+  spawn(x: number, y: number, fuse: number, radius: number, ownerId: number): number {
+    const i = this.count < MAX_PRISM_MINES ? this.count++ : 0;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.fuse[i] = fuse;
+    this.maxFuse[i] = fuse;
+    this.radius[i] = radius;
+    this.ownerId[i] = ownerId;
+    return i;
+  }
+
+  swapRemove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    this.x[i] = this.x[last];
+    this.y[i] = this.y[last];
+    this.fuse[i] = this.fuse[last];
+    this.maxFuse[i] = this.maxFuse[last];
+    this.radius[i] = this.radius[last];
+    this.ownerId[i] = this.ownerId[last];
   }
 }
 
@@ -143,6 +186,14 @@ export class EnemyPool {
       this.corePulseTimer[i] = 1.5 + Math.random() * 1.6;
     } else if (kind === ENEMY_TWIN_ORBIT) {
       this.corePulseTimer[i] = Math.random() * Math.PI * 2; // orbit phase
+    } else if (kind === ENEMY_PRISM_MINELAYER) {
+      this.corePulseTimer[i] = 1.6 + Math.random() * 1.2;
+    } else if (kind === ENEMY_PHASE_BLINKER) {
+      this.corePulseTimer[i] = 1.4 + Math.random() * 1.2;
+    } else if (kind === ENEMY_GRAV_ANCHOR) {
+      this.corePulseTimer[i] = 0.8 + Math.random() * 0.8;
+    } else if (kind === ENEMY_NOVA_BEACON) {
+      this.corePulseTimer[i] = 2.6 + Math.random() * 1.4;
     } else {
       this.corePulseTimer[i] = 0;
     }

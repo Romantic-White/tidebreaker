@@ -1,13 +1,23 @@
 import { RGBA, ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
+  DEFAULT_VISUAL_SETTINGS,
+  sanitizeVisualSettings,
+  VISUAL_PRESETS,
+  VisualSettings,
+} from '../storage/visualSettings.ts';
+import {
   BULLET_PIERCE,
   ENEMY_AEGIS_PENTAGON,
   ENEMY_CORE,
   ENEMY_FAST,
+  ENEMY_GRAV_ANCHOR,
   ENEMY_HEAVY,
   ENEMY_MITE,
+  ENEMY_NOVA_BEACON,
   ENEMY_OCTO_HIVE,
+  ENEMY_PHASE_BLINKER,
+  ENEMY_PRISM_MINELAYER,
   ENEMY_PULSE,
   ENEMY_SAW_CHARGER,
   ENEMY_SNIPER,
@@ -59,6 +69,18 @@ export class Canvas2DRenderer implements IRenderer {
   private cssHeight = 720;
   private dpr = 1;
   private chromaFlash = 0;
+  private settings: VisualSettings = { ...DEFAULT_VISUAL_SETTINGS };
+  private lastSimTime = 0;
+
+  // Zero-GC 10-slot Space-Time Ripple ring buffer for Canvas2D fallback
+  private readonly ripX = new Float32Array(10);
+  private readonly ripY = new Float32Array(10);
+  private readonly ripMaxR = new Float32Array(10);
+  private readonly ripAge = new Float32Array(10);
+  private readonly ripMaxAge = new Float32Array(10);
+  private readonly ripStrength = new Float32Array(10);
+  private readonly ripActive = new Uint8Array(10);
+  private ripCursor = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -79,11 +101,27 @@ export class Canvas2DRenderer implements IRenderer {
     }
   }
 
-  /**
-   * No-op / lightweight hook parity with WebGL2Renderer.
-   */
-  triggerDistortion(_worldX: number, _worldY: number, _radius: number, _strength = 0.044): void {
-    // Canvas2D fallback skips full-screen refraction distortion for performance
+  triggerDistortion(worldX: number, worldY: number, radius: number, strength = 0.044): void {
+    this.triggerSpaceRipple(worldX, worldY, radius, Math.min(1.2, strength * 16), 0.55);
+  }
+
+  triggerSpaceRipple(
+    worldX: number,
+    worldY: number,
+    maxRadius: number,
+    strength = 0.9,
+    _hue = 0.55,
+  ): void {
+    if (this.settings.rippleStrength <= 0.001) return;
+    const i = this.ripCursor;
+    this.ripCursor = (this.ripCursor + 1) % 10;
+    this.ripX[i] = worldX;
+    this.ripY[i] = worldY;
+    this.ripMaxR[i] = Math.max(90, Math.min(900, maxRadius));
+    this.ripAge[i] = 0;
+    this.ripMaxAge[i] = Math.max(0.55, Math.min(1.2, 0.45 + maxRadius / 780));
+    this.ripStrength[i] = Math.max(0.2, Math.min(1.4, strength));
+    this.ripActive[i] = 1;
   }
 
   /**
@@ -95,8 +133,18 @@ export class Canvas2DRenderer implements IRenderer {
     }
   }
 
-  setVisualIntensity(_level: VisualIntensity): void {
-    // Canvas2D fallback stays lightweight and clean across all intensity presets
+  setVisualIntensity(level: VisualIntensity): void {
+    const preset =
+      level === 'surge'
+        ? VISUAL_PRESETS.spectacle.settings
+        : level === 'radiant'
+          ? VISUAL_PRESETS.balanced.settings
+          : VISUAL_PRESETS.clarity.settings;
+    this.settings = { ...preset };
+  }
+
+  setVisualSettings(settings: VisualSettings): void {
+    this.settings = sanitizeVisualSettings(settings);
   }
 
   render(sim: GameSimulation, theme: ThemePalette, input: InputState, extras?: RenderExtras): void {
@@ -110,6 +158,12 @@ export class Canvas2DRenderer implements IRenderer {
 
     const camX = sim.camX + sim.shakeOffsetX;
     const camY = sim.camY + sim.shakeOffsetY;
+    const dt =
+      sim.simTime >= this.lastSimTime
+        ? Math.min(0.05, Math.max(0.001, sim.simTime - this.lastSimTime))
+        : 1 / 60;
+    this.lastSimTime = sim.simTime;
+    const s = this.settings;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = theme.css.bg;
@@ -117,6 +171,23 @@ export class Canvas2DRenderer implements IRenderer {
 
     ctx.save();
     ctx.translate(halfW - camX, halfH - camY);
+
+    // Subtle harmonic background optical wave rings when lightWaveStrength > 0
+    if (s.lightWaveStrength > 0.01) {
+      const waveAlpha = Math.min(
+        0.24,
+        0.09 * s.lightWaveStrength * s.vfxBrightness * (s.threatClarity ? 0.62 : 1.0),
+      );
+      ctx.strokeStyle = rgbaStr(theme.gridColor, waveAlpha);
+      ctx.lineWidth = 2;
+      const basePhase = (sim.simTime * 110) % 260;
+      for (let k = 0; k < 4; k++) {
+        const r = basePhase + k * 260;
+        ctx.beginPath();
+        ctx.arc(sim.player.x, sim.player.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
 
     // Arena ring
     ctx.strokeStyle = rgbaStr(theme.boundaryColor, 0.7);
@@ -213,6 +284,45 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.rotate(Math.PI * 0.25);
           ctx.strokeStyle = '#7dd3fc';
           ctx.strokeRect(-sz * 0.56, -sz * 0.56, sz * 1.12, sz * 1.12);
+        } else if (bossShape === 'cryo_sovereign') {
+          ctx.strokeStyle = '#7ef9ff';
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * sz * 0.96, Math.sin(a) * sz * 0.96);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(0, 0, sz * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (bossShape === 'photon_valkyrie') {
+          ctx.strokeStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.moveTo(sz * 1.05, 0);
+          ctx.lineTo(-sz * 0.62, sz * 0.78);
+          ctx.lineTo(-sz * 0.32, 0);
+          ctx.lineTo(-sz * 0.62, -sz * 0.78);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (bossShape === 'omega_throne') {
+          ctx.beginPath();
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2;
+            const ox = Math.cos(a) * sz * 0.98;
+            const oy = Math.sin(a) * sz * 0.98;
+            if (k === 0) ctx.moveTo(ox, oy);
+            else ctx.lineTo(ox, oy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#38f6ff';
+          ctx.beginPath();
+          ctx.arc(0, 0, sz * 0.55, 0, Math.PI * 2);
+          ctx.stroke();
         } else {
           ctx.beginPath();
           for (let k = 0; k < 6; k++) {
@@ -451,6 +561,70 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+        } else if (kind === ENEMY_PRISM_MINELAYER) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(86,240,250,0.98)';
+          ctx.fillStyle = 'rgba(18,52,62,0.92)';
+          ctx.beginPath();
+          ctx.moveTo(half * 1.3, 0);
+          ctx.lineTo(0, half * 1.15);
+          ctx.lineTo(-half * 1.1, 0);
+          ctx.lineTo(0, -half * 1.15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (kind === ENEMY_PHASE_BLINKER) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(224,108,255,0.98)';
+          ctx.fillStyle = 'rgba(54,22,74,0.92)';
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 0.95, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(92,245,255,0.85)';
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 1.32, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (kind === ENEMY_GRAV_ANCHOR) {
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(255,210,72,0.98)';
+          ctx.fillStyle = 'rgba(64,48,14,0.92)';
+          ctx.beginPath();
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2;
+            const gx = Math.cos(a) * half * 1.16;
+            const gy = Math.sin(a) * half * 1.16;
+            if (k === 0) ctx.moveTo(gx, gy);
+            else ctx.lineTo(gx, gy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,210,72,0.28)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 270, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (kind === ENEMY_NOVA_BEACON) {
+          const ch = Math.max(0, Math.min(1, e.actionState[i]));
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : 'rgba(255,168,72,0.98)';
+          ctx.fillStyle = 'rgba(68,36,14,0.92)';
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            const r = (k & 1) === 0 ? half * 1.32 : half * 0.48;
+            const sx = Math.cos(a) * r;
+            const sy = Math.sin(a) * r;
+            if (k === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          if (ch > 0.04) {
+            ctx.strokeStyle = `rgba(255,234,96,${(0.35 + ch * 0.6).toFixed(2)})`;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, half * (1.5 + ch), 0, Math.PI * 2);
+            ctx.stroke();
+          }
         } else {
           ctx.fillRect(-half, -half, sz, sz);
           ctx.strokeRect(-half, -half, sz, sz);
@@ -479,15 +653,47 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Shockwaves
+    // Shockwaves (obey vfxOpacity)
     const sw = sim.shockwaves;
     for (let i = 0; i < sw.count; i++) {
-      const a = (sw.life[i] / sw.maxLife[i]) * sw.a[i];
+      const a = (sw.life[i] / sw.maxLife[i]) * sw.a[i] * s.vfxOpacity;
       ctx.strokeStyle = `rgba(${(sw.r[i] * 255) | 0},${(sw.g[i] * 255) | 0},${(sw.b[i] * 255) | 0},${a.toFixed(2)})`;
       ctx.lineWidth = Math.max(2, sw.thickness[i] * 0.4);
       ctx.beginPath();
       ctx.arc(sw.x[i], sw.y[i], sw.radius[i], 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Double-ring prismatic Space-Time Ripples (Canvas2D fallback)
+    if (s.rippleStrength > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 10; i++) {
+        if (this.ripActive[i] === 0) continue;
+        this.ripAge[i] += dt;
+        if (this.ripAge[i] >= this.ripMaxAge[i]) {
+          this.ripActive[i] = 0;
+          continue;
+        }
+        const prog = this.ripAge[i] / this.ripMaxAge[i];
+        const rad = 18 + (this.ripMaxR[i] - 18) * (1 - Math.pow(1 - prog, 2.3));
+        const fade = Math.pow(1 - prog, 1.35) * this.ripStrength[i] * s.rippleStrength * s.vfxOpacity;
+        const aOuter = Math.min(0.85, fade * 0.7);
+        const aInner = Math.min(0.75, fade * 0.55);
+
+        ctx.strokeStyle = `rgba(90, 240, 255, ${aOuter.toFixed(3)})`;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.arc(this.ripX[i], this.ripY[i], rad + 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 110, 225, ${aInner.toFixed(3)})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(this.ripX[i], this.ripY[i], Math.max(4, rad - 4), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Bullets
@@ -515,14 +721,15 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.fill();
     }
 
-    // Render all 10 VFX Systems in world space
-    renderVfxCanvas2D(ctx, sim.vfx, theme, sim.simTime);
+    // Render all VFX Systems + Expanding Photon Wavefronts in world space
+    renderVfxCanvas2D(ctx, sim.vfx, theme, sim.simTime, s.vfxOpacity, s.lightWaveStrength);
 
     // Velocity-stretched light-needle sparks & glowing particles
     const pt = sim.particles;
     if (pt.count > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = s.vfxOpacity;
       ctx.lineCap = 'round';
       for (let i = 0; i < pt.count; i++) {
         const x = pt.x[i];
@@ -667,6 +874,66 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
+    // Pulsing Stationary Prism Mines
+    const mines = sim.prismMines;
+    if (mines.count > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < mines.count; i++) {
+        const mx = mines.x[i];
+        const my = mines.y[i];
+        if (mx < minX || mx > maxX || my < minY || my > maxY) continue;
+        const frac = Math.max(0, Math.min(1, mines.fuse[i] / mines.maxFuse[i]));
+        const rad = mines.radius[i];
+        ctx.strokeStyle = `rgba(255, 86, 160, ${(0.48 + (1 - frac) * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(mx, my, rad * (0.35 + 0.65 * frac), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 110, 195, 0.92)';
+        ctx.beginPath();
+        ctx.moveTo(mx + rad * 0.55, my);
+        ctx.lineTo(mx, my + rad * 0.55);
+        ctx.lineTo(mx - rad * 0.55, my);
+        ctx.lineTo(mx, my - rad * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Prism Chromatic Afterimage Ghosts during Dash or Overdrive
+    if (sim.player.dashTimer > 0 || sim.overdriveActive) {
+      const tr = sim.trails;
+      const ghostColors = [
+        'rgba(72,248,255,',
+        'rgba(255,72,210,',
+        'rgba(255,220,76,',
+        'rgba(182,92,255,',
+      ];
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      let gCount = 0;
+      for (let i = tr.count - 1; i >= 0 && gCount < 4; i--) {
+        const alpha = (tr.life[i] / tr.maxLife[i]) * (0.48 - gCount * 0.08) * s.vfxOpacity;
+        ctx.save();
+        ctx.translate(tr.x[i], tr.y[i]);
+        ctx.rotate(tr.angle[i]);
+        ctx.strokeStyle = `${ghostColors[gCount]}${alpha.toFixed(3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(26, 0);
+        ctx.lineTo(-22, 20);
+        ctx.lineTo(-14, 0);
+        ctx.lineTo(-22, -20);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+        gCount++;
+      }
+      ctx.restore();
+    }
+
     // Aim guide & mouse reticle
     if (sim.mode === 'playing') {
       const p = sim.player;
@@ -701,6 +968,36 @@ export class Canvas2DRenderer implements IRenderer {
     const p = sim.player;
     const speedNorm = Math.min(1, Math.hypot(p.vx, p.vy) / 340);
     const plumeLen = 16 + speedNorm * 18 + (p.dashTimer > 0 ? 18 : 0);
+
+    // Overdrive Prism Star-Gate Halo around ship
+    if (sim.overdriveActive && sim.overdriveTimer > 0) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(sim.simTime * 1.35);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(1, s.vfxOpacity * s.vfxBrightness);
+      ctx.strokeStyle = rgbaStr(theme.overdriveAura, 0.72);
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const hx = Math.cos(a) * 68;
+        const hy = Math.sin(a) * 68;
+        if (k === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 48, Math.sin(a) * 48);
+        ctx.lineTo(Math.cos(a) * 82, Math.sin(a) * 82);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
