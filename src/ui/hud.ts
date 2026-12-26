@@ -298,10 +298,10 @@ export class HudController {
     this.btnVfxIntensity.classList.toggle('active', level === 'surge');
     const tip =
       level === 'surge'
-        ? '光效：狂潮（满血 HDR 霓虹、变宽棱镜炫光与空间晶格）· 点击切换'
+        ? '光效：狂潮（极致棱镜炫光）· 点击切换'
         : level === 'radiant'
-          ? '光效：璀璨（均衡高光与棱镜绽放）· 点击切换'
-          : '光效：标准（克制柔和低辉光，护眼清晰）· 点击切换';
+          ? '光效：璀璨（均衡高光）· 点击切换'
+          : '光效：标准（柔和低辉光）· 点击切换';
     this.btnVfxIntensity.setAttribute('data-tip', tip);
   }
 
