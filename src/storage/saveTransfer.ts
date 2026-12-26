@@ -13,7 +13,7 @@ import {
   MetaState,
   saveMeta,
 } from './meta.ts';
-import { loadRecords, LocalRecords, saveRecords } from './records.ts';
+import { loadRecords, LocalRecords, sanitizeVisualIntensity, saveRecords } from './records.ts';
 
 export const SAVE_APP_ID = 'prism-surge' as const;
 export const SAVE_SCHEMA_VERSION = 1 as const;
@@ -192,6 +192,7 @@ function sanitizeRecords(raw: unknown): LocalRecords {
     themeIndex,
     muted: Boolean(obj.muted),
     autoAim: obj.autoAim === undefined ? true : Boolean(obj.autoAim),
+    visualIntensity: sanitizeVisualIntensity(obj.visualIntensity),
   };
 }
 

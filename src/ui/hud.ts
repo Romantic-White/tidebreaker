@@ -4,6 +4,7 @@ import {
   MetaUpgradeId,
 } from '../config/metaUpgrades.ts';
 import { THEMES, ThemePalette } from '../config/themes.ts';
+import { VISUAL_INTENSITY_LABELS, VisualIntensity } from '../storage/records.ts';
 import { setRichText } from './richText.ts';
 import {
   countAffordableMetaUpgrades,
@@ -122,6 +123,7 @@ export class HudController {
   private readonly btnAutoAim = document.getElementById('btn-autoaim')!;
   private readonly btnOverdrive = document.getElementById('btn-overdrive')!;
   private readonly btnTheme = document.getElementById('btn-theme')!;
+  private readonly btnVfxIntensity = document.getElementById('btn-vfx-intensity')!;
   private readonly btnMute = document.getElementById('btn-mute')!;
 
   // Floating Banner
@@ -206,6 +208,7 @@ export class HudController {
   private lastThemeName = '';
   private lastMuted: boolean | null = null;
   private lastAutoAim: boolean | null = null;
+  private lastVisualIntensity: VisualIntensity | null = null;
 
   private readonly upgradePills = new Map<string, UpgradePillCache>();
   private lastBuildStripVisible = false;
@@ -285,6 +288,21 @@ export class HudController {
         ? '自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火'
         : '手动瞄准模式 (R) · 跟随鼠标瞄准，按 R 切回自动索敌',
     );
+  }
+
+  syncVisualIntensity(level: VisualIntensity): void {
+    if (level === this.lastVisualIntensity) return;
+    this.lastVisualIntensity = level;
+    const label = VISUAL_INTENSITY_LABELS[level];
+    this.btnVfxIntensity.textContent = `光效：${label}`;
+    this.btnVfxIntensity.classList.toggle('active', level === 'surge');
+    const tip =
+      level === 'surge'
+        ? '光效：狂潮（满血 HDR 霓虹、变宽棱镜炫光与空间晶格）· 点击切换'
+        : level === 'radiant'
+          ? '光效：璀璨（均衡高光与棱镜绽放）· 点击切换'
+          : '光效：标准（克制柔和低辉光，护眼清晰）· 点击切换';
+    this.btnVfxIntensity.setAttribute('data-tip', tip);
   }
 
   update(snapshot: HudSnapshot, dt: number): void {

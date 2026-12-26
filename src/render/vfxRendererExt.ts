@@ -1,5 +1,5 @@
 import { ThemePalette } from '../config/themes.ts';
-import { MISSILE_TRAIL_LEN, VfxSystemManager } from '../sim/vfxSystems.ts';
+import { BOOMERANG_TRAIL_LEN, MISSILE_TRAIL_LEN, VfxSystemManager } from '../sim/vfxSystems.ts';
 
 /**
  * Callback signature matching WebGL2Renderer.pushInstance(x, y, sx, sy, angle, shape, param, flash, r, g, b, a).
@@ -42,56 +42,62 @@ export const VFX_SHAPE_BOOMERANG = 26.0;
  */
 export const VFX_EXTRA_SDF_GLSL = `
   if (shape < 14.5) {
-    // 14: Crisp Geometric Hexagonal Frost Ring + Subtle Corner Ice Spikes
+    // 14: Crisp HDR Geometric Hexagonal Frost Ring + Diamond Corner Ice Glints
     vec2 a = abs(v_uv);
     float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
     if (hex > 1.02) discard;
     float thick = clamp(param, 0.04, 0.36);
     float inner = 1.0 - thick;
-    float band = smoothstep(inner - 0.05, inner + 0.02, hex) * smoothstep(1.0, 0.93, hex);
-    float innerEcho = smoothstep(inner - 0.16, inner - 0.11, hex) * (1.0 - smoothstep(inner - 0.08, inner - 0.04, hex)) * 0.42;
+    float band = smoothstep(inner - 0.045, inner + 0.015, hex) * smoothstep(1.0, 0.935, hex);
+    float ridge = smoothstep(inner + thick * 0.25, inner + thick * 0.58, hex) * smoothstep(1.0, inner + thick * 0.72, hex);
+    float innerEcho = smoothstep(inner - 0.16, inner - 0.11, hex) * (1.0 - smoothstep(inner - 0.08, inner - 0.04, hex)) * 0.52;
     float ang = atan(v_uv.y, v_uv.x);
-    float vertexGlow = pow(max(0.0, cos(ang * 6.0)), 6.0) * band;
+    float vertexGlow = pow(max(0.0, cos(ang * 6.0)), 8.0) * band;
     float alpha = v_color.a * clamp(band + innerEcho, 0.0, 1.0);
     if (alpha < 0.01) discard;
-    vec3 c = v_color.rgb * (1.15 + band * 0.35) + vec3(0.75, 0.96, 1.0) * (vertexGlow * 0.65 + flash * 0.4);
+    vec3 prismRim = mix(v_color.rgb, vec3(0.72, 0.52, 1.0), innerEcho * 0.6);
+    vec3 c = prismRim * (1.35 + band * 0.55) + vec3(0.85, 0.98, 1.0) * (ridge * 0.95 + vertexGlow * 1.45 + flash * 0.65);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape < 15.5) {
-    // 15: Sweeping Luminous Crescent Energy Wave (+X leading edge)
+    // 15: 3-Layer HDR Sweeping Luminous Crescent Energy Blade (+X leading edge + spectral trailing rim)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float innerR = length(v_uv + vec2(0.34, 0.0));
-    float arcMask = smoothstep(1.0, 0.88, r) * smoothstep(0.68, 0.84, innerR);
-    float forwardFade = smoothstep(-0.35, 0.35, v_uv.x);
+    float arcMask = smoothstep(1.0, 0.88, r) * smoothstep(0.66, 0.83, innerR);
+    float forwardFade = smoothstep(-0.36, 0.36, v_uv.x);
     float blade = arcMask * forwardFade;
     if (blade < 0.015) discard;
-    float leadingCore = smoothstep(0.78, 0.94, r) * smoothstep(1.0, 0.91, r) * smoothstep(-0.05, 0.55, v_uv.x);
-    vec3 c = v_color.rgb * (1.18 + blade * 0.4) + vec3(1.0) * leadingCore * 1.15;
-    fragColor = vec4(c, v_color.a * clamp(blade * 1.15, 0.0, 1.0));
+    float leadingCore = smoothstep(0.8, 0.94, r) * smoothstep(1.0, 0.91, r) * smoothstep(-0.08, 0.58, v_uv.x);
+    float trailEdge = smoothstep(0.66, 0.76, innerR) * (1.0 - smoothstep(0.78, 0.88, innerR)) * forwardFade;
+    vec3 prismEdge = vec3(v_color.r * 1.15, v_color.g * 0.72, min(1.0, v_color.b + 0.45));
+    vec3 c = v_color.rgb * (1.42 + blade * 0.65) + prismEdge * (trailEdge * 0.9) + vec3(1.0, 0.98, 0.94) * (leadingCore * 2.15);
+    fragColor = vec4(c, v_color.a * clamp(blade * 1.2, 0.0, 1.0));
     return;
   }
 
-  // 16: 4-Point Dazzling Starburst Flare (razor-sharp primary rays + diagonal glint + hot core)
+  // 16: Ultra-Crisp HDR 4-Point Diamond Star-Flash (blinding white-hot center + razor needle rays + spectral glint)
   vec2 sbA = abs(v_uv);
   float sbR = length(v_uv);
   if (sbR > 1.0) discard;
   float sbSharp = param > 0.01 ? param : 1.0;
   float sbCross = max(
-    smoothstep(0.14 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.65),
-    smoothstep(0.14 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.65)
+    smoothstep(0.11 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.8),
+    smoothstep(0.11 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.8)
   );
   vec2 sbDiag = abs(vec2(v_uv.x + v_uv.y, v_uv.x - v_uv.y) * 0.70710678);
   float sbDiagRay = max(
-    smoothstep(0.09, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.38), 2.0),
-    smoothstep(0.09, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.38), 2.0)
-  ) * 0.62;
-  float sbCore = pow(max(0.0, 1.0 - sbR * 2.1), 2.2);
-  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.2, 0.0, 1.35);
+    smoothstep(0.075, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.42), 2.1),
+    smoothstep(0.075, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.42), 2.1)
+  ) * 0.72;
+  float sbDiamond = smoothstep(0.32, 0.04, sbA.x + sbA.y);
+  float sbCore = pow(max(0.0, 1.0 - sbR * 2.2), 2.0);
+  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.35 + sbDiamond * 0.6, 0.0, 1.5);
   if (sbInt < 0.015) discard;
-  vec3 sbCol = v_color.rgb * (1.15 + sbCross * 0.45) + vec3(1.0) * clamp(sbCore + sbCross * 0.55, 0.0, 1.0);
+  vec3 sbCol = v_color.rgb * (1.45 + sbCross * 0.85 + sbDiagRay * 0.7)
+             + vec3(1.0, 0.99, 0.96) * (sbCore * 2.35 + sbCross * 1.15 + sbDiamond * 0.9);
   fragColor = vec4(sbCol, v_color.a * clamp(sbInt, 0.0, 1.0));
 `;
 
@@ -233,42 +239,46 @@ export function pushVfxInstances(
     const pulse = 0.88 + 0.12 * Math.sin(simTime * 18.0 + i);
     const collapseWarn = lifeFrac < 0.2 ? 1.0 + (0.2 - lifeFrac) * 2.4 : 1.0;
 
-    // Restrained gravitational outer aura (keeps black hole accretion rings sharp)
-    pushInstance(x, y, rad * 1.32, rad * 1.32, 0, SHAPE_GLOW, 0, 0, 0.52, 0.16, 0.96, 0.14 * pulse);
+    // 3-Layer Singularity Black Hole Spectacle: blinding HDR white-violet event horizon + multi-arm swirling accretion arcs
+    const isStellar = sing.isStellar[i] !== 0;
+    const armR = isStellar ? 1.0 : 0.72;
+    const armG = isStellar ? 0.86 : 0.32;
+    const armB = isStellar ? 0.42 : 1.0;
+
     // Outer rotating segmented accretion ring
-    pushInstance(x, y, rad * 1.12, rad * 1.12, spin, SHAPE_HALO, 0, 0, 0.68, 0.34, 1.0, 0.58);
-    // Inner fast counter-rotating plasma accretion disk
+    pushInstance(x, y, rad * 1.18, rad * 1.18, spin, SHAPE_HALO, 0, 0, armR, armG, armB, 0.68);
+    // Mid counter-rotating chromatic plasma accretion arc
     pushInstance(
       x,
       y,
-      coreR * 3.8 * pulse,
-      coreR * 3.8 * pulse,
-      -spin * 1.85,
+      coreR * 4.4 * pulse,
+      coreR * 4.4 * pulse,
+      -spin * 1.9,
       SHAPE_HALO,
       0,
       0,
-      0.96,
-      0.42,
-      1.0,
-      0.86,
+      isStellar ? 1.0 : 0.98,
+      isStellar ? 0.64 : 0.36,
+      isStellar ? 0.28 : 1.0,
+      0.92,
     );
-    // Crisp photon sphere rim (frames the dark void center crisply)
+    // Inner blazing HDR photon sphere rim (frames the pitch-black event horizon crisply!)
     pushInstance(
       x,
       y,
-      coreR * 2.25 * collapseWarn,
-      coreR * 2.25 * collapseWarn,
+      coreR * 2.28 * collapseWarn,
+      coreR * 2.28 * collapseWarn,
       0,
       SHAPE_RING,
-      0.075,
+      0.085,
       0,
-      0.92,
-      0.78,
-      1.0,
-      0.92,
+      isStellar ? 1.55 : 1.18,
+      isStellar ? 1.32 : 0.95,
+      isStellar ? 0.95 : 1.65,
+      0.98,
     );
-    // Harmonic distortion ring
-    pushInstance(x, y, coreR * 3.0, coreR * 3.0, spin * 1.4, SHAPE_ORB, 0.35, 0, 0.56, 0.22, 1.0, 0.45);
+    // Harmonic caustic ring
+    pushInstance(x, y, coreR * 3.1, coreR * 3.1, spin * 1.4, SHAPE_ORB, 0.35, 0, armR, armG, armB, 0.55);
   }
 
   // 4. Contagion Link Tethers (Bright Neon Energy Beams Between Infecting & Infected Hosts)
@@ -315,12 +325,10 @@ export function pushVfxInstances(
     const g = lasers.g[i];
     const b = lasers.b[i];
 
-    // Wide scorching outer plasma sheath
-    pushInstance(mx, my, len + 24, w * 2.5, ang, SHAPE_BEAM, 0, 0, r, g, b, 0.45 * fade);
-    // Intense primary laser beam
-    pushInstance(mx, my, len + 10, w * 1.2, ang, SHAPE_BEAM, 0, 0, r, g, b, 0.92 * fade);
-    // Blinding white-hot center spine
-    pushInstance(mx, my, len, w * 0.46, ang, SHAPE_BEAM, 0, 0, 1.0, 0.96, 0.94, 0.98 * fade);
+    // 3-Layer HDR Orbital Laser: wide prismatic outer sheath + hyper-saturated core + incandescent HDR white spine!
+    pushInstance(mx, my, len + 26, w * 2.6, ang, SHAPE_BEAM, 1.0, 0, r * 1.1, g * 1.1, b * 1.15, 0.5 * fade);
+    pushInstance(mx, my, len + 12, w * 1.25, ang, SHAPE_BEAM, 1.0, 0, r * 1.45, g * 1.45, b * 1.45, 0.96 * fade);
+    pushInstance(mx, my, len, w * 0.48, ang, SHAPE_BEAM, 0, 0, 1.9, 1.85, 1.82, 1.0 * fade);
 
     // Emitter muzzle ring + glow
     const emitX = ox + cosA * 22;
@@ -356,20 +364,12 @@ export function pushVfxInstances(
       const dist = Math.hypot(dx, dy);
       if (dist > 1 && dist < 160) {
         const segFrac = 1 - step / MISSILE_TRAIL_LEN;
-        pushInstance(
-          (prevX + tx) * 0.5,
-          (prevY + ty) * 0.5,
-          dist + 4,
-          7.8 * segFrac,
-          Math.atan2(dy, dx),
-          SHAPE_BEAM,
-          0,
-          0,
-          r,
-          g,
-          b,
-          segFrac * 0.82,
-        );
+        const segAng = Math.atan2(dy, dx);
+        const segMx = (prevX + tx) * 0.5;
+        const segMy = (prevY + ty) * 0.5;
+        // 2-Layer Tapered Glowing Plasma Ribbon (saturated outer sheath + incandescent white thread)
+        pushInstance(segMx, segMy, dist + 5, 9.6 * segFrac, segAng, SHAPE_BEAM, 1.0, 0, r * 1.2, g * 1.2, b * 1.2, segFrac * 0.85);
+        pushInstance(segMx, segMy, dist + 2, 3.2 * segFrac, segAng, SHAPE_BEAM, 0, 0, 1.5, 1.48, 1.45, segFrac * 0.9);
       }
       prevX = tx;
       prevY = ty;
@@ -474,10 +474,9 @@ export function pushVfxInstances(
     const my = (y1 + y2) * 0.5;
     const w = segs.width[i];
 
-    // Outer electric aura
-    pushInstance(mx, my, dist + 6, w * 2.6 * t, ang, SHAPE_BEAM, 0, 0, segs.r[i], segs.g[i], segs.b[i], t * 0.82);
-    // Blazing jagged white-cyan core
-    pushInstance(mx, my, dist + 3, w * 0.9 * t, ang, SHAPE_BEAM, 0, 0, 0.94, 0.98, 1.0, t);
+    // 3-Layer High-Voltage Lightning Arc (prism outer aura + hyper-saturated sheath + blazing HDR white core)
+    pushInstance(mx, my, dist + 8, w * 2.8 * t, ang, SHAPE_BEAM, 1.0, 0, segs.r[i] * 1.2, segs.g[i] * 1.2, segs.b[i] * 1.35, t * 0.84);
+    pushInstance(mx, my, dist + 3, w * 0.95 * t, ang, SHAPE_BEAM, 0, 0, 1.85, 1.95, 2.1, t);
   }
 
   const lNodes = vfx.lightningNodes;
@@ -546,15 +545,41 @@ export function pushVfxInstances(
     pushInstance(x, y, sc * 1.05, sc * 1.05, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.22);
   }
 
-  // 11. NEW SKILL 1: Quantum Prism Boomerangs (量子棱刃)
+  // 11. NEW SKILL 1: Quantum Prism Boomerangs + Sweeping Tapered Prism Plasma Ribbons (量子棱刃)
   const bm = vfx.boomerangs;
   for (let i = 0; i < bm.count; i++) {
     const x = bm.x[i];
     const y = bm.y[i];
     const dia = bm.radius[i] * 2.15;
-    pushInstance(x, y, dia * 1.25, dia * 1.25, 0, SHAPE_GLOW, 0, 0, 0.22, 0.94, 1.0, 0.28);
-    pushInstance(x, y, dia, dia, bm.spin[i], VFX_SHAPE_BOOMERANG, 1.0, 0.25, 0.32, 0.96, 1.0, 0.98);
-    pushInstance(x, y, dia * 0.72, dia * 0.72, -bm.spin[i] * 1.3, SHAPE_RING, 0.09, 0, 0.85, 0.98, 1.0, 0.52);
+
+    // Tapered glowing curved plasma ribbon behind the spinning prism blade
+    const tCount = bm.trailCount[i];
+    const head = bm.trailHead[i];
+    const base = i * BOOMERANG_TRAIL_LEN;
+    let prevX = x;
+    let prevY = y;
+    for (let step = 0; step < tCount; step++) {
+      const slot = (head - step + BOOMERANG_TRAIL_LEN) % BOOMERANG_TRAIL_LEN;
+      const tx = bm.trailX[base + slot];
+      const ty = bm.trailY[base + slot];
+      const dx = prevX - tx;
+      const dy = prevY - ty;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < 200) {
+        const segFrac = 1 - step / BOOMERANG_TRAIL_LEN;
+        const segAng = Math.atan2(dy, dx);
+        const mx = (prevX + tx) * 0.5;
+        const my = (prevY + ty) * 0.5;
+        pushInstance(mx, my, dist + 6, 13.0 * segFrac, segAng, SHAPE_BEAM, 1.0, 0, 0.26, 1.15, 1.45, segFrac * 0.72);
+        pushInstance(mx, my, dist + 2, 4.2 * segFrac, segAng, SHAPE_BEAM, 0, 0, 1.5, 1.7, 1.85, segFrac * 0.86);
+      }
+      prevX = tx;
+      prevY = ty;
+    }
+
+    pushInstance(x, y, dia * 1.15, dia * 1.15, 0, SHAPE_GLOW, 0, 0, 0.24, 0.96, 1.2, 0.26);
+    pushInstance(x, y, dia, dia, bm.spin[i], VFX_SHAPE_BOOMERANG, 1.0, 0.35, 0.42, 1.35, 1.6, 1.0);
+    pushInstance(x, y, dia * 0.78, dia * 0.78, -bm.spin[i] * 1.3, SHAPE_RING, 0.08, 0, 0.88, 1.1, 1.3, 0.65);
   }
 
   // 12. NEW SKILL 2: Star-Abyss Mortar Shells & Burning Scorch Zones (星渊重炮)
@@ -619,8 +644,9 @@ export function pushVfxInstances(
     const mx = (x1 + x2) * 0.5;
     const my = (y1 + y2) * 0.5;
     const w = mBeams.width[i];
-    pushInstance(mx, my, dist + 8, w * 2.1 * t, ang, SHAPE_BEAM, 0, 0, mBeams.r[i], mBeams.g[i], mBeams.b[i], t * 0.86);
-    pushInstance(mx, my, dist + 2, w * 0.72 * t, ang, SHAPE_BEAM, 0, 0, 0.96, 0.99, 1.0, t);
+    // 3-Layer HDR Refracted Laser / Fusion Beam (prismatic outer sheath + HDR white-hot spine)
+    pushInstance(mx, my, dist + 10, w * 2.35 * t, ang, SHAPE_BEAM, 1.0, 0, mBeams.r[i] * 1.3, mBeams.g[i] * 1.3, mBeams.b[i] * 1.35, t * 0.88);
+    pushInstance(mx, my, dist + 3, w * 0.78 * t, ang, SHAPE_BEAM, 0, 0, 1.85, 1.92, 2.0, t);
   }
 
   const turrets = vfx.mirrorTurrets;
@@ -924,9 +950,23 @@ export function renderVfxCanvas2D(
     ctx.fill();
   }
 
-  // 11. Quantum Prism Boomerangs
+  // 11. Quantum Prism Boomerangs + Ribbons
   const bm = vfx.boomerangs;
   for (let i = 0; i < bm.count; i++) {
+    const tCount = bm.trailCount[i];
+    const head = bm.trailHead[i];
+    const base = i * BOOMERANG_TRAIL_LEN;
+    if (tCount > 1) {
+      ctx.strokeStyle = 'rgba(72,248,255,0.65)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(bm.x[i], bm.y[i]);
+      for (let step = 0; step < tCount; step++) {
+        const slot = (head - step + BOOMERANG_TRAIL_LEN) % BOOMERANG_TRAIL_LEN;
+        ctx.lineTo(bm.trailX[base + slot], bm.trailY[base + slot]);
+      }
+      ctx.stroke();
+    }
     ctx.save();
     ctx.translate(bm.x[i], bm.y[i]);
     ctx.rotate(bm.spin[i]);

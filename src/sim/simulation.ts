@@ -163,6 +163,7 @@ interface MutableVfxContext {
   enemyBullets: EnemyBulletPool;
   blades: VfxBladePositionsView;
   audio: SoundSynth;
+  onChroma: (amount: number) => void;
   theme: ThemePalette;
   simTime: number;
   overdriveActive: boolean;
@@ -429,6 +430,7 @@ export class GameSimulation {
       enemyBullets: this.enemyBullets,
       blades: this.vfxBladesView,
       audio: this.audio,
+      onChroma: (amount: number) => this.onChroma?.(amount),
       theme: initialTheme,
       simTime: 0,
       overdriveActive: false,
@@ -841,9 +843,14 @@ export class GameSimulation {
 
     if (def.isFusion) {
       this.audio.playSynergyFusion();
-      this.addTrauma(0.32);
-      this.shockwaves.spawn(this.player.x, this.player.y, 18, 340, 22, 0.48, 1.0, 0.84, 0.28, 1.0);
-      this.vfx.starbursts.spawn(this.player.x, this.player.y, 160, 0, 0.46, 1.0, 0.88, 0.34);
+      this.addTrauma(0.36);
+      this.onChroma?.(0.014);
+      // Glorious 3-ring prismatic radial fusion burst (Cyan / Gold / Magenta)
+      this.shockwaves.spawn(this.player.x, this.player.y, 18, 420, 24, 0.54, 1.0, 0.86, 0.28, 1.0);
+      this.shockwaves.spawn(this.player.x, this.player.y, 12, 330, 18, 0.44, 0.28, 0.96, 1.0, 0.96);
+      this.shockwaves.spawn(this.player.x, this.player.y, 8, 250, 14, 0.36, 1.0, 0.28, 0.88, 0.94);
+      this.vfx.starbursts.spawn(this.player.x, this.player.y, 210, 0, 0.52, 1.0, 0.92, 0.38);
+      this.vfx.starbursts.spawn(this.player.x, this.player.y, 150, Math.PI * 0.25, 0.42, 0.36, 0.96, 1.0);
       const pairNames = def.fusionPair
         ? `${UPGRADE_MAP[def.fusionPair[0]].name} × ${UPGRADE_MAP[def.fusionPair[1]].name}`
         : '双技协同高阶进化';
@@ -878,7 +885,10 @@ export class GameSimulation {
     this.addTrauma(0.42);
     this.audio.playOverdrive();
     const c = this.theme.overdriveAura;
-    this.shockwaves.spawn(this.player.x, this.player.y, 20, 420, 26, 0.48, c[0], c[1], c[2], 1.0);
+    // Prismatic 3-ring radial Overdrive surge across the arena
+    this.shockwaves.spawn(this.player.x, this.player.y, 24, 520, 28, 0.54, c[0], c[1], c[2], 1.0);
+    this.shockwaves.spawn(this.player.x, this.player.y, 14, 390, 20, 0.44, 0.34, 0.96, 1.0, 0.96);
+    this.shockwaves.spawn(this.player.x, this.player.y, 8, 280, 14, 0.36, 1.0, 0.88, 0.34, 0.94);
     this.syncVfxContext(false);
     this.vfx.onOverdrivePulse(this.player.x, this.player.y, this.vfxCtx);
     this.carveShockwave(
@@ -1234,6 +1244,7 @@ export class GameSimulation {
       }
       this.audio.playDash();
       this.addTrauma(0.2);
+      this.onChroma?.(0.0055);
       const sw = this.theme.playerGlow;
       const waveR = (135 + this.build.dashWave * 36) * this.getSkillRadiusMult();
       this.shockwaves.spawn(p.x, p.y, 14, waveR, 14, 0.28, sw[0], sw[1], sw[2], 0.92);
@@ -3306,7 +3317,9 @@ export class GameSimulation {
           espd[i] = boss.speed * (1 + this.bossPhaseIdx * 0.12);
           const col = boss.accentRgba;
           this.audio.playBossPhaseBreak(nxPos);
+          this.onChroma?.(0.012);
           this.shockwaves.spawn(nxPos, nyPos, boss.radius, 340, 20, 0.52, col[0], col[1], col[2], 1.0);
+          this.shockwaves.spawn(nxPos, nyPos, boss.radius * 0.6, 240, 14, 0.38, 1.0, 0.92, 0.42, 0.96);
           this.pendingBossAttack = true;
           this.pendingBossAttackX = nxPos;
           this.pendingBossAttackY = nyPos;

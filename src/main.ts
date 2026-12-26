@@ -26,7 +26,14 @@ import {
   loadMeta,
   purchaseMetaUpgrade,
 } from './storage/meta.ts';
-import { commitRunStats, loadRecords, saveRecords } from './storage/records.ts';
+import {
+  commitRunStats,
+  loadRecords,
+  saveRecords,
+  VISUAL_INTENSITY_LABELS,
+  VISUAL_INTENSITY_ORDER,
+  VisualIntensity,
+} from './storage/records.ts';
 import { SavePayloadData } from './storage/saveTransfer.ts';
 import {
   formatNumber,
@@ -127,6 +134,7 @@ function main(): void {
   const btnTitleMute = document.getElementById('btn-title-mute')!;
   const btnPauseMute = document.getElementById('btn-pause-mute')!;
   const btnPauseTheme = document.getElementById('btn-pause-theme')!;
+  const btnPauseVfx = document.getElementById('btn-pause-vfx')!;
   const btnPauseAutoAim = document.getElementById('btn-pause-autoaim')!;
   const versionBadge = document.getElementById('version-badge')!;
 
@@ -134,6 +142,7 @@ function main(): void {
 
   let activeDraftChoices: UpgradeId[] = [];
   let autoAim = records.autoAim;
+  let visualIntensity: VisualIntensity = records.visualIntensity;
   let userToggledAutoAim = false;
   const hasSavedAimPref = (() => {
     try {
@@ -201,6 +210,22 @@ function main(): void {
     input.autoAim = autoAim;
     hud.syncAutoAim(autoAim);
     btnPauseAutoAim.textContent = autoAim ? '瞄准模式：自动索敌 (R)' : '瞄准模式：鼠标手瞄 (R)';
+  }
+
+  function syncVisualIntensityLabels(): void {
+    renderer.setVisualIntensity(visualIntensity);
+    hud.syncVisualIntensity(visualIntensity);
+    btnPauseVfx.textContent = `光效强度：${VISUAL_INTENSITY_LABELS[visualIntensity]}`;
+  }
+
+  function cycleVisualIntensity(): void {
+    audio.unlock();
+    const curIdx = VISUAL_INTENSITY_ORDER.indexOf(visualIntensity);
+    visualIntensity = VISUAL_INTENSITY_ORDER[(curIdx + 1) % VISUAL_INTENSITY_ORDER.length];
+    records = { ...records, visualIntensity };
+    saveRecords(records);
+    syncVisualIntensityLabels();
+    audio.playCardHover();
   }
 
   function toggleAutoAim(): void {
@@ -315,6 +340,7 @@ function main(): void {
     metaState = applied.meta;
     records = applied.records;
     autoAim = records.autoAim;
+    visualIntensity = records.visualIntensity;
     themeIndex = ((records.themeIndex % THEMES.length) + THEMES.length) % THEMES.length;
     currentTheme = THEMES[themeIndex];
 
@@ -326,6 +352,7 @@ function main(): void {
     renderThemePreviewButtons();
     syncMuteLabels();
     syncAutoAimLabels();
+    syncVisualIntensityLabels();
     metaHub.syncTitleHub(metaState);
     metaHub.refreshMetaModal(metaState);
 
@@ -523,9 +550,11 @@ function main(): void {
     audio.unlock();
     setThemeByIndex(themeIndex + 1);
   });
+  document.getElementById('btn-vfx-intensity')!.addEventListener('click', cycleVisualIntensity);
   btnPauseTheme.addEventListener('click', () => {
     setThemeByIndex(themeIndex + 1);
   });
+  btnPauseVfx.addEventListener('click', cycleVisualIntensity);
   document.getElementById('btn-overdrive')!.addEventListener('click', () => {
     audio.unlock();
     input.overdrivePressed = true;
@@ -898,6 +927,7 @@ function main(): void {
   metaHub.syncTitleHub(metaState);
   syncMuteLabels();
   syncAutoAimLabels();
+  syncVisualIntensityLabels();
   syncOverlays();
 
   // Dev-only QA hooks (tree-shaken out of production build)

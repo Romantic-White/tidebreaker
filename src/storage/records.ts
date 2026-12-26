@@ -2,6 +2,16 @@ import { DEFAULT_THEME_INDEX, THEMES } from '../config/themes.ts';
 
 const STORAGE_KEY = 'tidebreaker_v01_records';
 
+export type VisualIntensity = 'surge' | 'radiant' | 'standard';
+
+export const VISUAL_INTENSITY_ORDER: readonly VisualIntensity[] = ['surge', 'radiant', 'standard'];
+
+export const VISUAL_INTENSITY_LABELS: Record<VisualIntensity, string> = {
+  surge: '狂潮',
+  radiant: '璀璨',
+  standard: '标准',
+};
+
 export interface LocalRecords {
   bestKills: number;
   bestTimeSec: number;
@@ -12,6 +22,7 @@ export interface LocalRecords {
   themeIndex: number;
   muted: boolean;
   autoAim: boolean;
+  visualIntensity: VisualIntensity;
 }
 
 const DEFAULT_RECORDS: LocalRecords = {
@@ -24,7 +35,13 @@ const DEFAULT_RECORDS: LocalRecords = {
   themeIndex: DEFAULT_THEME_INDEX,
   muted: false,
   autoAim: true,
+  visualIntensity: 'surge',
 };
+
+export function sanitizeVisualIntensity(raw: unknown): VisualIntensity {
+  if (raw === 'surge' || raw === 'radiant' || raw === 'standard') return raw;
+  return 'surge';
+}
 
 export function loadRecords(): LocalRecords {
   try {
@@ -47,6 +64,7 @@ export function loadRecords(): LocalRecords {
       themeIndex,
       muted: Boolean(parsed.muted),
       autoAim: parsed.autoAim === undefined ? true : Boolean(parsed.autoAim),
+      visualIntensity: sanitizeVisualIntensity(parsed.visualIntensity),
     };
   } catch {
     return { ...DEFAULT_RECORDS };

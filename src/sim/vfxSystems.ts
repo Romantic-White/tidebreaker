@@ -35,6 +35,7 @@ export const MAX_CONTAGION_LINKS = 256;
 
 // 4 New Base Skills + Fusion Beam Pools
 export const MAX_BOOMERANGS = 32;
+export const BOOMERANG_TRAIL_LEN = 7;
 export const MAX_MORTAR_SHELLS = 24;
 export const MAX_MORTAR_ZONES = 24;
 export const MAX_MIRROR_TURRETS = 6;
@@ -100,6 +101,7 @@ export interface VfxUpdateContext {
   readonly enemyBullets?: EnemyBulletPool;
   readonly blades?: VfxBladePositionsView;
   readonly audio?: SoundSynth;
+  readonly onChroma?: (amount: number) => void;
   readonly theme?: ThemePalette;
   readonly simTime?: number;
   readonly overdriveActive?: boolean;
@@ -850,6 +852,13 @@ export class BoomerangPool {
   readonly tickTimer = new Float32Array(MAX_BOOMERANGS);
   readonly refractCd = new Float32Array(MAX_BOOMERANGS);
 
+  // Zero-GC circular ribbon trail history
+  readonly trailX = new Float32Array(MAX_BOOMERANGS * BOOMERANG_TRAIL_LEN);
+  readonly trailY = new Float32Array(MAX_BOOMERANGS * BOOMERANG_TRAIL_LEN);
+  readonly trailHead = new Uint8Array(MAX_BOOMERANGS);
+  readonly trailCount = new Uint8Array(MAX_BOOMERANGS);
+  readonly trailTimer = new Float32Array(MAX_BOOMERANGS);
+
   clear(): void {
     this.count = 0;
   }
@@ -877,6 +886,24 @@ export class BoomerangPool {
     this.damage[i] = damage;
     this.tickTimer[i] = 0.02;
     this.refractCd[i] = 0;
+
+    const base = i * BOOMERANG_TRAIL_LEN;
+    this.trailX[base] = x;
+    this.trailY[base] = y;
+    this.trailHead[i] = 0;
+    this.trailCount[i] = 1;
+    this.trailTimer[i] = 0.018;
+  }
+
+  pushTrailPoint(i: number, x: number, y: number): void {
+    const nextHead = (this.trailHead[i] + 1) % BOOMERANG_TRAIL_LEN;
+    const base = i * BOOMERANG_TRAIL_LEN;
+    this.trailX[base + nextHead] = x;
+    this.trailY[base + nextHead] = y;
+    this.trailHead[i] = nextHead;
+    if (this.trailCount[i] < BOOMERANG_TRAIL_LEN) {
+      this.trailCount[i]++;
+    }
   }
 
   swapRemove(i: number): void {
@@ -895,6 +922,15 @@ export class BoomerangPool {
     this.damage[i] = this.damage[last];
     this.tickTimer[i] = this.tickTimer[last];
     this.refractCd[i] = this.refractCd[last];
+    this.trailHead[i] = this.trailHead[last];
+    this.trailCount[i] = this.trailCount[last];
+    this.trailTimer[i] = this.trailTimer[last];
+    const dstBase = i * BOOMERANG_TRAIL_LEN;
+    const srcBase = last * BOOMERANG_TRAIL_LEN;
+    for (let k = 0; k < BOOMERANG_TRAIL_LEN; k++) {
+      this.trailX[dstBase + k] = this.trailX[srcBase + k];
+      this.trailY[dstBase + k] = this.trailY[srcBase + k];
+    }
   }
 }
 
@@ -1353,6 +1389,7 @@ export class VfxSystemManager {
 
       if (!ctx.isDemo && lv > 0) {
         ctx.audio?.playCritSnap(x);
+        ctx.onChroma?.(isAnnih ? 0.0065 : 0.0038);
       }
 
       const shardCount = Math.min(14, Math.round((4 + lv * 2) * amp));
@@ -2269,7 +2306,12 @@ export class VfxSystemManager {
         ctx.shockwaves.spawn(sx, sy, coreRad * 0.2, blastRad * 0.72, 16, 0.34, 1.0, 0.86, 0.42, 0.95);
         if (isStellar) {
           ctx.shockwaves.spawn(sx, sy, coreRad * 0.1, blastRad * 1.15, 14, 0.52, 1.0, 0.96, 0.78, 0.98);
-          if (!ctx.isDemo) ctx.audio?.playMortarBoom(sx);
+          if (!ctx.isDemo) {
+            ctx.audio?.playMortarBoom(sx);
+            ctx.onChroma?.(0.011);
+          }
+        } else if (!ctx.isDemo) {
+          ctx.onChroma?.(0.007);
         }
         this.starbursts.spawn(sx, sy, (isStellar ? 190 : 138) * amp, sing.spinAngle[i], 0.44, 0.84, 0.48, 1.0);
         this.starbursts.spawn(
@@ -2901,6 +2943,12 @@ export class VfxSystemManager {
       bm.x[i] += bm.vx[i] * dt;
       bm.y[i] += bm.vy[i] * dt;
 
+      bm.trailTimer[i] -= dt;
+      if (bm.trailTimer[i] <= 0) {
+        bm.trailTimer[i] = 0.018;
+        bm.pushTrailPoint(i, bm.x[i], bm.y[i]);
+      }
+
       // Trailing cyan prism sparks
       if (Math.random() < 0.45 * amp) {
         ctx.particles.spawn(
@@ -3036,7 +3084,10 @@ export class VfxSystemManager {
 
         this.damageInRadius(tx, ty, rad, dmg, true, isChrono ? 'fusion' : 'prismMortar', -1, ctx);
         this.mortarZones.spawn(tx, ty, rad * 0.78, 2.5, dmg * 0.22, isChrono);
-        if (!ctx.isDemo) ctx.audio?.playMortarBoom(tx);
+        if (!ctx.isDemo) {
+          ctx.audio?.playMortarBoom(tx);
+          ctx.onChroma?.(isChrono ? 0.0095 : 0.0065);
+        }
         shells.swapRemove(i);
       }
     }

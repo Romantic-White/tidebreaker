@@ -1,4 +1,5 @@
 import { RGBA, ThemePalette } from '../config/themes.ts';
+import { VisualIntensity } from '../storage/records.ts';
 import {
   BULLET_PIERCE,
   ENEMY_AEGIS_PENTAGON,
@@ -92,6 +93,10 @@ export class Canvas2DRenderer implements IRenderer {
     if (amount > 0) {
       this.chromaFlash = Math.min(0.45, Math.max(this.chromaFlash, amount * 28));
     }
+  }
+
+  setVisualIntensity(_level: VisualIntensity): void {
+    // Canvas2D fallback stays lightweight and clean across all intensity presets
   }
 
   render(sim: GameSimulation, theme: ThemePalette, input: InputState, extras?: RenderExtras): void {

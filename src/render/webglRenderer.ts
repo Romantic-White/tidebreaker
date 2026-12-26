@@ -1,4 +1,5 @@
 import { ThemePalette } from '../config/themes.ts';
+import { VisualIntensity } from '../storage/records.ts';
 import {
   BULLET_PIERCE,
   ENEMY_AEGIS_PENTAGON,
@@ -112,6 +113,8 @@ void main() {
 }
 `;
 
+const MAX_GRID_IMPULSES = 16;
+
 const BG_FRAG = `#version 300 es
 precision highp float;
 
@@ -124,52 +127,115 @@ uniform float u_time;
 uniform float u_arenaRadius;
 uniform float u_overdrive;
 uniform float u_styleMode;
+uniform float u_chainEnergy;
+uniform float u_vfxIntensity;
 uniform vec4 u_bgInner;
 uniform vec4 u_bgOuter;
 uniform vec4 u_gridColor;
 uniform vec4 u_boundaryColor;
 uniform vec4 u_overdriveColor;
+uniform int u_impulseCount;
+uniform vec4 u_impulses[16];      // x, y, radius, strength
+uniform vec4 u_impulseColors[16]; // r, g, b, mode (<0 blackhole pull, >0 outward ripple)
 
 void main() {
-  // Screen-space vignette + world-space coordinates (Y down matches simulation)
-  vec2 worldPos = u_camPos + vec2(v_ndc.x * u_viewHalf.x, -v_ndc.y * u_viewHalf.y);
+  vec2 rawWorldPos = u_camPos + vec2(v_ndc.x * u_viewHalf.x, -v_ndc.y * u_viewHalf.y);
   float screenR = length(v_ndc * vec2(1.0, u_viewHalf.y / max(u_viewHalf.x, 1.0)));
   vec3 col = mix(u_bgInner.rgb, u_bgOuter.rgb, clamp(screenR * 1.15, 0.0, 1.0));
 
+  // Interactive Geometry-Wars Reactive Space-Time Lattice Warp & Prismatic Caustic Illumination
+  vec2 warpOffset = vec2(0.0);
+  vec3 impulseCaustic = vec3(0.0);
+  float impulseLineBoost = 0.0;
+  float warpGain = u_vfxIntensity;
+
+  for (int i = 0; i < 16; i++) {
+    if (i >= u_impulseCount) break;
+    vec4 imp = u_impulses[i];
+    vec4 ic = u_impulseColors[i];
+    vec2 d = rawWorldPos - imp.xy;
+    float dist = length(d);
+    float rad = max(imp.z, 24.0);
+    if (dist > rad * 1.65) continue;
+
+    vec2 dir = dist > 0.001 ? (d / dist) : vec2(0.0);
+    if (ic.w < 0.0) {
+      // Singularity Black Hole: pulls space-time lattice lines INWARD toward event horizon!
+      float pullT = exp(-dist / (rad * 0.65));
+      float disp = min(22.0, imp.w * 26.0 * pullT * warpGain);
+      warpOffset += dir * disp; // sampling shifted outward pulls rendered grid lines inward
+      float rim = exp(-abs(dist - rad * 0.28) * 0.032) * imp.w;
+      impulseCaustic += ic.rgb * (pullT * 0.55 + rim * 1.35) * warpGain;
+      impulseLineBoost += (pullT * 0.9 + rim * 1.4) * warpGain;
+    } else {
+      // Shockwave / Frost / Chrono / Explosion: sharp outward elastic ripple ring!
+      float band = abs(dist - rad);
+      float bandWidth = max(26.0, rad * 0.24);
+      float wave = exp(-(band * band) / (bandWidth * bandWidth)) * imp.w;
+      float disp = min(20.0, wave * 18.0 * warpGain);
+      warpOffset -= dir * disp;
+      impulseCaustic += ic.rgb * wave * 1.15 * warpGain;
+      impulseLineBoost += wave * 1.65 * warpGain;
+    }
+  }
+
+  // Clamp total lattice warp so geometry never feels chaotic or dizzying
+  float warpLen = length(warpOffset);
+  if (warpLen > 24.0) {
+    warpOffset *= (24.0 / warpLen);
+  }
+
+  vec2 worldPos = rawWorldPos + warpOffset;
   float distOrigin = length(worldPos);
 
-  // Theme-specific subtle geometric field
+  // Subtle base geometric space-time lattice shared across themes + theme signature pattern
+  vec2 latticeCell = abs(fract(worldPos / 110.0 + 0.5) - 0.5) * 110.0;
+  float latticeLine = smoothstep(2.0, 0.35, min(latticeCell.x, latticeCell.y));
+  float latticeNode = smoothstep(4.2, 0.8, length(latticeCell));
+
+  // Combo-reactive pulse along major intersections (x20 -> x80 -> x200+) + Overdrive prismatic shimmer
+  float comboWave = 0.5 + 0.5 * sin(distOrigin * 0.012 - u_time * (2.2 + u_chainEnergy * 3.5));
+  float comboGlow = (u_chainEnergy * 0.65 + u_overdrive * 0.85) * (0.45 + 0.55 * comboWave) * u_vfxIntensity;
+  vec3 spectralTint = 0.55 + 0.45 * cos(vec3(0.0, 2.094, 4.188) + distOrigin * 0.004 - u_time * 1.6);
+
+  float patternMask = 0.0;
   if (u_styleMode < 0.5) {
-    // 01 BLOOM: Luminous dot matrix + pulsing crimson rings
+    // 01 BLOOM: Luminous dot matrix + pulsing crimson rings + reactive lattice
     vec2 cell = fract(worldPos / 90.0) - 0.5;
-    float dotMask = smoothstep(0.085, 0.02, length(cell));
+    float dotMask = smoothstep(0.088, 0.02, length(cell));
     float ringWave = max(0.0001, sin(distOrigin * 0.015 - u_time * 1.4) * 0.5 + 0.5);
-    col += u_gridColor.rgb * u_gridColor.a * (dotMask * 0.72 + pow(ringWave, 8.0) * 0.35);
+    patternMask = dotMask * 0.72 + pow(ringWave, 8.0) * 0.36 + latticeLine * 0.32;
   } else if (u_styleMode < 1.5) {
-    // 02 CORONA: Solar corona arcs + subtle radial rays
+    // 02 CORONA: Solar corona arcs + radial rays + reactive lattice
     float ang = atan(worldPos.y, worldPos.x);
     float rays = pow(max(0.0001, abs(sin(ang * 12.0 + u_time * 0.12))), 14.0) * 0.32;
     float rings = smoothstep(0.96, 1.0, cos(distOrigin * 0.022));
-    col += u_gridColor.rgb * u_gridColor.a * (rays + rings * 0.65);
+    patternMask = rays + rings * 0.65 + latticeLine * 0.35;
   } else if (u_styleMode < 2.5) {
-    // 03 UMBRA: Golden eclipse concentric rings + fine meridian axes
+    // 03 UMBRA: Golden eclipse concentric rings + fine meridian axes + reactive lattice
     float ringDist = abs(fract(distOrigin / 260.0 + 0.5) - 0.5) * 260.0;
     float eclipseRings = smoothstep(2.6, 0.4, ringDist);
     float axisLine = smoothstep(2.2, 0.3, min(abs(worldPos.x), abs(worldPos.y))) * 0.45;
-    col += u_gridColor.rgb * u_gridColor.a * (eclipseRings * 0.85 + axisLine);
+    patternMask = eclipseRings * 0.85 + axisLine + latticeLine * 0.32;
   } else {
     // 04 FIBRE: Woven geometric fibre lattice + deep sonar rings
-    vec2 g = abs(fract(worldPos / 120.0 + 0.5) - 0.5) * 120.0;
-    float gridLine = smoothstep(1.8, 0.3, min(g.x, g.y));
+    vec2 g = abs(fract(worldPos / 110.0 + 0.5) - 0.5) * 110.0;
+    float gridLine = smoothstep(1.9, 0.3, min(g.x, g.y));
     float sonar = smoothstep(3.0, 0.4, abs(fract(distOrigin / 420.0 + 0.5) - 0.5) * 420.0);
-    col += u_gridColor.rgb * u_gridColor.a * (gridLine * 0.52 + sonar * 0.48);
+    patternMask = gridLine * 0.58 + sonar * 0.48;
   }
+
+  col += u_gridColor.rgb * u_gridColor.a * patternMask;
+  // Energy-reactive prismatic caustic flare right on warped grid lines & nodes!
+  col += impulseCaustic * (latticeLine * 0.82 + latticeNode * 1.15 + 0.08);
+  col += mix(u_gridColor.rgb, spectralTint, 0.55) * (latticeLine * 0.22 + latticeNode * 0.65) * comboGlow;
+  col += u_gridColor.rgb * (latticeLine * 0.28 + latticeNode * 0.45) * impulseLineBoost * 0.35;
 
   // Pulsing Arena Boundary Aura
   float edgeDelta = distOrigin - u_arenaRadius;
   float pulse = 0.8 + 0.2 * sin(u_time * 3.2);
-  float rimGlow = exp(-abs(edgeDelta) * 0.014) * 0.62 * pulse;
-  float rimCore = smoothstep(5.0, 0.6, abs(edgeDelta)) * 1.15;
+  float rimGlow = exp(-abs(edgeDelta) * 0.014) * 0.72 * pulse;
+  float rimCore = smoothstep(5.0, 0.6, abs(edgeDelta)) * 1.35;
   col += u_boundaryColor.rgb * (rimGlow + rimCore);
 
   // Darken outside the arena perimeter
@@ -178,11 +244,11 @@ void main() {
     col *= (1.0 - outside * 0.65);
   }
 
-  // Overdrive edge vignette pulse
+  // Overdrive prismatic edge vignette pulse
   if (u_overdrive > 0.001) {
-    float edgeVignette = smoothstep(0.55, 1.38, length(v_ndc));
+    float edgeVignette = smoothstep(0.58, 1.38, length(v_ndc));
     float odPulse = 0.65 + 0.35 * sin(u_time * 8.0);
-    col += u_overdriveColor.rgb * edgeVignette * u_overdrive * 0.34 * odPulse;
+    col += mix(u_overdriveColor.rgb, spectralTint, 0.35) * edgeVignette * u_overdrive * 0.36 * odPulse;
   }
 
   fragColor = vec4(col, 1.0);
@@ -304,37 +370,51 @@ void main() {
   }
 
   if (shape < 2.5) {
-    // 2: Bold Luminous Plasma Bolt / Piercing Beam Streak
+    // 2: 3-Layer HDR Optical Plasma Beam / Piercing Laser (Incandescent White Core + Saturated Sheath + Prism Edge Rim)
     vec2 a = abs(v_uv);
     float taper = pow(max(0.0001, 1.0 - pow(max(0.0001, a.x), 2.8)), 0.55);
     float halfW = max(0.08, taper);
     float distY = a.y / halfW;
     if (distY > 1.0 || a.x > 1.0) discard;
-    float outerHalo = pow(max(0.0001, 1.0 - distY), 1.35) * (1.0 - a.x * 0.16);
-    float body = smoothstep(0.86, 0.28, distY) * (1.0 - a.x * 0.12);
-    float core = smoothstep(0.56, 0.08, distY) * (1.0 - a.x * 0.22);
-    vec3 c = v_color.rgb * (outerHalo * 1.15 + body * 0.55) + vec3(1.0) * core * 1.05;
-    float alpha = v_color.a * clamp(outerHalo * 0.85 + body * 0.45, 0.0, 1.0);
+    float outerHalo = pow(max(0.0001, 1.0 - distY), 1.4) * (1.0 - a.x * 0.14);
+    float body = smoothstep(0.84, 0.26, distY) * (1.0 - a.x * 0.1);
+    float core = smoothstep(0.48, 0.04, distY) * (1.0 - a.x * 0.18);
+    // Razor prismatic edge rim when param > 0.5 (laser beams, ribbons, high-energy arcs)
+    float edgeRim = smoothstep(0.56, 0.8, distY) * smoothstep(1.0, 0.84, distY) * (param > 0.5 ? 1.0 : 0.35);
+    vec3 prismShift = v_uv.y >= 0.0
+      ? vec3(0.35, 0.92, 1.35)
+      : vec3(1.35, 0.38, 1.05);
+    vec3 c = v_color.rgb * (outerHalo * 1.3 + body * 0.72)
+           + prismShift * (edgeRim * 0.85)
+           + vec3(1.0, 0.99, 0.96) * (core * 1.65);
+    float alpha = v_color.a * clamp(outerHalo * 0.9 + body * 0.5 + edgeRim * 0.35, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape < 3.5) {
-    // 3: Razor-Sharp Geometric Double-Ring / Shockwave (crisp outer stroke + thin inner echo + whisper fill)
+    // 3: Prismatic RGB-Separated Double Caustic Shockwave Ring (ZERO fuzzy blur, razor spectral edge)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float thickness = clamp(param, 0.015, 0.12);
     float innerEdge = 1.0 - thickness;
-    float aa = 0.018;
+    float aa = 0.016;
     float outerBand = smoothstep(innerEdge - aa, innerEdge + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa * 1.1, r);
-    // Crisp hairline inner echo ring for clean geometric depth without milky haze
-    float echoPos = max(0.25, innerEdge - max(0.036, thickness * 0.65));
-    float echoBand = smoothstep(echoPos - 0.016, echoPos - 0.004, r) * (1.0 - smoothstep(echoPos + 0.004, echoPos + 0.016, r)) * 0.42;
-    float tintFill = smoothstep(echoPos - 0.14, innerEdge, r) * (1.0 - smoothstep(innerEdge, 1.0, r)) * 0.045;
-    float alpha = v_color.a * clamp(outerBand + echoBand + tintFill, 0.0, 1.0);
+    // Subtle spectral R/G/B radial dispersion on the razor caustic ridge
+    float sep = max(0.014, thickness * 0.34);
+    float bandR = smoothstep(innerEdge - sep - aa, innerEdge - sep + aa * 0.5, r) * smoothstep(1.0 - sep * 0.5, 1.0 - sep * 0.5 - aa, r);
+    float bandB = smoothstep(innerEdge + sep * 0.4 - aa, innerEdge + sep * 0.4 + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa, r);
+    float echoPos = max(0.25, innerEdge - max(0.042, thickness * 0.72));
+    float echoBand = smoothstep(echoPos - 0.014, echoPos - 0.003, r) * (1.0 - smoothstep(echoPos + 0.003, echoPos + 0.014, r)) * 0.55;
+    float alpha = v_color.a * clamp(max(outerBand, max(bandR, bandB) * 0.78) + echoBand, 0.0, 1.0);
     if (alpha < 0.01) discard;
-    vec3 coreTint = mix(v_color.rgb, vec3(1.0), outerBand * 0.22);
-    fragColor = vec4(coreTint * (0.98 + outerBand * 0.24), alpha);
+    vec3 spectralRing = vec3(
+      v_color.r * (0.85 * outerBand + 0.65 * bandR + 0.55 * echoBand),
+      v_color.g * (1.28 * outerBand + 0.55 * echoBand),
+      v_color.b * (0.85 * outerBand + 0.72 * bandB + 0.55 * echoBand)
+    );
+    vec3 hotRidge = vec3(1.0, 0.99, 0.97) * (outerBand * 0.68);
+    fragColor = vec4(spectralRing * 1.32 + hotRidge, alpha);
     return;
   }
 
@@ -626,9 +706,9 @@ void main() {
     float hotCore = smoothstep(0.36, 0.0, dy) * smoothstep(-0.85, 0.55, x) * (1.0 - headDist * 0.45);
     float tipGlint = smoothstep(0.55, 0.0, length(vec2((x - 0.58) * 1.6, ay * 2.2)));
 
-    vec3 c = v_color.rgb * (outerSheath * (1.35 + boost * 0.35))
-           + vec3(1.0, 0.98, 0.95) * (hotCore * (1.2 + boost * 0.45) + tipGlint * 0.85);
-    float alpha = v_color.a * clamp(outerSheath * 0.95 + hotCore * 0.75, 0.0, 1.0);
+    vec3 c = v_color.rgb * (outerSheath * (1.55 + boost * 0.45))
+           + vec3(1.0, 0.99, 0.96) * (hotCore * (1.55 + boost * 0.65) + tipGlint * 1.35);
+    float alpha = v_color.a * clamp(outerSheath * 0.95 + hotCore * 0.78, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -814,20 +894,21 @@ void main() {
   }
 
   if (shape > 25.5 && shape < 26.5) {
-    // 26: 3-Blade Quantum Prism Boomerang (spinning luminous triangular prism blade)
+    // 26: 3-Blade HDR Quantum Prism Boomerang (incandescent white-cyan edges + rainbow refraction rim)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float ang = atan(v_uv.y, v_uv.x);
     float sector = 2.0943951; // 2*PI/3
     float localA = mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5;
     float tri = r * cos(localA) / 0.52;
-    float innerCut = smoothstep(0.3, 0.52, r);
-    float blade = smoothstep(1.0, 0.84, tri) * innerCut;
-    float centerHub = smoothstep(0.26, 0.1, r);
+    float innerCut = smoothstep(0.28, 0.5, r);
+    float blade = smoothstep(1.0, 0.82, tri) * innerCut;
+    float centerHub = smoothstep(0.28, 0.08, r);
     float alpha = v_color.a * clamp(blade + centerHub, 0.0, 1.0);
     if (alpha < 0.02) discard;
-    float rim = smoothstep(0.65, 0.92, tri) * blade;
-    vec3 c = v_color.rgb * (1.25 + rim * 0.5) + vec3(1.0) * (rim * 0.65 + centerHub * 0.85);
+    float rim = smoothstep(0.62, 0.92, tri) * blade;
+    vec3 prism = 0.65 + 0.35 * cos(vec3(0.0, 2.1, 4.2) + ang * 3.0 + u_time * 8.0);
+    vec3 c = v_color.rgb * (1.35 + rim * 0.65) + prism * (rim * 0.75) + vec3(1.0, 0.99, 0.96) * (rim * 1.15 + centerHub * 1.65);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -882,11 +963,16 @@ export class WebGL2Renderer implements IRenderer {
     arenaRadius: WebGLUniformLocation | null;
     overdrive: WebGLUniformLocation | null;
     styleMode: WebGLUniformLocation | null;
+    chainEnergy: WebGLUniformLocation | null;
+    vfxIntensity: WebGLUniformLocation | null;
     bgInner: WebGLUniformLocation | null;
     bgOuter: WebGLUniformLocation | null;
     gridColor: WebGLUniformLocation | null;
     boundaryColor: WebGLUniformLocation | null;
     overdriveColor: WebGLUniformLocation | null;
+    impulseCount: WebGLUniformLocation | null;
+    impulses: WebGLUniformLocation | null;
+    impulseColors: WebGLUniformLocation | null;
   };
 
   private readonly instProgram: WebGLProgram;
@@ -899,8 +985,11 @@ export class WebGL2Renderer implements IRenderer {
     time: WebGLUniformLocation | null;
   };
 
-  // Single pre-allocated typed array shared across passes (zero per-frame allocations)
+  // Single pre-allocated typed arrays (zero per-frame allocations)
   private readonly instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
+  private readonly impulseData = new Float32Array(MAX_GRID_IMPULSES * 4);
+  private readonly impulseColorData = new Float32Array(MAX_GRID_IMPULSES * 4);
+  private visualIntensity: VisualIntensity = 'surge';
   private instanceCount = 0;
   private currentTime = 0;
   private readonly pushInstBound = this.pushInstance.bind(this);
@@ -941,11 +1030,16 @@ export class WebGL2Renderer implements IRenderer {
       arenaRadius: gl.getUniformLocation(this.bgProgram, 'u_arenaRadius'),
       overdrive: gl.getUniformLocation(this.bgProgram, 'u_overdrive'),
       styleMode: gl.getUniformLocation(this.bgProgram, 'u_styleMode'),
+      chainEnergy: gl.getUniformLocation(this.bgProgram, 'u_chainEnergy'),
+      vfxIntensity: gl.getUniformLocation(this.bgProgram, 'u_vfxIntensity'),
       bgInner: gl.getUniformLocation(this.bgProgram, 'u_bgInner'),
       bgOuter: gl.getUniformLocation(this.bgProgram, 'u_bgOuter'),
       gridColor: gl.getUniformLocation(this.bgProgram, 'u_gridColor'),
       boundaryColor: gl.getUniformLocation(this.bgProgram, 'u_boundaryColor'),
       overdriveColor: gl.getUniformLocation(this.bgProgram, 'u_overdriveColor'),
+      impulseCount: gl.getUniformLocation(this.bgProgram, 'u_impulseCount'),
+      impulses: gl.getUniformLocation(this.bgProgram, 'u_impulses[0]'),
+      impulseColors: gl.getUniformLocation(this.bgProgram, 'u_impulseColors[0]'),
     };
 
     this.instProgram = linkProgram(gl, INST_VERT, INST_FRAG);
@@ -1028,6 +1122,11 @@ export class WebGL2Renderer implements IRenderer {
    */
   triggerChroma(amount: number): void {
     this.post.triggerChromaBurst(amount);
+  }
+
+  setVisualIntensity(level: VisualIntensity): void {
+    this.visualIntensity = level;
+    this.post.setVisualIntensity(level);
   }
 
   /**
@@ -1131,7 +1230,97 @@ export class WebGL2Renderer implements IRenderer {
     // Begin Scene HDR FBO (Pass 1 Background + Pass 2 Entities)
     this.post.beginScene();
 
-    // Pass 1: Background & Arena Perimeter
+    // Gather up to 16 live world-space Space-Time Lattice impulses (zero GC!)
+    let impCount = 0;
+    const impBuf = this.impulseData;
+    const impCol = this.impulseColorData;
+
+    // 1. Singularity Black Holes (inward gravity pull!)
+    const singPool = sim.vfx.singularities;
+    for (let i = 0; i < singPool.count && impCount < MAX_GRID_IMPULSES; i++) {
+      const o = impCount * 4;
+      const isStellar = singPool.isStellar[i] !== 0;
+      impBuf[o] = singPool.x[i];
+      impBuf[o + 1] = singPool.y[i];
+      impBuf[o + 2] = singPool.radius[i];
+      impBuf[o + 3] = 1.0;
+      impCol[o] = isStellar ? 1.0 : 0.72;
+      impCol[o + 1] = isStellar ? 0.82 : 0.32;
+      impCol[o + 2] = isStellar ? 0.36 : 1.0;
+      impCol[o + 3] = -1.0;
+      impCount++;
+    }
+
+    // 2. Frost & Chrono Novas (outward crystalline lattice pulse!)
+    const frostPool = sim.vfx.frostNovas;
+    for (let i = 0; i < frostPool.count && impCount < MAX_GRID_IMPULSES; i++) {
+      const o = impCount * 4;
+      const t = frostPool.life[i] / frostPool.maxLife[i];
+      impBuf[o] = frostPool.x[i];
+      impBuf[o + 1] = frostPool.y[i];
+      impBuf[o + 2] = frostPool.radius[i];
+      impBuf[o + 3] = t * 0.95;
+      impCol[o] = 0.36;
+      impCol[o + 1] = 0.94;
+      impCol[o + 2] = 1.0;
+      impCol[o + 3] = 1.0;
+      impCount++;
+    }
+
+    const chronoPool = sim.vfx.chronoNovas;
+    for (let i = 0; i < chronoPool.count && impCount < MAX_GRID_IMPULSES; i++) {
+      const o = impCount * 4;
+      const t = chronoPool.life[i] / chronoPool.maxLife[i];
+      impBuf[o] = chronoPool.x[i];
+      impBuf[o + 1] = chronoPool.y[i];
+      impBuf[o + 2] = chronoPool.radius[i];
+      impBuf[o + 3] = t * 1.0;
+      impCol[o] = 0.54;
+      impCol[o + 1] = 0.58;
+      impCol[o + 2] = 1.0;
+      impCol[o + 3] = 1.0;
+      impCount++;
+    }
+
+    // 3. Shockwaves (explosions, mortars, crits, dash ripples, fusions, Boss shocks)
+    const swBg = sim.shockwaves;
+    for (let i = swBg.count - 1; i >= 0 && impCount < MAX_GRID_IMPULSES; i--) {
+      if (swBg.maxRadius[i] < 64) continue;
+      const o = impCount * 4;
+      const t = swBg.life[i] / swBg.maxLife[i];
+      impBuf[o] = swBg.x[i];
+      impBuf[o + 1] = swBg.y[i];
+      impBuf[o + 2] = swBg.radius[i];
+      impBuf[o + 3] = t * Math.min(1.1, swBg.maxRadius[i] / 210);
+      impCol[o] = swBg.r[i];
+      impCol[o + 1] = swBg.g[i];
+      impCol[o + 2] = swBg.b[i];
+      impCol[o + 3] = 1.0;
+      impCount++;
+    }
+
+    // 4. Sweeping Orbital Laser impact tips
+    const olBg = sim.vfx.orbitalLasers;
+    for (let i = 0; i < olBg.count && impCount < MAX_GRID_IMPULSES; i++) {
+      const o = impCount * 4;
+      const tipX = olBg.originX[i] + Math.cos(olBg.angle[i]) * olBg.length[i] * 0.65;
+      const tipY = olBg.originY[i] + Math.sin(olBg.angle[i]) * olBg.length[i] * 0.65;
+      impBuf[o] = tipX;
+      impBuf[o + 1] = tipY;
+      impBuf[o + 2] = 95;
+      impBuf[o + 3] = 0.65;
+      impCol[o] = olBg.r[i];
+      impCol[o + 1] = olBg.g[i];
+      impCol[o + 2] = olBg.b[i];
+      impCol[o + 3] = 1.0;
+      impCount++;
+    }
+
+    const chainEnergy = Math.min(1.0, Math.max(0.0, (sim.chainCount - 16) / 184));
+    const vfxGridScale =
+      this.visualIntensity === 'surge' ? 1.0 : this.visualIntensity === 'radiant' ? 0.68 : 0.3;
+
+    // Pass 1: Background & Interactive Geometry-Wars Space-Time Lattice
     gl.disable(gl.BLEND);
     gl.useProgram(this.bgProgram);
     gl.bindVertexArray(this.bgVao);
@@ -1141,6 +1330,8 @@ export class WebGL2Renderer implements IRenderer {
     gl.uniform1f(this.bgLoc.arenaRadius, ARENA_RADIUS);
     gl.uniform1f(this.bgLoc.overdrive, sim.overdriveActive ? 1.0 : 0.0);
     gl.uniform1f(this.bgLoc.styleMode, theme.styleMode);
+    gl.uniform1f(this.bgLoc.chainEnergy, chainEnergy);
+    gl.uniform1f(this.bgLoc.vfxIntensity, vfxGridScale);
     gl.uniform4f(this.bgLoc.bgInner, theme.bgInner[0], theme.bgInner[1], theme.bgInner[2], 1.0);
     gl.uniform4f(this.bgLoc.bgOuter, theme.bgOuter[0], theme.bgOuter[1], theme.bgOuter[2], 1.0);
     gl.uniform4f(this.bgLoc.gridColor, theme.gridColor[0], theme.gridColor[1], theme.gridColor[2], theme.gridColor[3]);
@@ -1158,6 +1349,11 @@ export class WebGL2Renderer implements IRenderer {
       theme.overdriveAura[2],
       1.0,
     );
+    gl.uniform1i(this.bgLoc.impulseCount, impCount);
+    if (impCount > 0) {
+      gl.uniform4fv(this.bgLoc.impulses, impBuf);
+      gl.uniform4fv(this.bgLoc.impulseColors, impCol);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
 
@@ -1616,33 +1812,39 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Ghost Trails (crisp thin dash-only afterimages — zero muddy normal-flight smear)
+    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon
     const tr = sim.trails;
     const pTrim = theme.playerTrim;
     const pCore = theme.playerCore;
-    for (let i = 0; i < tr.count; i++) {
-      const isDash = tr.isDash[i] !== 0;
-      if (!isDash) continue;
+    let prevTrX = sim.player.x;
+    let prevTrY = sim.player.y;
+    for (let i = tr.count - 1; i >= 0; i--) {
       const lifeFrac = tr.life[i] / tr.maxLife[i];
-      const alpha = lifeFrac * 0.42;
-      const scale = (tr.size[i] / 21) * (0.78 + 0.22 * lifeFrac);
-      this.pushInstance(
-        tr.x[i],
-        tr.y[i],
-        52 * scale,
-        44 * scale,
-        tr.angle[i],
-        11.0,
-        -1.0,
-        0,
-        pCore[0],
-        pCore[1],
-        pCore[2],
-        alpha,
-      );
+      const isDash = tr.isDash[i] !== 0;
+      const tx = tr.x[i];
+      const ty = tr.y[i];
+      const dx = prevTrX - tx;
+      const dy = prevTrY - ty;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 2 && dist < 180) {
+        const segAng = Math.atan2(dy, dx);
+        const mx = (prevTrX + tx) * 0.5;
+        const my = (prevTrY + ty) * 0.5;
+        const ribCol = isDash ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
+        const ribW = (isDash ? 15.0 : 8.5) * lifeFrac;
+        this.pushInstance(mx, my, dist + 4, ribW, segAng, 2.0, 1.0, 0, ribCol[0] * 1.15, ribCol[1] * 1.15, ribCol[2] * 1.2, lifeFrac * (isDash ? 0.72 : 0.42));
+      }
+      prevTrX = tx;
+      prevTrY = ty;
+
+      if (isDash) {
+        const alpha = lifeFrac * 0.48;
+        const scale = (tr.size[i] / 21) * (0.78 + 0.22 * lifeFrac);
+        this.pushInstance(tx, ty, 52 * scale, 44 * scale, tr.angle[i], 11.0, -1.0, 0, pCore[0] * 1.25, pCore[1] * 1.25, pCore[2] * 1.25, alpha);
+      }
     }
 
-    // Shockwaves (razor-sharp geometric expanding double-rings, zero grid warping)
+    // Shockwaves (Prismatic RGB-Separated Double Caustic Rings)
     const sw = sim.shockwaves;
     for (let i = 0; i < sw.count; i++) {
       const x = sw.x[i];
@@ -1651,12 +1853,25 @@ export class WebGL2Renderer implements IRenderer {
       if (x + rad < minX || x - rad > maxX || y + rad < minY || y - rad > maxY) continue;
       const life = sw.life[i];
       const maxLife = sw.maxLife[i];
-      const alpha = (life / maxLife) * sw.a[i] * 0.84;
-      const thickNorm = Math.min(0.085, Math.max(0.018, (sw.thickness[i] * 0.42) / Math.max(rad, 24)));
-      this.pushInstance(x, y, rad * 2, rad * 2, 0, 3.0, thickNorm, 0, sw.r[i], sw.g[i], sw.b[i], alpha);
+      const alpha = (life / maxLife) * sw.a[i] * 0.92;
+      const thickNorm = Math.min(0.088, Math.max(0.018, (sw.thickness[i] * 0.44) / Math.max(rad, 24)));
+      this.pushInstance(
+        x,
+        y,
+        rad * 2,
+        rad * 2,
+        0,
+        3.0,
+        thickNorm,
+        0,
+        sw.r[i] * 1.25,
+        sw.g[i] * 1.25,
+        sw.b[i] * 1.25,
+        alpha,
+      );
     }
 
-    // Bullets (Bold Luminous Plasma Bolts & Piercing Beams)
+    // Bullets (3-Layer HDR Luminous Plasma Bolts & Prismatic Piercing Beams)
     const bl = sim.bullets;
     const b1 = theme.bulletPrimary;
     const b2 = theme.bulletPierce;
@@ -1664,20 +1879,22 @@ export class WebGL2Renderer implements IRenderer {
       const x = bl.x[i];
       const y = bl.y[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      const col = bl.kind[i] === BULLET_PIERCE ? b2 : b1;
+      const isPierce = bl.kind[i] === BULLET_PIERCE;
+      const col = isPierce ? b2 : b1;
+      const hdr = isPierce ? 1.38 : 1.18;
       const fade = Math.min(1, bl.life[i] * 4);
       this.pushInstance(
         x,
         y,
         bl.length[i],
-        bl.width[i] * 2.25,
+        bl.width[i] * 2.3,
         bl.angle[i],
         2.0,
+        isPierce ? 1.0 : 0.0,
         0,
-        0,
-        col[0],
-        col[1],
-        col[2],
+        col[0] * hdr,
+        col[1] * hdr,
+        col[2] * hdr,
         fade,
       );
     }

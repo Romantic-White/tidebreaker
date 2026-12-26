@@ -485,6 +485,13 @@ body,
   box-shadow: 0 0 12px var(--glow);
 }
 
+#btn-vfx-intensity.active {
+  border-color: rgba(255, 209, 102, 0.72);
+  background: linear-gradient(135deg, rgba(255, 209, 102, 0.16), rgba(99, 240, 255, 0.12));
+  color: #ffe699;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.28);
+}
+
 .hud-btn.icon-btn {
   width: 30px;
   min-width: 30px;

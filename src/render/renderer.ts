@@ -1,5 +1,6 @@
 import { ThemePalette } from '../config/themes.ts';
 import { GameSimulation, InputState } from '../sim/simulation.ts';
+import { VisualIntensity } from '../storage/records.ts';
 import { Canvas2DRenderer } from './canvas2dRenderer.ts';
 import { WebGL2Renderer } from './webglRenderer.ts';
 
@@ -9,6 +10,7 @@ export interface IRenderer {
   render(sim: GameSimulation, theme: ThemePalette, input: InputState): void;
   triggerDistortion(worldX: number, worldY: number, radius: number, strength?: number): void;
   triggerChroma(amount: number): void;
+  setVisualIntensity(level: VisualIntensity): void;
   dispose(): void;
 }
 

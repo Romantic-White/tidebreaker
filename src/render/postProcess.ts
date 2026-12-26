@@ -1,13 +1,17 @@
+import { VisualIntensity } from '../storage/records.ts';
+
 /**
- * Crisp Multi-Pass WebGL2 HDR Post-Processing Pipeline for Prism Surge:
- * - Auto-detected RGBA16F HDR offscreen FBOs with graceful RGBA8 fallback
- * - Tight 3-level Dual-Kawase Bloom pyramid (1/2, 1/4, 1/8) with high soft-knee threshold
- *   for razor-sharp neon edges without foggy blobs or full-screen motion smear
- * - Rock-solid unwarped grid composition (anti-dizziness) + ACES Filmic Tonemapping
+ * AAA Multi-Pass WebGL2 HDR Optical Post-Processing Pipeline for 《棱镜狂潮 · Prism Surge》:
+ * - RGBA16F HDR floating-point offscreen FBOs (with seamless RGBA8 fallback)
+ * - 4-level Dual-Kawase Bloom pyramid (1/2, 1/4, 1/8, 1/16): razor tight halo + silky wide prismatic glow
+ * - 2-pass Anamorphic Horizontal Prism Flare Streaks extracted from HDR > 1.35 luminance highlights
+ * - Dynamic Impulse Spectral Chromatic Dispersion (spikes 100-240ms on impacts/fusions, decays to ~0.0007 steady state)
+ *   applied strictly to emissive+bloom layers so opaque geometry and dodge readability remain razor-sharp
+ * - ACES Filmic Tone Mapping with incandescent white-hot HDR core roll-off + hyper-saturated prism halos
  */
 
 export const MAX_SHOCKWAVE_DISTORTIONS = 4;
-const BLOOM_MIP_COUNT = 3; // Tight 1/2, 1/4, 1/8 crisp glow pyramid (zero wide 1/16-1/32 fog)
+const BLOOM_MIP_COUNT = 4; // 1/2, 1/4, 1/8, 1/16
 
 export interface PostProcessState {
   readonly enabled: boolean;
@@ -16,6 +20,7 @@ export interface PostProcessState {
   readonly height: number;
   readonly activeDistortions: number;
   readonly chroma: number;
+  readonly intensity: VisualIntensity;
 }
 
 interface RenderTarget {
@@ -38,7 +43,7 @@ void main() {
 }
 `;
 
-// High-threshold soft-knee bright-pass extraction so ONLY true bright cores get tight crisp bloom
+// Soft-knee HDR bright-pass extraction (keeps obsidian space clean while letting HDR >1.0 stack gloriously)
 const BRIGHT_FRAG = `#version 300 es
 precision highp float;
 
@@ -61,7 +66,7 @@ vec3 safeRgb(vec3 c) {
 void main() {
   vec3 sceneCol = safeRgb(texture(u_scene, v_uv).rgb);
   vec3 emisCol = safeRgb(texture(u_emissive, v_uv).rgb);
-  vec3 combined = sceneCol + emisCol;
+  vec3 combined = sceneCol * 0.52 + emisCol * 1.15;
 
   float lum = max(combined.r, max(combined.g, combined.b));
   float soft = lum - u_threshold + u_knee;
@@ -69,7 +74,7 @@ void main() {
   soft = (soft * soft) / max(4.0 * u_knee, 0.0001);
   float contrib = max(soft, lum - u_threshold) / max(lum, 0.0001);
 
-  vec3 bloomSeed = min(combined * clamp(contrib, 0.0, 1.15), vec3(4.0));
+  vec3 bloomSeed = min(combined * clamp(contrib, 0.0, 1.35), vec3(6.0));
   fragColor = vec4(bloomSeed, 1.0);
 }
 `;
@@ -96,7 +101,7 @@ void main() {
 }
 `;
 
-// Dual-Kawase 8-tap upsample + tight mip combine pass
+// Dual-Kawase 8-tap upsample + pyramid combine pass
 const KAWASE_UP_FRAG = `#version 300 es
 precision highp float;
 
@@ -127,7 +132,67 @@ void main() {
 }
 `;
 
-// Final Screen Composite: Rock-Solid Unwarped Sharp Scene + Crisp Tight Bloom + ACES Filmic Tonemapping
+// Anamorphic Horizontal Prism Flare Extraction (only brightest HDR highlights > 1.38 luminance)
+const ANAMORPHIC_EXTRACT_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_emissive;
+uniform vec2 u_texelSize;
+uniform float u_threshold;
+
+vec3 extractPeak(vec2 uv) {
+  vec3 c = max(texture(u_emissive, uv).rgb, vec3(0.0));
+  float lum = max(c.r, max(c.g, c.b));
+  float excess = max(0.0, lum - u_threshold);
+  return c * (excess / max(lum, 0.0001));
+}
+
+void main() {
+  float stepX = u_texelSize.x * 2.2;
+  vec3 acc = extractPeak(v_uv) * 0.24;
+  // Prismatic horizontal streak taps (subtle cyan/gold/magenta spectral wings)
+  for (int i = 1; i <= 4; i++) {
+    float fi = float(i);
+    float w = 0.21 * exp(-fi * 0.44);
+    vec3 leftC = extractPeak(v_uv - vec2(stepX * fi, 0.0));
+    vec3 rightC = extractPeak(v_uv + vec2(stepX * fi, 0.0));
+    // Gentle spectral prism tint along outer anamorphic arms
+    vec3 prismL = vec3(1.0 + 0.08 * fi, 0.96, 1.0 + 0.14 * fi);
+    vec3 prismR = vec3(1.0 + 0.12 * fi, 0.98, 1.0 + 0.06 * fi);
+    acc += leftC * prismL * w + rightC * prismR * w;
+  }
+  fragColor = vec4(min(acc, vec3(5.0)), 1.0);
+}
+`;
+
+// Second wide horizontal optical stretch pass for silky sci-fi lens streaks
+const ANAMORPHIC_BLUR_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_tex;
+uniform vec2 u_texelSize;
+
+void main() {
+  float stepX = u_texelSize.x * 4.2;
+  vec3 acc = texture(u_tex, v_uv).rgb * 0.22;
+  for (int i = 1; i <= 5; i++) {
+    float fi = float(i);
+    float w = 0.19 * exp(-fi * 0.36);
+    vec3 l = texture(u_tex, v_uv - vec2(stepX * fi, 0.0)).rgb;
+    vec3 r = texture(u_tex, v_uv + vec2(stepX * fi, 0.0)).rgb;
+    acc += (l + r) * w;
+  }
+  fragColor = vec4(acc, 1.0);
+}
+`;
+
+// Final Screen Composite: Sharp Scene + Spectral-Dispersed Emissive & Bloom + Anamorphic Flares + ACES Filmic
 const POST_FRAG = `#version 300 es
 precision highp float;
 
@@ -137,7 +202,10 @@ out vec4 fragColor;
 uniform sampler2D u_scene;
 uniform sampler2D u_emissive;
 uniform sampler2D u_bloom;
+uniform sampler2D u_anamorphic;
 uniform float u_bloomStrength;
+uniform float u_flareStrength;
+uniform float u_chroma;
 uniform float u_exposure;
 
 vec3 acesFilm(vec3 x) {
@@ -158,21 +226,47 @@ vec3 safeRgb(vec3 c) {
 }
 
 void main() {
+  // Keep opaque scene (player craft, enemies, grid) 100% razor-sharp and unwarped!
   vec3 s = safeRgb(texture(u_scene, v_uv).rgb);
-  vec3 e = safeRgb(texture(u_emissive, v_uv).rgb);
-  vec3 b = safeRgb(texture(u_bloom, v_uv).rgb);
 
-  vec3 hdr = s + e + b * u_bloomStrength;
+  // Dynamic Impulse Spectral Chromatic Dispersion on emissive & bloom light only
+  vec2 fromCenter = v_uv - vec2(0.5);
+  float distC = length(fromCenter);
+  vec2 chromaShift = fromCenter * (u_chroma * (0.45 + 1.15 * distC));
 
-  // Controlled white-hot shoulder only on genuinely over-bright HDR overlaps
+  vec3 e;
+  vec3 b;
+  if (u_chroma > 0.0005) {
+    e = vec3(
+      safeRgb(texture(u_emissive, v_uv + chromaShift).rgb).r,
+      safeRgb(texture(u_emissive, v_uv).rgb).g,
+      safeRgb(texture(u_emissive, v_uv - chromaShift).rgb).b
+    );
+    b = vec3(
+      safeRgb(texture(u_bloom, v_uv + chromaShift * 1.4).rgb).r,
+      safeRgb(texture(u_bloom, v_uv).rgb).g,
+      safeRgb(texture(u_bloom, v_uv - chromaShift * 1.4).rgb).b
+    );
+  } else {
+    e = safeRgb(texture(u_emissive, v_uv).rgb);
+    b = safeRgb(texture(u_bloom, v_uv).rgb);
+  }
+
+  vec3 flare = safeRgb(texture(u_anamorphic, v_uv).rgb);
+
+  // Combine HDR radiance layers
+  vec3 hdr = s + e + b * u_bloomStrength + flare * u_flareStrength;
+
+  // Preserve rich saturation in midtones while smoothly rolling HDR peaks (>1.42) into incandescent white-hot centers!
   float maxChan = max(hdr.r, max(hdr.g, hdr.b));
-  if (maxChan > 1.55) {
-    float whiteMix = clamp((maxChan - 1.55) * 0.2, 0.0, 0.52);
+  if (maxChan > 1.42) {
+    float whiteMix = clamp((maxChan - 1.42) * 0.28, 0.0, 0.68);
     hdr = mix(hdr, vec3(maxChan), whiteMix);
   }
 
   vec3 mapped = acesFilm(hdr * u_exposure);
-  mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.1);
+  // Subtle micro-contrast polish while keeping deep space velvety black
+  mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.08);
   fragColor = vec4(mapped, 1.0);
 }
 `;
@@ -259,6 +353,8 @@ export class PostProcessPipeline {
   private readonly brightProgram: WebGLProgram;
   private readonly downProgram: WebGLProgram;
   private readonly upProgram: WebGLProgram;
+  private readonly anamExtractProgram: WebGLProgram;
+  private readonly anamBlurProgram: WebGLProgram;
   private readonly postProgram: WebGLProgram;
 
   private readonly brightLoc: {
@@ -280,11 +376,23 @@ export class PostProcessPipeline {
     highWeight: WebGLUniformLocation | null;
     lowWeight: WebGLUniformLocation | null;
   };
+  private readonly anamExtractLoc: {
+    emissive: WebGLUniformLocation | null;
+    texelSize: WebGLUniformLocation | null;
+    threshold: WebGLUniformLocation | null;
+  };
+  private readonly anamBlurLoc: {
+    tex: WebGLUniformLocation | null;
+    texelSize: WebGLUniformLocation | null;
+  };
   private readonly postLoc: {
     scene: WebGLUniformLocation | null;
     emissive: WebGLUniformLocation | null;
     bloom: WebGLUniformLocation | null;
+    anamorphic: WebGLUniformLocation | null;
     bloomStrength: WebGLUniformLocation | null;
+    flareStrength: WebGLUniformLocation | null;
+    chroma: WebGLUniformLocation | null;
     exposure: WebGLUniformLocation | null;
   };
 
@@ -295,11 +403,15 @@ export class PostProcessPipeline {
 
   private width = 0;
   private height = 0;
+  private chromaImpulse = 0;
+  private intensity: VisualIntensity = 'surge';
 
   private sceneTarget: RenderTarget | null = null;
   private emissiveTarget: RenderTarget | null = null;
   private readonly downTargets: (RenderTarget | null)[] = new Array(BLOOM_MIP_COUNT).fill(null);
   private readonly upTargets: (RenderTarget | null)[] = new Array(BLOOM_MIP_COUNT - 1).fill(null);
+  private anamTargetA: RenderTarget | null = null;
+  private anamTargetB: RenderTarget | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -325,6 +437,8 @@ export class PostProcessPipeline {
     this.brightProgram = linkPostProgram(gl, POST_VERT, BRIGHT_FRAG);
     this.downProgram = linkPostProgram(gl, POST_VERT, KAWASE_DOWN_FRAG);
     this.upProgram = linkPostProgram(gl, POST_VERT, KAWASE_UP_FRAG);
+    this.anamExtractProgram = linkPostProgram(gl, POST_VERT, ANAMORPHIC_EXTRACT_FRAG);
+    this.anamBlurProgram = linkPostProgram(gl, POST_VERT, ANAMORPHIC_BLUR_FRAG);
     this.postProgram = linkPostProgram(gl, POST_VERT, POST_FRAG);
 
     this.brightLoc = {
@@ -346,11 +460,23 @@ export class PostProcessPipeline {
       highWeight: gl.getUniformLocation(this.upProgram, 'u_highWeight'),
       lowWeight: gl.getUniformLocation(this.upProgram, 'u_lowWeight'),
     };
+    this.anamExtractLoc = {
+      emissive: gl.getUniformLocation(this.anamExtractProgram, 'u_emissive'),
+      texelSize: gl.getUniformLocation(this.anamExtractProgram, 'u_texelSize'),
+      threshold: gl.getUniformLocation(this.anamExtractProgram, 'u_threshold'),
+    };
+    this.anamBlurLoc = {
+      tex: gl.getUniformLocation(this.anamBlurProgram, 'u_tex'),
+      texelSize: gl.getUniformLocation(this.anamBlurProgram, 'u_texelSize'),
+    };
     this.postLoc = {
       scene: gl.getUniformLocation(this.postProgram, 'u_scene'),
       emissive: gl.getUniformLocation(this.postProgram, 'u_emissive'),
       bloom: gl.getUniformLocation(this.postProgram, 'u_bloom'),
+      anamorphic: gl.getUniformLocation(this.postProgram, 'u_anamorphic'),
       bloomStrength: gl.getUniformLocation(this.postProgram, 'u_bloomStrength'),
+      flareStrength: gl.getUniformLocation(this.postProgram, 'u_flareStrength'),
+      chroma: gl.getUniformLocation(this.postProgram, 'u_chroma'),
       exposure: gl.getUniformLocation(this.postProgram, 'u_exposure'),
     };
   }
@@ -363,6 +489,10 @@ export class PostProcessPipeline {
     return this.hdrSupported;
   }
 
+  setVisualIntensity(level: VisualIntensity): void {
+    this.intensity = level;
+  }
+
   getState(): PostProcessState {
     return {
       enabled: this.enabled,
@@ -370,7 +500,8 @@ export class PostProcessPipeline {
       width: this.width,
       height: this.height,
       activeDistortions: 0,
-      chroma: 0,
+      chroma: this.chromaImpulse,
+      intensity: this.intensity,
     };
   }
 
@@ -378,8 +509,12 @@ export class PostProcessPipeline {
     const gl = this.gl;
     destroyTarget(gl, this.sceneTarget);
     destroyTarget(gl, this.emissiveTarget);
+    destroyTarget(gl, this.anamTargetA);
+    destroyTarget(gl, this.anamTargetB);
     this.sceneTarget = null;
     this.emissiveTarget = null;
+    this.anamTargetA = null;
+    this.anamTargetB = null;
     for (let i = 0; i < this.downTargets.length; i++) {
       destroyTarget(gl, this.downTargets[i]);
       this.downTargets[i] = null;
@@ -405,7 +540,7 @@ export class PostProcessPipeline {
     this.sceneTarget = scene;
     this.emissiveTarget = emissive;
 
-    // Allocate tight 3-level Dual-Kawase mip pyramid (1/2, 1/4, 1/8)
+    // 4-level Dual-Kawase pyramid (1/2, 1/4, 1/8, 1/16)
     let mw = w;
     let mh = h;
     for (let i = 0; i < BLOOM_MIP_COUNT; i++) {
@@ -428,6 +563,20 @@ export class PostProcessPipeline {
       }
       this.upTargets[i] = ut;
     }
+
+    // Dedicated 1/4-res targets for Anamorphic Horizontal Prism Flare Streaks
+    const aw = Math.max(2, w >> 2);
+    const ah = Math.max(2, h >> 2);
+    const anamA = createTarget(gl, aw, ah, internalFormat, type);
+    const anamB = createTarget(gl, aw, ah, internalFormat, type);
+    if (!anamA || !anamB) {
+      destroyTarget(gl, anamA);
+      destroyTarget(gl, anamB);
+      this.destroyAllTargets();
+      return false;
+    }
+    this.anamTargetA = anamA;
+    this.anamTargetB = anamB;
 
     return true;
   }
@@ -458,16 +607,10 @@ export class PostProcessPipeline {
     this.enabled = false;
   }
 
-  /**
-   * Retained for API compatibility (fullscreen inter-frame smear persistence is disabled for clarity).
-   */
   clearTrails(): void {
-    // Intentionally a no-op: geometric particles & ribbons render clean trails without frame smearing.
+    this.chromaImpulse = 0;
   }
 
-  /**
-   * Bind the main HDR scene FBO (Pass 1 background + Pass 2 entities).
-   */
   beginScene(): void {
     const gl = this.gl;
     if (!this.enabled || !this.sceneTarget) {
@@ -479,9 +622,6 @@ export class PostProcessPipeline {
     gl.viewport(0, 0, this.width, this.height);
   }
 
-  /**
-   * Re-bind the main HDR scene FBO without clearing (crisp hero craft & tactical indicators).
-   */
   resumeScene(): void {
     const gl = this.gl;
     if (!this.enabled || !this.sceneTarget) {
@@ -493,9 +633,6 @@ export class PostProcessPipeline {
     gl.viewport(0, 0, this.width, this.height);
   }
 
-  /**
-   * Bind & clear the dedicated HDR additive Emissive FBO.
-   */
   beginEmissivePass(): void {
     const gl = this.gl;
     if (!this.enabled || !this.emissiveTarget) return;
@@ -506,34 +643,83 @@ export class PostProcessPipeline {
   }
 
   /**
-   * Retained for API compatibility — full-screen UV warping is disabled so the arena grid stays rock-solid.
+   * Localized grid ripples are handled in BG_FRAG via world-space impulses; no full-screen UV warp dizziness.
    */
   triggerShockwaveDistortion(_uvX: number, _uvY: number, _maxRadiusUv: number, _strength = 0): void {
-    // Shockwaves render purely as razor-sharp geometric energy rings without warping the reference grid.
+    // Handled cleanly in BG_FRAG space-time lattice without blurring gameplay foreground.
   }
 
   /**
-   * Retained for API compatibility — RGB chromatic split is disabled to eliminate visual blur & eye strain.
+   * Triggers a crisp 100-240ms Dynamic Impulse Spectral Chromatic Dispersion spike
+   * (decays cleanly to ~0.0007 steady state so eyes never get fatigued).
    */
-  triggerChromaBurst(_amount: number): void {
-    // Disabled to preserve crisp neon edges during fast movement and impacts.
+  triggerChromaBurst(amount: number): void {
+    if (amount <= 0) return;
+    const clamped = Math.min(0.015, amount);
+    if (clamped > this.chromaImpulse) {
+      this.chromaImpulse = clamped;
+    }
   }
 
-  /**
-   * Run High-Threshold Bright-Pass -> Tight 3-Level Dual-Kawase Bloom -> Sharp Unwarped Screen Composite.
-   */
-  compositeToScreen(_dt: number, _time: number, _camShiftUvX = 0, _camShiftUvY = 0): void {
+  compositeToScreen(dt: number, _time: number, _camShiftUvX = 0, _camShiftUvY = 0): void {
     const gl = this.gl;
-    if (!this.enabled || !this.sceneTarget || !this.emissiveTarget) {
+    if (
+      !this.enabled ||
+      !this.sceneTarget ||
+      !this.emissiveTarget ||
+      !this.anamTargetA ||
+      !this.anamTargetB
+    ) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.width, this.height);
       return;
     }
 
+    // Exponentially decay chroma impulse (~140-220ms crisp impact window)
+    if (this.chromaImpulse > 0.0001) {
+      this.chromaImpulse *= Math.exp(-10.5 * Math.max(0.001, dt));
+      if (this.chromaImpulse < 0.0001) this.chromaImpulse = 0;
+    }
+
+    const isSurge = this.intensity === 'surge';
+    const isRadiant = this.intensity === 'radiant';
+    const bloomStrength = this.hdrSupported
+      ? isSurge
+        ? 0.64
+        : isRadiant
+          ? 0.45
+          : 0.25
+      : isSurge
+        ? 0.56
+        : isRadiant
+          ? 0.4
+          : 0.22;
+    const flareStrength = this.hdrSupported
+      ? isSurge
+        ? 0.58
+        : isRadiant
+          ? 0.34
+          : 0.1
+      : isSurge
+        ? 0.46
+        : isRadiant
+          ? 0.28
+          : 0.08;
+    const chromaScale = isSurge ? 1.0 : isRadiant ? 0.62 : 0.18;
+    const steadyChroma = isSurge ? 0.0008 : isRadiant ? 0.0004 : 0.0;
+    const activeChroma = steadyChroma + this.chromaImpulse * chromaScale;
+    const exposure = this.hdrSupported
+      ? isSurge
+        ? 1.18
+        : isRadiant
+          ? 1.14
+          : 1.1
+      : 1.12;
+
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quadVao);
 
-    // 1. High-Threshold Soft-Knee Bright-Pass Extraction into Mip 0 (1/2 res)
+    // 1. Soft-Knee HDR Bright-Pass Extraction into Mip 0 (1/2 res)
     const mip0 = this.downTargets[0]!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, mip0.fbo);
     gl.viewport(0, 0, mip0.width, mip0.height);
@@ -547,11 +733,11 @@ export class PostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.emissiveTarget.tex);
     gl.uniform1i(this.brightLoc.emissive, 1);
 
-    gl.uniform1f(this.brightLoc.threshold, this.hdrSupported ? 0.84 : 0.76);
-    gl.uniform1f(this.brightLoc.knee, 0.22);
+    gl.uniform1f(this.brightLoc.threshold, this.hdrSupported ? 0.78 : 0.7);
+    gl.uniform1f(this.brightLoc.knee, 0.26);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 2. Dual-Kawase Downsample (1/2 -> 1/4 -> 1/8)
+    // 2. 4-Level Dual-Kawase Downsample (1/2 -> 1/4 -> 1/8 -> 1/16)
     gl.useProgram(this.downProgram);
     gl.uniform1i(this.downLoc.tex, 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -563,11 +749,12 @@ export class PostProcessPipeline {
       gl.viewport(0, 0, dst.width, dst.height);
       gl.bindTexture(gl.TEXTURE_2D, src.tex);
       gl.uniform2f(this.downLoc.halfPixel, 0.5 / src.width, 0.5 / src.height);
-      gl.uniform1f(this.downLoc.offset, 0.85);
+      gl.uniform1f(this.downLoc.offset, i === 1 ? 0.9 : 1.05);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 3. Tight Dual-Kawase Upsample (1/8 -> 1/4 -> 1/2, heavily favoring sharp tight 1/2 & 1/4 glow)
+    // 3. 4-Level Dual-Kawase Upsample (1/16 -> 1/8 -> 1/4 -> 1/2)
+    // Balances razor-crisp tight halo (mip 0/1) with rich atmospheric glow (mip 2/3)
     gl.useProgram(this.upProgram);
     gl.uniform1i(this.upLoc.lowTex, 0);
     gl.uniform1i(this.upLoc.highTex, 1);
@@ -586,15 +773,46 @@ export class PostProcessPipeline {
       gl.bindTexture(gl.TEXTURE_2D, highTarget.tex);
 
       gl.uniform2f(this.upLoc.halfPixel, 0.5 / lowTarget.width, 0.5 / lowTarget.height);
-      gl.uniform1f(this.upLoc.offset, 0.85);
-      gl.uniform1f(this.upLoc.highWeight, i === 0 ? 0.78 : 0.72);
-      gl.uniform1f(this.upLoc.lowWeight, i === 0 ? 0.32 : 0.28);
+      gl.uniform1f(this.upLoc.offset, i === 0 ? 0.9 : 1.05);
+      // Mip 0: razor crisp halo dominant; Mip 1/2: silky wide glow
+      gl.uniform1f(this.upLoc.highWeight, i === 0 ? 0.8 : i === 1 ? 0.7 : 0.58);
+      gl.uniform1f(this.upLoc.lowWeight, i === 0 ? 0.44 : i === 1 ? 0.48 : 0.46);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       lowTarget = outTarget;
     }
 
-    // 4. Final Crisp Unwarped Screen Composite Pass
+    // 4. Anamorphic Horizontal Prism Flare Streaks (2 passes at 1/4 res)
+    if (flareStrength > 0.01) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.anamTargetA.fbo);
+      gl.viewport(0, 0, this.anamTargetA.width, this.anamTargetA.height);
+      gl.useProgram(this.anamExtractProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.emissiveTarget.tex);
+      gl.uniform1i(this.anamExtractLoc.emissive, 0);
+      gl.uniform2f(
+        this.anamExtractLoc.texelSize,
+        1.0 / this.anamTargetA.width,
+        1.0 / this.anamTargetA.height,
+      );
+      gl.uniform1f(this.anamExtractLoc.threshold, this.hdrSupported ? 1.35 : 0.92);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.anamTargetB.fbo);
+      gl.viewport(0, 0, this.anamTargetB.width, this.anamTargetB.height);
+      gl.useProgram(this.anamBlurProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.anamTargetA.tex);
+      gl.uniform1i(this.anamBlurLoc.tex, 0);
+      gl.uniform2f(
+        this.anamBlurLoc.texelSize,
+        1.0 / this.anamTargetB.width,
+        1.0 / this.anamTargetB.height,
+      );
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // 5. Final ACES Filmic Composite Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
     gl.useProgram(this.postProgram);
@@ -611,8 +829,14 @@ export class PostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.upTargets[0]!.tex);
     gl.uniform1i(this.postLoc.bloom, 2);
 
-    gl.uniform1f(this.postLoc.bloomStrength, this.hdrSupported ? 0.34 : 0.3);
-    gl.uniform1f(this.postLoc.exposure, this.hdrSupported ? 1.14 : 1.1);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.anamTargetB.tex);
+    gl.uniform1i(this.postLoc.anamorphic, 3);
+
+    gl.uniform1f(this.postLoc.bloomStrength, bloomStrength);
+    gl.uniform1f(this.postLoc.flareStrength, flareStrength);
+    gl.uniform1f(this.postLoc.chroma, activeChroma);
+    gl.uniform1f(this.postLoc.exposure, exposure);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -629,6 +853,8 @@ export class PostProcessPipeline {
     gl.deleteProgram(this.brightProgram);
     gl.deleteProgram(this.downProgram);
     gl.deleteProgram(this.upProgram);
+    gl.deleteProgram(this.anamExtractProgram);
+    gl.deleteProgram(this.anamBlurProgram);
     gl.deleteProgram(this.postProgram);
     this.enabled = false;
   }
