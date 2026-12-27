@@ -47,6 +47,7 @@ export class SavePanelController {
   private readonly curMetaEl: HTMLElement;
 
   private readonly exportTextarea: HTMLTextAreaElement;
+  private readonly exportCodeMetaEl: HTMLElement;
   private readonly exportStatusEl: HTMLElement;
   private readonly btnCopyCode: HTMLButtonElement;
   private readonly btnSelectCode: HTMLButtonElement;
@@ -73,6 +74,8 @@ export class SavePanelController {
   private readonly resetFeedbackEl: HTMLElement;
 
   private currentEnvelope: SaveEnvelope | null = null;
+  private currentEncodedCode = '';
+  private exportSeq = 0;
   private pendingEnvelope: SaveEnvelope | null = null;
   private callbacks: SavePanelCallbacks;
 
@@ -116,13 +119,19 @@ export class SavePanelController {
 
     const exportHead = document.createElement('div');
     exportHead.className = 'save-card-head';
+    const exportBadgeRow = document.createElement('div');
+    exportBadgeRow.className = 'save-card-badge-row';
     const exportBadge = document.createElement('span');
     exportBadge.className = 'save-card-badge';
     exportBadge.textContent = '导出备份';
+    this.exportCodeMetaEl = document.createElement('span');
+    this.exportCodeMetaEl.className = 'save-code-meta';
+    this.exportCodeMetaEl.textContent = 'PRISM2 压缩码';
+    exportBadgeRow.append(exportBadge, this.exportCodeMetaEl);
     const exportHint = document.createElement('span');
     exportHint.className = 'save-card-hint';
     exportHint.textContent = '包含潮晶、星港强化、图鉴、画面配置与 Top 50 荣耀榜';
-    exportHead.append(exportBadge, exportHint);
+    exportHead.append(exportBadgeRow, exportHint);
 
     const exportBtnRow = document.createElement('div');
     exportBtnRow.className = 'save-btn-row';
@@ -166,7 +175,7 @@ export class SavePanelController {
     importBadge.textContent = '导入恢复';
     const importHint = document.createElement('span');
     importHint.className = 'save-card-hint';
-    importHint.textContent = '支持 PRISM1 存档码或导出的 .json 文件';
+    importHint.textContent = '支持 PRISM2: / 旧版 PRISM1: 存档码或导出的 .json 文件';
     importHead.append(importBadge, importHint);
 
     this.fileInput = document.createElement('input');
@@ -195,7 +204,7 @@ export class SavePanelController {
     this.importTextarea.rows = 4;
     this.importTextarea.spellcheck = false;
     this.importTextarea.placeholder =
-      '在此粘贴 PRISM1:... 存档码或 .json 存档原文，或点击上方选择备份文件';
+      '在此粘贴 PRISM2:... / PRISM1:... 存档码或 .json 存档原文，或点击上方选择备份文件';
     this.importTextarea.setAttribute('aria-label', '粘贴存档码或 JSON 原文');
 
     const importActionRow = document.createElement('div');
@@ -367,7 +376,7 @@ export class SavePanelController {
       reader.onload = () => {
         const text = typeof reader.result === 'string' ? reader.result : '';
         this.importTextarea.value = text;
-        this.verifyInput(text, `已读取文件「${file.name}」`);
+        void this.verifyInput(text, `已读取文件「${file.name}」`);
       };
       reader.onerror = () => {
         this.clearPreview();
@@ -381,7 +390,7 @@ export class SavePanelController {
     });
 
     this.btnVerifyImport.addEventListener('click', () => {
-      this.verifyInput(this.importTextarea.value);
+      void this.verifyInput(this.importTextarea.value);
     });
 
     this.btnClearImport.addEventListener('click', () => {
@@ -473,6 +482,7 @@ export class SavePanelController {
     const data = readCurrentSaveData();
     const env = buildSaveEnvelope(data);
     this.currentEnvelope = env;
+    this.currentEncodedCode = '';
 
     const s = env.summary;
     this.curShardsEl.textContent = `◈ ${formatNumber(s.shards)}`;
@@ -480,14 +490,24 @@ export class SavePanelController {
     this.curLbEl.textContent = `${s.leaderboardCount} / 50 条`;
     this.curMetaEl.textContent = `${s.metaLevelsCurrent} / ${s.metaLevelsMax}`;
 
-    this.exportTextarea.value = encodeSaveCode(env);
+    const seq = ++this.exportSeq;
+    void encodeSaveCode(env).then((code) => {
+      if (seq !== this.exportSeq) return;
+      this.currentEncodedCode = code;
+      this.exportTextarea.value = code;
+      const tag = code.startsWith('PRISM2:') ? 'PRISM2 压缩码' : 'PRISM1 存档码';
+      this.exportCodeMetaEl.textContent = `${tag} · ${formatNumber(code.length)} 字符`;
+    });
     return env;
   }
 
   private async copySaveCode(): Promise<void> {
     const env = this.currentEnvelope ?? this.refreshExportSnapshot();
-    const code = encodeSaveCode(env);
+    const code = this.currentEncodedCode || (await encodeSaveCode(env));
+    this.currentEncodedCode = code;
     this.exportTextarea.value = code;
+    const tag = code.startsWith('PRISM2:') ? 'PRISM2 压缩码' : 'PRISM1 存档码';
+    this.exportCodeMetaEl.textContent = `${tag} · ${formatNumber(code.length)} 字符`;
 
     let copied = false;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -511,8 +531,11 @@ export class SavePanelController {
     }
 
     if (copied) {
-      this.setExportStatus('存档码已复制到剪贴板，可粘贴到另一台设备或浏览器导入', 'ok');
-      this.callbacks.onToast?.('◈ 存档码已复制到剪贴板');
+      this.setExportStatus(
+        `已复制 ${tag}（${formatNumber(code.length)} 字符），可粘贴到另一台设备或浏览器导入`,
+        'ok',
+      );
+      this.callbacks.onToast?.(`◈ 存档码已复制（${formatNumber(code.length)} 字符）`);
     } else {
       this.exportTextarea.focus();
       this.exportTextarea.select();
@@ -533,15 +556,15 @@ export class SavePanelController {
         return;
       }
       this.importTextarea.value = text;
-      this.verifyInput(text, '已从剪贴板读取内容');
+      await this.verifyInput(text, '已从剪贴板读取内容');
     } catch {
       this.setImportFeedback('浏览器未授予剪贴板读取权限，请直接长按下方输入框粘贴', 'info');
       this.importTextarea.focus();
     }
   }
 
-  private verifyInput(raw: string, prefixNote?: string): void {
-    const result = parseSaveInput(raw);
+  private async verifyInput(raw: string, prefixNote?: string): Promise<void> {
+    const result = await parseSaveInput(raw);
     if (!result.ok) {
       this.clearPreview();
       this.setImportFeedback(result.message, 'error');
@@ -551,7 +574,12 @@ export class SavePanelController {
     this.pendingEnvelope = result.envelope;
     const curSummary = computeSaveSummary(readCurrentSaveData());
     const incSummary = result.envelope.summary;
-    const sourceLabel = result.source === 'code' ? '单行存档码' : 'JSON 存档文件';
+    const sourceLabel =
+      result.source === 'json'
+        ? 'JSON 存档文件'
+        : result.codeVersion === 2
+          ? 'PRISM2 压缩存档码'
+          : 'PRISM1 旧版存档码';
 
     this.previewMetaEl.textContent = `校验通过（${sourceLabel} · 校验和 ${result.envelope.checksum} · 导出于 ${formatExportedTimestamp(result.envelope.exportedAt)}）`;
     this.previewCompareEl.innerHTML = `
