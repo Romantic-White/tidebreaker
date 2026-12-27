@@ -1101,9 +1101,25 @@ export class CodexModal {
     body.className = 'codex-card-body';
 
     if (unlocked) {
-      const summaryEl = document.createElement('p');
-      summaryEl.className = 'codex-card-desc';
-      appendRichText(summaryEl, entry.summary);
+      const clauses = entry.summary
+        .split('；')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (clauses.length > 1) {
+        const list = document.createElement('ul');
+        list.className = 'codex-effect-list';
+        for (const clause of clauses) {
+          const li = document.createElement('li');
+          appendRichText(li, clause);
+          list.appendChild(li);
+        }
+        body.appendChild(list);
+      } else {
+        const summaryEl = document.createElement('p');
+        summaryEl.className = 'codex-card-desc';
+        appendRichText(summaryEl, entry.summary);
+        body.appendChild(summaryEl);
+      }
 
       const tipEl = document.createElement('div');
       tipEl.className = 'codex-card-tip';
@@ -1114,7 +1130,7 @@ export class CodexModal {
       appendRichText(tipText, entry.counterTip);
       tipEl.append(tipTag, tipText);
 
-      body.append(summaryEl, tipEl);
+      body.appendChild(tipEl);
     } else {
       const lockNote = document.createElement('div');
       lockNote.className = 'codex-locked-note';
@@ -1200,9 +1216,25 @@ export class CodexModal {
     body.className = 'codex-card-body';
 
     if (unlocked) {
-      const summaryEl = document.createElement('p');
-      summaryEl.className = 'codex-card-desc';
-      appendRichText(summaryEl, entry.summary);
+      const clauses = entry.summary
+        .split('；')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (clauses.length > 1) {
+        const list = document.createElement('ul');
+        list.className = 'codex-effect-list';
+        for (const clause of clauses) {
+          const li = document.createElement('li');
+          appendRichText(li, clause);
+          list.appendChild(li);
+        }
+        body.appendChild(list);
+      } else {
+        const summaryEl = document.createElement('p');
+        summaryEl.className = 'codex-card-desc';
+        appendRichText(summaryEl, entry.summary);
+        body.appendChild(summaryEl);
+      }
 
       const tipEl = document.createElement('div');
       tipEl.className = 'codex-card-tip';
@@ -1213,7 +1245,7 @@ export class CodexModal {
       appendRichText(tipText, entry.counterTip);
       tipEl.append(tipTag, tipText);
 
-      body.append(summaryEl, tipEl);
+      body.appendChild(tipEl);
     } else {
       const lockNote = document.createElement('div');
       lockNote.className = 'codex-locked-note';

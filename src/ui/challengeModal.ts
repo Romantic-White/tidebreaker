@@ -654,6 +654,36 @@ function ensureChallengeModalStyles(): void {
   color: var(--text);
 }
 
+.ch-bullet-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ch-bullet-list li {
+  position: relative;
+  padding-left: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.ch-bullet-list li::before {
+  content: '▸';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--hull-c, var(--proto-c, var(--accent)));
+  opacity: 0.85;
+}
+
+.ch-protocol-card:not(.active) .ch-bullet-list li {
+  color: var(--muted);
+}
+
 .ch-hull-bars {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1598,10 +1628,15 @@ export class ChallengeModal {
 
       top.append(emblem, head, status);
 
-      // Rich-text perk summary
-      const summary = document.createElement('div');
-      summary.className = 'ch-hull-summary';
-      setRichText(summary, hull.summary);
+      // Rich-text structured trait bullet lines
+      const traitList = document.createElement('ul');
+      traitList.className = 'ch-bullet-list';
+      const lines = hull.traitLines.length > 0 ? hull.traitLines : [hull.summary];
+      for (const line of lines) {
+        const li = document.createElement('li');
+        setRichText(li, line);
+        traitList.appendChild(li);
+      }
 
       // 4 Stat Ratings
       const bars = document.createElement('div');
@@ -1634,7 +1669,7 @@ export class ChallengeModal {
         bars.appendChild(item);
       }
 
-      card.append(top, summary, bars);
+      card.append(top, traitList, bars);
 
       if (!isUnlocked) {
         const unlockRow = document.createElement('div');
@@ -1723,9 +1758,14 @@ export class ChallengeModal {
 
       top.append(idWrap, reward);
 
-      const desc = document.createElement('div');
-      desc.className = 'ch-proto-desc';
-      setRichText(desc, proto.summary);
+      const descList = document.createElement('ul');
+      descList.className = 'ch-bullet-list';
+      const protoLines = proto.effectLines.length > 0 ? proto.effectLines : [proto.summary];
+      for (const line of protoLines) {
+        const li = document.createElement('li');
+        setRichText(li, line);
+        descList.appendChild(li);
+      }
 
       const foot = document.createElement('div');
       foot.className = 'ch-proto-foot';
@@ -1736,7 +1776,7 @@ export class ChallengeModal {
       dot.className = 'ch-proto-dot';
       foot.append(toggleText, dot);
 
-      card.append(top, desc, foot);
+      card.append(top, descList, foot);
       card.addEventListener('click', () => this.toggleChallenge(proto.id));
 
       this.protocolGridEl.appendChild(card);

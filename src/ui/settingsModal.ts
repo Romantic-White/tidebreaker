@@ -56,6 +56,13 @@ const INTENSITY_DISPLAY_ORDER: readonly VisualIntensity[] = ['standard', 'radian
 
 const SLIDER_SPECS: readonly SliderSpec[] = [
   {
+    key: 'cameraZoom',
+    label: '战场视野缩放',
+    hint: '调节战场镜头视野倍率（移动端双指捏合 / 鼠标滚轮亦可实时缩放）',
+    minPct: 60,
+    maxPct: 145,
+  },
+  {
     key: 'vfxBrightness',
     label: '特效亮度',
     hint: '调节技能辉光、激光与爆炸高亮强度',
@@ -593,7 +600,7 @@ export class SettingsModal {
 
   private applyPreset(id: VisualPresetId): void {
     const preset = VISUAL_PRESETS[id];
-    this.settings = { ...preset.settings };
+    this.settings = { ...preset.settings, cameraZoom: this.settings.cameraZoom };
     this.intensity = preset.intensity;
     this.commitAndNotify();
   }

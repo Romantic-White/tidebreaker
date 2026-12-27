@@ -1,8 +1,11 @@
+import { appendRichText } from './richText.ts';
+
 /**
- * Custom Tidebreaker-themed geometric tooltip controller.
+ * Custom Tidebreaker-themed structured geometric tooltip controller.
  * Lifts any native `title` attribute into `data-tip` so the OS/browser default
- * tooltip never appears, and renders a crisp neon-bordered floating card that
- * stays clamped inside the viewport and hides cleanly on touch/click/scroll.
+ * tooltip never appears, renders structured multi-line rich content (colored
+ * `[关键词]` badges + bold `{数值}`), stays clamped inside any desktop/mobile
+ * viewport, and hides cleanly on touch/click/scroll.
  */
 export function initGameTooltips(): () => void {
   const tipEl = document.createElement('div');
@@ -33,6 +36,73 @@ export function initGameTooltips(): () => void {
     visible = false;
     tipEl.classList.remove('visible');
     tipEl.setAttribute('aria-hidden', 'true');
+  };
+
+  const renderStructuredTip = (rawText: string): void => {
+    tipEl.textContent = '';
+
+    // 1. Explicit newline or pipe-delimited segments
+    const rawLines = rawText
+      .split(/\n+|\s*[|｜]\s*/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    // 2. If single long line contains ` · ` separating a concise title and detail, promote header + body
+    if (rawLines.length === 1) {
+      const single = rawLines[0];
+      const dotIdx = single.indexOf(' · ');
+      if (dotIdx > 0 && dotIdx <= 22 && single.length > 26) {
+        const headText = single.slice(0, dotIdx).trim();
+        const restText = single.slice(dotIdx + 3).trim();
+        const subClauses = restText
+          .split(/\s*·\s*|；/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+
+        const head = document.createElement('div');
+        head.className = 'game-tooltip-head';
+        appendRichText(head, headText);
+        tipEl.appendChild(head);
+
+        if (subClauses.length > 1) {
+          const list = document.createElement('ul');
+          list.className = 'game-tooltip-list';
+          for (const clause of subClauses) {
+            const li = document.createElement('li');
+            appendRichText(li, clause);
+            list.appendChild(li);
+          }
+          tipEl.appendChild(list);
+        } else {
+          const body = document.createElement('div');
+          body.className = 'game-tooltip-body';
+          appendRichText(body, restText);
+          tipEl.appendChild(body);
+        }
+        return;
+      }
+
+      const body = document.createElement('div');
+      body.className = 'game-tooltip-body';
+      appendRichText(body, single);
+      tipEl.appendChild(body);
+      return;
+    }
+
+    // Multiple structured lines: first line as crisp header, remaining as bullet rows
+    const head = document.createElement('div');
+    head.className = 'game-tooltip-head';
+    appendRichText(head, rawLines[0]);
+    tipEl.appendChild(head);
+
+    const list = document.createElement('ul');
+    list.className = 'game-tooltip-list';
+    for (let i = 1; i < rawLines.length; i++) {
+      const li = document.createElement('li');
+      appendRichText(li, rawLines[i]);
+      list.appendChild(li);
+    }
+    tipEl.appendChild(list);
   };
 
   const positionTooltip = (anchor: HTMLElement): void => {
@@ -76,7 +146,7 @@ export function initGameTooltips(): () => void {
     }
 
     activeTarget = target;
-    tipEl.textContent = text;
+    renderStructuredTip(text);
     if (!visible) {
       visible = true;
       tipEl.classList.add('visible');

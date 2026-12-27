@@ -1,6 +1,7 @@
 import { ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
+  computeEffectiveCameraZoom,
   DEFAULT_VISUAL_SETTINGS,
   sanitizeVisualSettings,
   VISUAL_PRESETS,
@@ -1422,8 +1423,9 @@ export class WebGL2Renderer implements IRenderer {
 
   render(sim: GameSimulation, theme: ThemePalette, input: InputState, extras?: RenderExtras): void {
     const gl = this.gl;
-    const halfW = this.cssWidth * 0.5;
-    const halfH = this.cssHeight * 0.5;
+    const zoom = computeEffectiveCameraZoom(this.cssWidth, this.cssHeight, this.settings.cameraZoom);
+    const halfW = (this.cssWidth * 0.5) / zoom;
+    const halfH = (this.cssHeight * 0.5) / zoom;
     sim.viewHalfW = halfW;
     sim.viewHalfH = halfH;
 
@@ -2676,10 +2678,17 @@ export class WebGL2Renderer implements IRenderer {
     if (sim.activeCoreIndex >= 0 && sim.activeCoreIndex < eCount) {
       const cx = ex[sim.activeCoreIndex];
       const cy = ey[sim.activeCoreIndex];
-      if (cx < camX - halfW + 24 || cx > camX + halfW - 24 || cy < camY - halfH + 24 || cy > camY + halfH - 24) {
+      const edgeMargin = 24 / zoom;
+      if (
+        cx < camX - halfW + edgeMargin ||
+        cx > camX + halfW - edgeMargin ||
+        cy < camY - halfH + edgeMargin ||
+        cy > camY + halfH - edgeMargin
+      ) {
         const ang = Math.atan2(cy - camY, cx - camX);
-        const padX = halfW - 46;
-        const padY = halfH - 46;
+        const pad = 46 / zoom;
+        const padX = Math.max(16, halfW - pad);
+        const padY = Math.max(16, halfH - pad);
         const cosI = Math.cos(ang);
         const sinI = Math.sin(ang);
         const tx = Math.abs(cosI) > 0.001 ? padX / Math.abs(cosI) : 1e6;
@@ -2687,8 +2696,8 @@ export class WebGL2Renderer implements IRenderer {
         const tEdge = Math.min(tx, ty);
         const ix = camX + cosI * tEdge;
         const iy = camY + sinI * tEdge;
-        this.pushInstance(ix, iy, 30, 24, ang, 4.0, 0, 0.4, co[0], co[1], co[2], 0.94);
-        this.pushInstance(ix, iy, 44, 44, 0, 3.0, 0.1, 0, ci[0], ci[1], ci[2], 0.68);
+        this.pushInstance(ix, iy, 30 / zoom, 24 / zoom, ang, 4.0, 0, 0.4, co[0], co[1], co[2], 0.94);
+        this.pushInstance(ix, iy, 44 / zoom, 44 / zoom, 0, 3.0, 0.1, 0, ci[0], ci[1], ci[2], 0.68);
       }
     }
 
@@ -2700,13 +2709,14 @@ export class WebGL2Renderer implements IRenderer {
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
 
     // Final Multi-Pass Composite: 4-Level Dual-Kawase HDR Bloom + Anamorphic Streaks + 10-Slot Space-Time Ripples (Theme Triad) + ACES Tonemap
+    // Pass world-space viewport extents (halfW*2, halfH*2) so ripple UV projection matches camera zoom 100%!
     this.post.compositeToScreen(
       dt,
       sim.simTime,
       camX,
       camY,
-      this.cssWidth,
-      this.cssHeight,
+      halfW * 2,
+      halfH * 2,
       triad.a,
       triad.b,
       triad.c,

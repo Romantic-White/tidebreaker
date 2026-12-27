@@ -170,6 +170,11 @@ export class HudController {
   private readonly bannerSub = document.getElementById('event-banner-sub')!;
   private bannerTimer = 0;
 
+  // Floating Zoom Indicator Pill (1.2s auto-fade)
+  private readonly zoomPillEl = document.getElementById('zoom-indicator-pill');
+  private zoomPillTimer = 0;
+  private lastZoomPillText = '';
+
   // Bottom-Center Player Command Dock
   private readonly buildStripEl = document.getElementById('hud-build-strip')!;
   private readonly hpBlockEl = document.getElementById('hud-hp-block')!;
@@ -286,6 +291,12 @@ export class HudController {
     this.bannerTimer = 0;
     this.bannerEl.classList.add('hidden');
     this.bannerEl.classList.remove('boss-alert', 'fusion-alert', 'anomaly-alert');
+    this.zoomPillTimer = 0;
+    this.lastZoomPillText = '';
+    if (this.zoomPillEl) {
+      this.zoomPillEl.classList.add('hidden');
+      this.zoomPillEl.classList.remove('fading');
+    }
     this.lastAnomalyId = '';
     if (this.anomalyPillEl) {
       this.anomalyPillEl.classList.add('hidden');
@@ -377,11 +388,35 @@ export class HudController {
     this.btnVfxIntensity.setAttribute('data-tip', tip);
   }
 
+  showZoomIndicator(userCameraZoom: number): void {
+    if (!this.zoomPillEl) return;
+    const pct = Math.round(userCameraZoom * 100);
+    const label = `视野缩放 ${pct}%`;
+    if (label !== this.lastZoomPillText) {
+      this.lastZoomPillText = label;
+      this.zoomPillEl.textContent = label;
+    }
+    this.zoomPillEl.classList.remove('hidden', 'fading');
+    this.zoomPillTimer = 1.2;
+  }
+
   update(snapshot: HudSnapshot, dt: number): void {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) {
         this.bannerEl.classList.add('hidden');
+      }
+    }
+
+    if (this.zoomPillTimer > 0 && this.zoomPillEl) {
+      this.zoomPillTimer -= dt;
+      if (this.zoomPillTimer <= 0.25) {
+        this.zoomPillEl.classList.add('fading');
+      }
+      if (this.zoomPillTimer <= 0) {
+        this.zoomPillTimer = 0;
+        this.zoomPillEl.classList.add('hidden');
+        this.zoomPillEl.classList.remove('fading');
       }
     }
 

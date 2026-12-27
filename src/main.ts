@@ -57,6 +57,9 @@ import {
 } from './storage/records.ts';
 import { SavePayloadData } from './storage/saveTransfer.ts';
 import {
+  CAMERA_ZOOM_MAX,
+  CAMERA_ZOOM_MIN,
+  computeEffectiveCameraZoom,
   loadVisualSettings,
   saveVisualSettings,
   VISUAL_PRESETS,
@@ -353,7 +356,7 @@ function main(): void {
         : visualIntensity === 'radiant'
           ? VISUAL_PRESETS.balanced
           : VISUAL_PRESETS.clarity;
-    visualSettings = saveVisualSettings({ ...preset.settings });
+    visualSettings = saveVisualSettings({ ...preset.settings, cameraZoom: visualSettings.cameraZoom });
     records = { ...records, visualIntensity };
     saveRecords(records);
     syncVisualIntensityLabels();
@@ -1099,6 +1102,60 @@ function main(): void {
   let stickOriginX = 0;
   let stickOriginY = 0;
 
+  // True 2-Finger Pinch-to-Zoom & Desktop Wheel Zoom state
+  let isPinching = false;
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1.0;
+  let wheelSaveTimer = 0;
+
+  function isAnyModalBlockingStage(): boolean {
+    return (
+      isConfirmOpen() ||
+      settingsModal.isOpen() ||
+      codexModal.isOpen() ||
+      challengeModal.isOpen() ||
+      leaderboardModal.isOpen() ||
+      metaHub.isMetaModalOpen()
+    );
+  }
+
+  function isStagePinchEligibleTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return true;
+    // Never hijack taps on Dash/Overdrive touch buttons, HUD buttons, or modal overlays
+    if (
+      target.closest(
+        '.touch-btn, .hud-btn, .landscape-stats-wrap, .overlay-modal, .modal-panel, button, input, textarea',
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function applyLiveCameraZoom(nextZoom: number, persistNow: boolean): void {
+    const clamped = Math.max(
+      CAMERA_ZOOM_MIN,
+      Math.min(CAMERA_ZOOM_MAX, Math.round(nextZoom * 100) / 100),
+    );
+    if (Math.abs(clamped - visualSettings.cameraZoom) < 0.001) {
+      hud.showZoomIndicator(clamped);
+      if (persistNow) {
+        visualSettings = saveVisualSettings(visualSettings);
+      }
+      return;
+    }
+    visualSettings = { ...visualSettings, cameraZoom: clamped };
+    if (persistNow) {
+      visualSettings = saveVisualSettings(visualSettings);
+    }
+    renderer.setVisualSettings(visualSettings);
+    settingsModal.sync(visualSettings, visualIntensity);
+    const effZoom = computeEffectiveCameraZoom(viewportW, viewportH, visualSettings.cameraZoom);
+    sim.viewHalfW = (viewportW * 0.5) / effZoom;
+    sim.viewHalfH = (viewportH * 0.5) / effZoom;
+    hud.showZoomIndicator(clamped);
+  }
+
   const isCoarsePointer =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   let touchModeActive = isCoarsePointer;
@@ -1162,7 +1219,7 @@ function main(): void {
   stickZone.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
     audio.unlock();
-    if (sim.mode !== 'playing' || stickPointerId !== null) return;
+    if (sim.mode !== 'playing' || isPinching || stickPointerId !== null) return;
     stickPointerId = e.pointerId;
     try {
       stickZone.setPointerCapture(e.pointerId);
@@ -1231,12 +1288,95 @@ function main(): void {
     }
   });
 
+  // True 2-Finger Touch Pinch-to-Zoom on the game stage (cancels joystick cleanly, never triggers browser page zoom)
+  const stageRoot = document.getElementById('app') ?? canvas;
+  stageRoot.addEventListener(
+    'touchstart',
+    (e) => {
+      if (sim.mode !== 'playing' || isAnyModalBlockingStage()) return;
+      if (e.touches.length === 2) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        if (!isStagePinchEligibleTarget(t0.target) || !isStagePinchEligibleTarget(t1.target)) {
+          return;
+        }
+        isPinching = true;
+        resetFloatingStick();
+        pinchStartDist = Math.max(24, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        pinchStartZoom = visualSettings.cameraZoom;
+        hud.showZoomIndicator(visualSettings.cameraZoom);
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+
+  stageRoot.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!isPinching) return;
+      if (sim.mode !== 'playing' || isAnyModalBlockingStage() || e.touches.length < 2) {
+        isPinching = false;
+        visualSettings = saveVisualSettings(visualSettings);
+        return;
+      }
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const ratio = dist / Math.max(24, pinchStartDist);
+      const targetZoom = pinchStartZoom * ratio;
+      // Smooth exponential follow for silky pinch feel
+      const smoothed = visualSettings.cameraZoom + (targetZoom - visualSettings.cameraZoom) * 0.45;
+      applyLiveCameraZoom(smoothed, false);
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  const endPinchGesture = (e: TouchEvent): void => {
+    if (!isPinching) return;
+    if (e.touches.length < 2) {
+      isPinching = false;
+      visualSettings = saveVisualSettings(visualSettings);
+    }
+  };
+  stageRoot.addEventListener('touchend', endPinchGesture, { passive: true });
+  stageRoot.addEventListener('touchcancel', endPinchGesture, { passive: true });
+
+  // Desktop Ctrl+Wheel or Gentle Canvas Wheel Zoom during active combat
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (sim.mode !== 'playing' || isAnyModalBlockingStage()) return;
+      if (!e.ctrlKey && e.target !== canvas) return;
+      if (Math.abs(e.deltaY) < 0.5) return;
+      e.preventDefault();
+      const deltaZoom = e.ctrlKey
+        ? Math.max(-0.12, Math.min(0.12, -e.deltaY * 0.0025))
+        : -Math.sign(e.deltaY) * 0.05;
+      applyLiveCameraZoom(visualSettings.cameraZoom + deltaZoom, false);
+      if (wheelSaveTimer) window.clearTimeout(wheelSaveTimer);
+      wheelSaveTimer = window.setTimeout(() => {
+        wheelSaveTimer = 0;
+        visualSettings = saveVisualSettings(visualSettings);
+      }, 260);
+    },
+    { passive: false },
+  );
+
   // Resize, Orientation & Mobile VisualViewport DPR sync
+  let viewportW = window.innerWidth || 1280;
+  let viewportH = window.innerHeight || 720;
   function handleResize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.visualViewport ? Math.round(window.visualViewport.width) : window.innerWidth;
     const h = window.visualViewport ? Math.round(window.visualViewport.height) : window.innerHeight;
-    renderer.resize(w || window.innerWidth, h || window.innerHeight, dpr);
+    viewportW = Math.max(1, w || window.innerWidth);
+    viewportH = Math.max(1, h || window.innerHeight);
+    renderer.resize(viewportW, viewportH, dpr);
+    const effZoom = computeEffectiveCameraZoom(viewportW, viewportH, visualSettings.cameraZoom);
+    sim.viewHalfW = (viewportW * 0.5) / effZoom;
+    sim.viewHalfH = (viewportH * 0.5) / effZoom;
   }
   window.addEventListener('resize', handleResize);
   window.addEventListener('orientationchange', handleResize);
@@ -1416,10 +1556,11 @@ function main(): void {
     input.moveX = mx;
     input.moveY = my;
 
-    // Convert mouse screen coords to world coords
+    // Convert mouse screen coords to world coords using unified effective camera zoom
     if (input.useMouseAim) {
-      input.mouseWorldX = sim.camX + (input.mouseScreenX - window.innerWidth * 0.5);
-      input.mouseWorldY = sim.camY + (input.mouseScreenY - window.innerHeight * 0.5);
+      const effZoom = computeEffectiveCameraZoom(viewportW, viewportH, visualSettings.cameraZoom);
+      input.mouseWorldX = sim.camX + (input.mouseScreenX - viewportW * 0.5) / effZoom;
+      input.mouseWorldY = sim.camY + (input.mouseScreenY - viewportH * 0.5) / effZoom;
     }
 
     sim.step(dt, input);

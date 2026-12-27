@@ -1,6 +1,7 @@
 import { RGBA, ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
+  computeEffectiveCameraZoom,
   DEFAULT_VISUAL_SETTINGS,
   sanitizeVisualSettings,
   VISUAL_PRESETS,
@@ -151,8 +152,9 @@ export class Canvas2DRenderer implements IRenderer {
     const ctx = this.ctx;
     const w = this.cssWidth;
     const h = this.cssHeight;
-    const halfW = w * 0.5;
-    const halfH = h * 0.5;
+    const zoom = computeEffectiveCameraZoom(w, h, this.settings.cameraZoom);
+    const halfW = (w * 0.5) / zoom;
+    const halfH = (h * 0.5) / zoom;
     sim.viewHalfW = halfW;
     sim.viewHalfH = halfH;
 
@@ -170,7 +172,9 @@ export class Canvas2DRenderer implements IRenderer {
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
-    ctx.translate(halfW - camX, halfH - camY);
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-camX, -camY);
 
     // Subtle harmonic background optical wave rings when lightWaveStrength > 0
     if (s.lightWaveStrength > 0.01) {
