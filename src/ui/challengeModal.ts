@@ -85,127 +85,558 @@ function buildHullEmblemSvg(hull: InterceptorHullDef): SVGSVGElement {
     return el;
   };
 
-  // Subtle geometric outer ring
+  // Helper: map exact in-game local ship coordinates (x = forward, y = right) -> upward hangar icon (0..64)
+  const scale = 23.5;
+  const pt = (x: number, y: number): string =>
+    `${(32 + y * scale).toFixed(1)},${(32 - x * scale).toFixed(1)}`;
+  const poly = (coords: readonly (readonly [number, number])[]): string =>
+    coords.map(([x, y]) => pt(x, y)).join(' ');
+
+  const defs = mk('defs', {});
+  const gid = `ch-h-${hull.id}`;
+
+  const addLinGrad = (
+    id: string,
+    x1: string,
+    y1: string,
+    x2: string,
+    y2: string,
+    stops: readonly (readonly [string, string, string?])[],
+  ): void => {
+    const g = mk('linearGradient', { id, x1, y1, x2, y2 });
+    for (const [offset, color, opacity] of stops) {
+      const st: Record<string, string> = { offset, 'stop-color': color };
+      if (opacity !== undefined) st['stop-opacity'] = opacity;
+      g.appendChild(mk('stop', st));
+    }
+    defs.appendChild(g);
+  };
+
+  const addRadGrad = (
+    id: string,
+    stops: readonly (readonly [string, string, string?])[],
+  ): void => {
+    const g = mk('radialGradient', { id, cx: '50%', cy: '50%', r: '50%' });
+    for (const [offset, color, opacity] of stops) {
+      const st: Record<string, string> = { offset, 'stop-color': color };
+      if (opacity !== undefined) st['stop-opacity'] = opacity;
+      g.appendChild(mk('stop', st));
+    }
+    defs.appendChild(g);
+  };
+
+  // Subtle dark hexagonal hangar backing frame
+  svg.appendChild(defs);
   svg.appendChild(
     mk('polygon', {
-      points: '32,4 58,19 58,45 32,60 6,45 6,19',
-      fill: 'rgba(255,255,255,0.03)',
+      points: '32,3 59,18 59,46 32,61 5,46 5,18',
+      fill: 'rgba(6, 12, 22, 0.78)',
       stroke: hull.accentColor,
-      'stroke-opacity': '0.35',
+      'stroke-opacity': '0.32',
       'stroke-width': '1.2',
     }),
   );
 
   switch (hull.id) {
-    case 'prism01':
+    case 'prism01': {
+      // 1:1 PRISM-01 Classic Balanced Delta Needle Dart (Anodized Slate-Obsidian + Silver-Cyan Bevel + Cyan-Emerald Core)
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#243d59'],
+        ['50%', '#152538'],
+        ['100%', '#0e1724'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '0%', '100%', [
+        ['0%', '#e4ffff'],
+        ['50%', '#52f4ff'],
+        ['100%', '#24a8d8'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['45%', '#48f8e0', '0.95'],
+        ['100%', '#20c4c0', '0'],
+      ]);
+
+      // Twin plasma engine plumes
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.62, s * 0.28],
+              [-1.08, s * 0.36],
+              [-0.62, s * 0.44],
+            ]),
+            fill: '#48f2ff',
+            'fill-opacity': '0.78',
+          }),
+        );
+      }
+
+      // Main faceted delta needle silhouette (exact match to SHAPE_HULL_PRISM)
       svg.appendChild(
         mk('polygon', {
-          points: '52,32 16,14 23,32 16,50',
-          fill: hull.accentColor,
-          'fill-opacity': '0.26',
-          stroke: hull.accentColor,
-          'stroke-width': '2',
+          points: poly([
+            [1.0, 0],
+            [0.24, 0.3],
+            [-0.74, 0.88],
+            [-0.92, 0.8],
+            [-0.58, 0.34],
+            [-0.62, 0],
+            [-0.58, -0.34],
+            [-0.92, -0.8],
+            [-0.74, -0.88],
+            [0.24, -0.3],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.9',
           'stroke-linejoin': 'round',
         }),
       );
+      // 3D directional right-half facet highlight
       svg.appendChild(
         mk('polygon', {
-          points: '44,32 25,22 29,32 25,42',
-          fill: hull.secondaryColor,
+          points: poly([
+            [0.96, 0],
+            [0.22, 0.28],
+            [-0.72, 0.84],
+            [-0.56, 0.32],
+            [-0.6, 0],
+          ]),
+          fill: '#78e8ff',
+          'fill-opacity': '0.14',
+        }),
+      );
+      // Brushed metallic-white nose ridge chevron
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.64, 0],
+            [0.02, 0.19],
+            [-0.14, 0],
+            [0.02, -0.19],
+          ]),
+          fill: '#dcfcff',
+          'fill-opacity': '0.92',
+        }),
+      );
+      // Wingtip accent diamonds
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.64, s * 0.72],
+              [-0.76, s * 0.8],
+              [-0.86, s * 0.72],
+              [-0.76, s * 0.64],
+            ]),
+            fill: '#48f8e0',
+          }),
+        );
+      }
+      // Glowing cyan-emerald crystalline core
+      svg.appendChild(mk('circle', { cx: '32', cy: '34.5', r: '8', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.14, 0],
+            [-0.11, 0.22],
+            [-0.36, 0],
+            [-0.11, -0.22],
+          ]),
+          fill: '#58ffe8',
+          stroke: '#ffffff',
+          'stroke-width': '0.9',
+        }),
+      );
+      break;
+    }
+
+    case 'auroraX': {
+      // 1:1 AURORA-X Forward-Swept Stealth Scythe (Midnight-Indigo Armor + Cyan-to-Violet Blade Gradient)
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#282058'],
+        ['55%', '#191638'],
+        ['100%', '#111026'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '0%', '100%', [
+        ['0%', '#36f2ff'],
+        ['55%', '#7898ff'],
+        ['100%', '#b86bff'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['45%', '#36f2ff', '0.95'],
+        ['100%', '#9d5cff', '0'],
+      ]);
+
+      // Twin angled cyan-violet ion vernier plumes
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.44, s * 0.36],
+              [-1.02, s * 0.54],
+              [-0.44, s * 0.58],
+            ]),
+            fill: s > 0 ? '#36f2ff' : '#b86bff',
+            'fill-opacity': '0.78',
+          }),
+        );
+      }
+
+      // Exact forward-swept twin-crescent scythe silhouette (matches SHAPE_HULL_AURORA 1:1!)
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.48, 0], // recessed aerodynamic nose cleft
+            [0.14, 0.22],
+            [0.28, 0.46],
+            [0.98, 0.44], // razor forward-swept scythe blade tip (past nose!)
+            [0.26, 0.84],
+            [-0.28, 0.92],
+            [-0.42, 0.16],
+            [-0.94, 0.36], // swept rear tail stabilizer
+            [-0.86, 0.06],
+            [-0.92, 0],
+            [-0.86, -0.06],
+            [-0.94, -0.36],
+            [-0.42, -0.16],
+            [-0.28, -0.92],
+            [0.26, -0.84],
+            [0.98, -0.44],
+            [0.28, -0.46],
+            [0.14, -0.22],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.85',
+          'stroke-linejoin': 'round',
+        }),
+      );
+      // 3D right-side metallic stealth facet sheen
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.96, 0.44],
+            [0.26, 0.82],
+            [-0.26, 0.9],
+            [-0.08, 0.52],
+            [0.28, 0.46],
+          ]),
+          fill: '#36f2ff',
+          'fill-opacity': '0.18',
+        }),
+      );
+      // Elongated faceted stealth canopy + radiant electric-cyan diamond core
+      svg.appendChild(mk('circle', { cx: '32', cy: '33', r: '7.5', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.4, 0],
+            [-0.04, 0.15],
+            [-0.46, 0],
+            [-0.04, -0.15],
+          ]),
+          fill: '#36f2ff',
+          stroke: '#e8fcff',
+          'stroke-width': '0.9',
+        }),
+      );
+      // Forward scythe tip glints
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('circle', {
+            cx: (32 + s * 0.44 * scale).toFixed(1),
+            cy: (32 - 0.88 * scale).toFixed(1),
+            r: '1.8',
+            fill: '#e6ffff',
+          }),
+        );
+      }
+      break;
+    }
+
+    case 'heliosV': {
+      // 1:1 HELIOS-V Broad Twin-Railgun Catamaran Dreadnought (Gunmetal-Bronze Armor + Brushed Solar-Gold Bevels + Glowing Coils)
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#4a3322'],
+        ['50%', '#2d2018'],
+        ['100%', '#1b1411'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '0%', '100%', [
+        ['0%', '#ffe285'],
+        ['48%', '#ffcb57'],
+        ['100%', '#ff8c2b'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['48%', '#ffcb57', '0.95'],
+        ['100%', '#ff6a1a', '0'],
+      ]);
+
+      // Heavy triple molten-amber exhaust thrusters
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [-0.74, -0.16],
+            [-1.12, 0],
+            [-0.74, 0.16],
+          ]),
+          fill: '#ffaa33',
           'fill-opacity': '0.88',
         }),
       );
-      break;
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.72, s * 0.52],
+              [-1.04, s * 0.62],
+              [-0.72, s * 0.72],
+            ]),
+            fill: '#ff7e26',
+            'fill-opacity': '0.8',
+          }),
+        );
+      }
 
-    case 'auroraX':
+      // Blazing orange-gold plasma charge coils between the twin forward railgun prongs!
+      for (const cx of [0.38, 0.58, 0.78]) {
+        svg.appendChild(
+          mk('line', {
+            x1: (32 - 0.25 * scale).toFixed(1),
+            y1: (32 - cx * scale).toFixed(1),
+            x2: (32 + 0.25 * scale).toFixed(1),
+            y2: (32 - cx * scale).toFixed(1),
+            stroke: '#ffbb3b',
+            'stroke-width': '2.3',
+            'stroke-linecap': 'round',
+          }),
+        );
+      }
+
+      // Exact twin-railgun catamaran dreadnought silhouette (matches SHAPE_HULL_HELIOS 1:1!)
       svg.appendChild(
         mk('polygon', {
-          points: '55,32 14,10 26,28 10,32 26,36 14,54',
-          fill: hull.accentColor,
-          'fill-opacity': '0.24',
-          stroke: hull.accentColor,
-          'stroke-width': '2',
+          points: poly([
+            [0.24, 0],
+            [0.24, 0.25],
+            [0.86, 0.25], // right railgun prong inner channel
+            [0.98, 0.34], // right railgun chamfered muzzle
+            [0.84, 0.5],
+            [0.3, 0.5],
+            [0.04, 0.94], // broad hexagonal armored shoulder
+            [-0.52, 0.94],
+            [-0.82, 0.64],
+            [-0.66, 0.44],
+            [-0.62, 0.34],
+            [-0.8, 0],
+            [-0.62, -0.34],
+            [-0.66, -0.44],
+            [-0.82, -0.64],
+            [-0.52, -0.94],
+            [0.04, -0.94],
+            [0.3, -0.5],
+            [0.84, -0.5],
+            [0.98, -0.34],
+            [0.86, -0.25],
+            [0.24, -0.25],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.85',
           'stroke-linejoin': 'round',
         }),
       );
+      // 3D beveled right-shoulder plate sheen
       svg.appendChild(
-        mk('polyline', {
-          points: '18,18 46,32 18,46',
-          fill: 'none',
-          stroke: hull.secondaryColor,
-          'stroke-width': '2.2',
+        mk('polygon', {
+          points: poly([
+            [0.28, 0.5],
+            [0.04, 0.92],
+            [-0.5, 0.92],
+            [-0.78, 0.64],
+            [-0.64, 0.46],
+          ]),
+          fill: '#ffcb57',
+          'fill-opacity': '0.16',
+        }),
+      );
+      // Twin blazing orange-gold railgun strips
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('line', {
+            x1: (32 + s * 0.375 * scale).toFixed(1),
+            y1: (32 - 0.84 * scale).toFixed(1),
+            x2: (32 + s * 0.375 * scale).toFixed(1),
+            y2: (32 + 0.34 * scale).toFixed(1),
+            stroke: '#ffaa33',
+            'stroke-width': '2.1',
+            'stroke-linecap': 'round',
+          }),
+        );
+      }
+      // Armored central molten solar-gold reactor ring & white-gold core
+      svg.appendChild(mk('circle', { cx: '32', cy: '36', r: '9.5', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('circle', {
+          cx: '32',
+          cy: '36',
+          r: '6.2',
+          fill: '#2a1c14',
+          stroke: '#ffcb57',
+          'stroke-width': '1.7',
+        }),
+      );
+      svg.appendChild(mk('circle', { cx: '32', cy: '36', r: '3.6', fill: '#fff4ba' }));
+      break;
+    }
+
+    case 'hyperOmega': {
+      // 1:1 HYPER-OMEGA Central Star-Octahedron + 2 Detached Floating Crystal Wing-Fins + Rotating Halo Ring
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#1b304f'],
+        ['50%', '#2a1a4a'],
+        ['100%', '#181028'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '100%', '100%', [
+        ['0%', '#52f0ff'],
+        ['50%', '#c67dff'],
+        ['100%', '#ff52d4'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['42%', '#e6d0ff', '0.9'],
+        ['100%', '#9d5cff', '0'],
+      ]);
+
+      // Geometric plasma wake behind octahedron
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [-0.78, -0.14],
+            [-1.12, 0],
+            [-0.78, 0.14],
+          ]),
+          fill: '#c47dff',
+          'fill-opacity': '0.8',
+        }),
+      );
+
+      // Luminous crystalline levitation energy tethers connecting central octahedron to the 2 detached wing-fins!
+      svg.appendChild(
+        mk('line', {
+          x1: (32 - 0.34 * scale).toFixed(1),
+          y1: '32',
+          x2: (32 - 0.54 * scale).toFixed(1),
+          y2: '32',
+          stroke: '#52f0ff',
+          'stroke-width': '2.1',
           'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-        }),
-      );
-      break;
-
-    case 'heliosV':
-      svg.appendChild(
-        mk('polygon', {
-          points: '53,32 41,15 17,15 12,24 18,32 12,40 17,49 41,49',
-          fill: hull.accentColor,
-          'fill-opacity': '0.26',
-          stroke: hull.accentColor,
-          'stroke-width': '2',
-          'stroke-linejoin': 'round',
-        }),
-      );
-      svg.appendChild(
-        mk('rect', {
-          x: '26',
-          y: '25',
-          width: '20',
-          height: '14',
-          rx: '3',
-          fill: hull.secondaryColor,
-          'fill-opacity': '0.85',
         }),
       );
       svg.appendChild(
         mk('line', {
-          x1: '46',
+          x1: (32 + 0.34 * scale).toFixed(1),
           y1: '32',
-          x2: '56',
+          x2: (32 + 0.54 * scale).toFixed(1),
           y2: '32',
-          stroke: '#ffffff',
-          'stroke-width': '2.6',
+          stroke: '#ff52d4',
+          'stroke-width': '2.1',
           'stroke-linecap': 'round',
         }),
       );
-      break;
 
-    case 'hyperOmega':
-      svg.appendChild(
-        mk('polygon', {
-          points: '32,9 51,32 32,55 13,32',
-          fill: hull.accentColor,
-          'fill-opacity': '0.2',
-          stroke: hull.accentColor,
-          'stroke-width': '2',
-          'stroke-linejoin': 'round',
-        }),
-      );
-      svg.appendChild(
-        mk('polygon', {
-          points: '54,32 32,17 10,32 32,47',
-          fill: 'none',
-          stroke: hull.secondaryColor,
-          'stroke-width': '1.8',
-          'stroke-linejoin': 'round',
-        }),
-      );
+      // Slowly rotating thin crystalline halo ring around central octahedron
       svg.appendChild(
         mk('circle', {
           cx: '32',
-          cy: '32',
-          r: '7',
+          cy: '31.5',
+          r: '13.5',
+          fill: 'none',
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.4',
+          'stroke-dasharray': '5 3.5',
+          'stroke-opacity': '0.92',
+        }),
+      );
+
+      // Central razor-faceted star-octahedron vessel (exact match to SHAPE_HULL_OMEGA!)
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.94, 0],
+            [0.1, 0.38],
+            [-0.84, 0],
+            [0.1, -0.38],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.85',
+          'stroke-linejoin': 'round',
+        }),
+      );
+      // 3D opposing crystal facet sheen on central octahedron
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.92, 0],
+            [0.1, 0.36],
+            [-0.82, 0],
+          ]),
+          fill: '#52f0ff',
+          'fill-opacity': '0.18',
+        }),
+      );
+
+      // 2 Detached Floating Crystal Wing-Fins (exact match to SHAPE_HULL_OMEGA!)
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [0.56, s * 0.62],
+              [-0.06, s * 0.95],
+              [-0.78, s * 0.64],
+              [-0.04, s * 0.5],
+            ]),
+            fill: `url(#${gid}-body)`,
+            stroke: `url(#${gid}-trim)`,
+            'stroke-width': '1.75',
+            'stroke-linejoin': 'round',
+          }),
+        );
+        // Inner crystal facet node on each floating fin
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [0.16, s * 0.7],
+              [-0.06, s * 0.8],
+              [-0.28, s * 0.7],
+              [-0.06, s * 0.6],
+            ]),
+            fill: s < 0 ? '#52f0ff' : '#ff52d4',
+            'fill-opacity': '0.92',
+          }),
+        );
+      }
+
+      // Blinding incandescent pure-white star-core
+      svg.appendChild(mk('circle', { cx: '32', cy: '31.5', r: '8.5', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.28, 0],
+            [0.02, 0.2],
+            [-0.24, 0],
+            [0.02, -0.2],
+          ]),
           fill: '#ffffff',
-          stroke: hull.accentColor,
-          'stroke-width': '2.2',
+          stroke: '#52f0ff',
+          'stroke-width': '0.8',
         }),
       );
       break;
+    }
   }
 
   return svg;

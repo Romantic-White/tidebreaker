@@ -660,13 +660,12 @@ void main() {
   }
 
   if (shape < 11.5) {
-    // 11: Multi-Faceted Icebreaker Twin-Wing Player Craft (+X forward)
+    // 11: PRISM-01 Classic Balanced Delta Needle Dart (+X forward) — 3D Faceted Anodized Slate-Titanium + Silver-Cyan Bevel
     float x = v_uv.x;
     float ay = abs(v_uv.y);
 
-    // Central lance prow fuselage: sharp tip at (+1.0, 0), shoulders at (+0.05, +-0.38), tail at (-0.62, +-0.38)
+    // Central lance prow fuselage + chunky swept armored twin delta wings
     float dLance = max(max((x - 1.0) * 0.4 + ay, ay - 0.38), -0.62 - x);
-    // Chunky swept armored twin delta wings with bold wingtip chord & sleek rear engine bay notch
     float leadWing = (x - 0.56) * 0.68 + ay;
     float wingBack = (-0.56 - ay * 0.42) - x;
     float dWings = max(max(leadWing, wingBack), max(ay - 0.9, -0.94 - x));
@@ -674,7 +673,7 @@ void main() {
     if (dShip > 0.0) discard;
 
     float edgeDist = -dShip;
-    float outerAA = smoothstep(0.0, 0.042, edgeDist);
+    float outerAA = smoothstep(0.0, 0.04, edgeDist);
 
     if (param < -0.5) {
       // Ghost trail hollow silhouette (Pass 3 Additive)
@@ -684,27 +683,40 @@ void main() {
       return;
     }
 
+    // 3D directional facet lighting across Y=0 spine + nose-to-tail sheen
+    float sideLit = smoothstep(-0.10, 0.12, v_uv.y);
+    float noseGrad = clamp((x + 0.9) * 0.52, 0.0, 1.0);
+    float bevelAO = smoothstep(0.04, 0.19, edgeDist);
+
     if (param < 0.5) {
-      // Dark obsidian/metallic inner chassis hull with sculpted directional bevel facets
-      float facetLight = 0.88 + 0.28 * smoothstep(-0.45, 0.7, x) + 0.18 * (1.0 - smoothstep(0.0, 0.4, ay));
-      float wingFold = smoothstep(0.042, 0.012, abs(ay - 0.38)) * smoothstep(-0.66, -0.48, x) * smoothstep(0.24, 0.04, x);
-      vec3 c = v_color.rgb * facetLight + vec3(0.07, 0.1, 0.14) * wingFold;
+      // Deep anodized slate-obsidian (#121d2b -> #223952) with crisp 3D left/right facet ridge & subtle theme echo
+      vec3 shadowArmor = vec3(0.065, 0.108, 0.168);
+      vec3 litArmor = vec3(0.145, 0.238, 0.345);
+      vec3 baseArmor = mix(shadowArmor, litArmor, sideLit * 0.68 + noseGrad * 0.32);
+      baseArmor = mix(baseArmor, baseArmor * 0.72 + v_color.rgb * 0.28, 0.24);
+      // Recessed inner armor groove & specular ridge along spine
+      float wingFold = smoothstep(0.045, 0.012, abs(ay - 0.38)) * smoothstep(-0.66, -0.45, x) * smoothstep(0.26, 0.02, x);
+      float spineRidge = smoothstep(0.055, 0.008, ay) * smoothstep(-0.45, 0.75, x);
+      vec3 c = baseArmor * (0.78 + 0.32 * bevelAO) + vec3(0.10, 0.24, 0.34) * wingFold + vec3(0.18, 0.34, 0.44) * spineRidge * 0.55;
       c = mix(c, vec3(1.0), flash * 0.82);
       fragColor = vec4(c, v_color.a * outerAA);
       return;
     }
 
-    // Thick contrasting neon armored outer wing trim, sharp forward lance prow & wing-fold seam accents
-    float outerRim = outerAA * (1.0 - smoothstep(0.082, 0.145, edgeDist));
-    float rimSpec = outerAA * (1.0 - smoothstep(0.025, 0.07, edgeDist));
-    float lanceEdge = outerAA * smoothstep(0.26, 0.72, x) * (1.0 - smoothstep(0.11, 0.2, edgeDist));
+    // Crisp metallic silver-cyan bevel trim (#52f4ff -> #e2ffff) with directional specular glint
+    float outerRim = outerAA * (1.0 - smoothstep(0.075, 0.14, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
+    float lanceEdge = outerAA * smoothstep(0.24, 0.78, x) * (1.0 - smoothstep(0.11, 0.22, edgeDist));
     float wingSeam = smoothstep(0.042, 0.012, abs(ay - 0.38))
-                   * smoothstep(-0.66, -0.48, x)
-                   * smoothstep(0.24, 0.04, x)
+                   * smoothstep(-0.66, -0.46, x)
+                   * smoothstep(0.26, 0.04, x)
                    * smoothstep(0.06, 0.13, edgeDist);
-    float mask = clamp(outerRim + lanceEdge * 0.65 + wingSeam * 0.85, 0.0, 1.0);
+    float mask = clamp(outerRim + lanceEdge * 0.68 + wingSeam * 0.88, 0.0, 1.0);
     if (mask < 0.02) discard;
-    vec3 c = v_color.rgb * 1.2 + vec3(0.32) * (rimSpec + lanceEdge * 0.45);
+    vec3 trimDark = mix(vec3(0.16, 0.72, 0.92), v_color.rgb, 0.22);
+    vec3 trimBright = vec3(0.84, 0.99, 1.0);
+    vec3 c = mix(trimDark, trimBright, clamp(sideLit * 0.45 + noseGrad * 0.45 + rimSpec * 0.55, 0.0, 1.0)) * 1.18;
+    c += vec3(0.28, 0.36, 0.4) * (rimSpec + lanceEdge * 0.45);
     c = mix(c, vec3(1.0), flash * 0.85);
     fragColor = vec4(c, v_color.a * mask);
     return;
@@ -1065,10 +1077,9 @@ void main() {
   }
 
   if (shape > 31.5 && shape < 32.5) {
-    // 32: AURORA-X Forward-Swept Stealth Scythe (+X forward, symmetric about Y=0)
+    // 32: AURORA-X Forward-Swept Stealth Scythe (+X forward) — Midnight-Indigo Stealth Armor + Cyan-to-Violet Swept Blade Gradient
     vec2 p = vec2(v_uv.x, abs(v_uv.y));
 
-    // Central sleek stealth fuselage with recessed forward aerodynamic nose cleft (+0.48, 0)
     float dFuse = max(
       sdEdge(p, vec2(0.48, 0.0), vec2(0.14, 0.22)),
       max(
@@ -1076,7 +1087,6 @@ void main() {
         sdEdge(p, vec2(-0.82, 0.08), vec2(-0.92, 0.0))
       )
     );
-    // Swept rear twin tail stabilizer fins
     float dTail = max(
       sdEdge(p, vec2(-0.44, 0.08), vec2(-0.94, 0.36)),
       max(
@@ -1084,7 +1094,6 @@ void main() {
         sdEdge(p, vec2(-0.86, 0.04), vec2(-0.44, 0.08))
       )
     );
-    // Swept mid-wing root spar connecting fuselage to outer scythe blade
     float dSpar = max(
       max(
         sdEdge(p, vec2(0.12, 0.16), vec2(-0.08, 0.88)),
@@ -1095,7 +1104,6 @@ void main() {
         sdEdge(p, vec2(-0.42, 0.14), vec2(0.12, 0.16))
       )
     );
-    // Forward-swept razor twin-crescent scythe blade sweeping past the nose to (+0.98, 0.44)!
     float dScythe = max(
       max(
         sdEdge(p, vec2(0.98, 0.44), vec2(0.26, 0.84)),
@@ -1123,33 +1131,48 @@ void main() {
       return;
     }
 
+    float sideLit = smoothstep(-0.12, 0.14, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.85) * 0.55, 0.0, 1.0);
+    float bevelAO = smoothstep(0.035, 0.17, edgeDist);
+
     if (param < 0.5) {
-      float facetLight = 0.86 + 0.30 * smoothstep(-0.5, 0.78, p.x) + 0.18 * (1.0 - smoothstep(0.0, 0.36, p.y));
-      float scytheRidge = smoothstep(0.036, 0.01, abs(dScythe - dSpar)) * smoothstep(0.18, 0.65, p.y);
-      vec3 c = v_color.rgb * facetLight + vec3(0.06, 0.14, 0.18) * scytheRidge;
+      // Deep midnight-indigo stealth armor (#15142c -> #2a2054) with 3D facet split & anodized violet-cyan wing sheen
+      vec3 shadowIndigo = vec3(0.075, 0.072, 0.172);
+      vec3 litIndigo = vec3(0.178, 0.142, 0.345);
+      vec3 c = mix(shadowIndigo, litIndigo, sideLit * 0.62 + fwdGrad * 0.38);
+      // Forward scythe blade catches cool electric-cyan sheen; swept flanks catch violet reflection
+      vec3 bladeSheen = mix(vec3(0.18, 0.09, 0.34), vec3(0.08, 0.34, 0.42), fwdGrad);
+      float wingZone = smoothstep(0.22, 0.52, p.y);
+      c = mix(c, c + bladeSheen * 0.65, wingZone);
+      float scytheRidge = smoothstep(0.04, 0.01, abs(dScythe - dSpar)) * smoothstep(0.18, 0.65, p.y);
+      c = c * (0.76 + 0.34 * bevelAO) + vec3(0.18, 0.42, 0.58) * scytheRidge;
       c = mix(c, vec3(1.0), flash * 0.82);
       fragColor = vec4(c, v_color.a * outerAA);
       return;
     }
 
-    // Razor leading-edge bevel trim + forward scythe blade highlight + stealth seam accent
+    // Luminous Electric-Cyan (#36f2ff) leading tips -> Vivid Violet-Magenta (#b86bff) swept flanks & tail!
     float outerRim = outerAA * (1.0 - smoothstep(0.072, 0.135, edgeDist));
-    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
-    float scytheBladeGlow = outerAA * smoothstep(0.22, 0.88, p.x) * smoothstep(0.32, 0.48, p.y) * (1.0 - smoothstep(0.11, 0.22, edgeDist));
-    float canopySeam = smoothstep(0.034, 0.01, abs(p.y - 0.16)) * smoothstep(-0.46, -0.22, p.x) * smoothstep(0.34, 0.14, p.x);
-    float mask = clamp(outerRim + scytheBladeGlow * 0.75 + canopySeam * 0.72, 0.0, 1.0);
+    float rimSpec = outerAA * (1.0 - smoothstep(0.02, 0.058, edgeDist));
+    float scytheBladeGlow = outerAA * smoothstep(0.18, 0.90, p.x) * smoothstep(0.32, 0.48, p.y) * (1.0 - smoothstep(0.11, 0.24, edgeDist));
+    float canopySeam = smoothstep(0.034, 0.01, abs(p.y - 0.16)) * smoothstep(-0.46, -0.22, p.x) * smoothstep(0.36, 0.12, p.x);
+    float mask = clamp(outerRim + scytheBladeGlow * 0.82 + canopySeam * 0.78, 0.0, 1.0);
     if (mask < 0.02) discard;
-    vec3 c = v_color.rgb * 1.24 + vec3(0.34, 0.46, 0.52) * (rimSpec + scytheBladeGlow * 0.55);
+
+    vec3 flankViolet = vec3(0.72, 0.42, 1.0); // #b86bff
+    vec3 tipCyan = vec3(0.21, 0.95, 1.0);     // #36f2ff
+    float gradT = clamp(fwdGrad * 0.82 + sideLit * 0.18, 0.0, 1.0);
+    vec3 trimCol = mix(flankViolet, tipCyan, gradT);
+    vec3 c = trimCol * 1.24 + vec3(0.45, 0.56, 0.62) * (rimSpec + scytheBladeGlow * 0.55);
     c = mix(c, vec3(1.0), flash * 0.86);
     fragColor = vec4(c, v_color.a * mask);
     return;
   }
 
   if (shape > 32.5 && shape < 33.5) {
-    // 33: HELIOS-V Heavy Twin-Railgun Catamaran Dreadnought (+X forward, symmetric about Y=0)
+    // 33: HELIOS-V Heavy Twin-Railgun Catamaran Dreadnought — Forged Gunmetal-Bronze Armor + Brushed Solar-Gold Bevels
     vec2 p = vec2(v_uv.x, abs(v_uv.y));
 
-    // Central armored hexagonal reactor chassis recessed behind twin prongs
     float dCore = max(
       sdEdge(p, vec2(0.24, 0.0), vec2(0.24, 0.34)),
       max(
@@ -1157,7 +1180,6 @@ void main() {
         sdEdge(p, vec2(-0.62, 0.34), vec2(-0.80, 0.0))
       )
     );
-    // Heavy forward-protruding twin railgun barrels (+0.98 muzzle, open central U-channel y=0..0.25)
     float dRail = max(
       max(
         sdEdge(p, vec2(0.98, 0.34), vec2(0.84, 0.50)),
@@ -1171,7 +1193,6 @@ void main() {
         )
       )
     );
-    // Broad chamfered hexagonal armored wing shoulders
     float dShoulder = max(
       max(
         sdEdge(p, vec2(0.30, 0.48), vec2(0.04, 0.94)),
@@ -1199,40 +1220,54 @@ void main() {
       return;
     }
 
+    float sideLit = smoothstep(-0.14, 0.16, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.82) * 0.56, 0.0, 1.0);
+    float bevelAO = smoothstep(0.04, 0.19, edgeDist);
+
     if (param < 0.5) {
-      float armorPlate = 0.84 + 0.26 * smoothstep(-0.6, 0.8, p.x) + 0.14 * step(0.49, p.y);
-      float railGroove = smoothstep(0.032, 0.008, abs(p.y - 0.375)) * smoothstep(-0.42, 0.78, p.x);
-      vec3 c = v_color.rgb * armorPlate + vec3(0.14, 0.09, 0.03) * railGroove;
+      // Dark forged gunmetal-bronze heavy armor (#201815 -> #3d2c20) with stepped plate depth & warm metallic highlights
+      vec3 shadowGunmetal = vec3(0.115, 0.088, 0.078);
+      vec3 litBronze = vec3(0.265, 0.192, 0.135);
+      vec3 c = mix(shadowGunmetal, litBronze, sideLit * 0.55 + fwdGrad * 0.45);
+      // Raised outer shoulder plate bevel + recessed inner railgun channel contrast
+      float isShoulder = smoothstep(0.47, 0.53, p.y);
+      c = mix(c, c * 1.22 + vec3(0.04, 0.025, 0.01), isShoulder);
+      // Warm orange-gold plasma bounce illumination on inner prongs facing the charge coils
+      float coilBounce = smoothstep(0.34, 0.25, p.y) * smoothstep(0.15, 0.85, p.x);
+      float railGroove = smoothstep(0.036, 0.008, abs(p.y - 0.375)) * smoothstep(-0.42, 0.82, p.x);
+      c = c * (0.76 + 0.34 * bevelAO) + vec3(0.45, 0.22, 0.04) * (coilBounce * 0.55 + railGroove * 0.45);
       c = mix(c, vec3(1.0), flash * 0.82);
       fragColor = vec4(c, v_color.a * outerAA);
       return;
     }
 
-    // Thick metallic armor bevel trim + twin railgun barrel rails + shoulder armor chevrons
-    float outerRim = outerAA * (1.0 - smoothstep(0.078, 0.14, edgeDist));
-    float rimSpec = outerAA * (1.0 - smoothstep(0.024, 0.065, edgeDist));
-    float railChannel = smoothstep(0.036, 0.01, abs(p.y - 0.375)) * smoothstep(-0.35, -0.15, p.x) * smoothstep(0.88, 0.72, p.x);
-    float shoulderSeam = smoothstep(0.038, 0.012, abs(p.y - 0.50)) * smoothstep(-0.62, -0.45, p.x) * smoothstep(0.28, 0.08, p.x);
-    float mask = clamp(outerRim + railChannel * 0.88 + shoulderSeam * 0.82, 0.0, 1.0);
+    // Metallic Brushed Solar-Gold (#ffcb57) -> Molten Forged Amber-Orange (#ff8c2b) bevels + glowing railgun channels
+    float outerRim = outerAA * (1.0 - smoothstep(0.078, 0.142, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
+    float railChannel = smoothstep(0.038, 0.01, abs(p.y - 0.375)) * smoothstep(-0.35, -0.15, p.x) * smoothstep(0.88, 0.72, p.x);
+    float shoulderSeam = smoothstep(0.04, 0.012, abs(p.y - 0.50)) * smoothstep(-0.62, -0.45, p.x) * smoothstep(0.28, 0.08, p.x);
+    float mask = clamp(outerRim + railChannel * 0.92 + shoulderSeam * 0.86, 0.0, 1.0);
     if (mask < 0.02) discard;
-    vec3 c = v_color.rgb * 1.22 + vec3(0.42, 0.32, 0.12) * (rimSpec + railChannel * 0.75);
+
+    vec3 deepAmber = vec3(1.0, 0.54, 0.16);   // #ff8c2b
+    vec3 solarGold = vec3(1.0, 0.82, 0.34);   // #ffcb57
+    vec3 trimCol = mix(deepAmber, solarGold, clamp(fwdGrad * 0.58 + sideLit * 0.42, 0.0, 1.0));
+    vec3 c = trimCol * 1.24 + vec3(0.55, 0.46, 0.22) * (rimSpec + railChannel * 0.85);
     c = mix(c, vec3(1.0), flash * 0.86);
     fragColor = vec4(c, v_color.a * mask);
     return;
   }
 
   if (shape > 33.5 && shape < 34.5) {
-    // 34: HYPER-OMEGA Floating Transcendental Prism Core + 2 Detached Levitating Crystal Wing-Fins!
+    // 34: HYPER-OMEGA Floating Transcendental Prism Core — Cosmic Obsidian Facets + Iridescent Magenta-Violet <-> Ice-Cyan Crystal Bevels
     vec2 p = vec2(v_uv.x, abs(v_uv.y));
     float breath = 0.042 * sin(u_time * 3.8);
     float bx = 0.024 * cos(u_time * 3.8);
 
-    // Central razor-faceted star-octahedron vessel
     float dCenter = max(
       sdEdge(p, vec2(0.94, 0.0), vec2(0.10, 0.38)),
       sdEdge(p, vec2(0.10, 0.38), vec2(-0.84, 0.0))
     );
-    // Detached floating crystal wing-fin (hovering cleanly with luminous gap y >= 0.50 + breath)
     vec2 f0 = vec2(0.56 + bx, 0.62 + breath);
     vec2 f1 = vec2(-0.06 + bx, 0.95 + breath);
     vec2 f2 = vec2(-0.78 + bx, 0.64 + breath);
@@ -1255,23 +1290,36 @@ void main() {
       return;
     }
 
+    float sideLit = smoothstep(-0.06, 0.08, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.85) * 0.54, 0.0, 1.0);
+    float bevelAO = smoothstep(0.035, 0.16, edgeDist);
+
     if (param < 0.5) {
-      // Sculpted dark obsidian-crystal facets (center ridge + wing crystal facets)
-      float facet = 0.84 + 0.32 * smoothstep(-0.6, 0.85, p.x) + 0.22 * (1.0 - smoothstep(0.0, 0.28, p.y));
-      float centerSpine = smoothstep(0.035, 0.008, p.y) * smoothstep(-0.65, 0.72, p.x);
-      vec3 c = v_color.rgb * facet + vec3(0.12, 0.08, 0.18) * centerSpine;
+      // Deep cosmic obsidian faceted crystal (#171128 -> #2e1b4d) with opposing cyan/magenta prism reflections across Y=0!
+      vec3 leftFacet = vec3(0.095, 0.072, 0.195);
+      vec3 rightFacet = vec3(0.195, 0.115, 0.335);
+      vec3 c = mix(leftFacet, rightFacet, sideLit * 0.65 + fwdGrad * 0.35);
+      vec3 prismReflect = mix(vec3(0.32, 0.08, 0.34), vec3(0.08, 0.32, 0.42), sideLit);
+      c = (c + prismReflect * (0.28 + 0.25 * fwdGrad)) * (0.76 + 0.36 * bevelAO);
+      float centerSpine = smoothstep(0.038, 0.008, p.y) * smoothstep(-0.65, 0.78, p.x);
+      c += vec3(0.36, 0.32, 0.54) * centerSpine * 0.65;
       c = mix(c, vec3(1.0), flash * 0.84);
       fragColor = vec4(c, v_color.a * outerAA);
       return;
     }
 
-    // Razor crystalline facet bevels on central octahedron + floating fins
-    float outerRim = outerAA * (1.0 - smoothstep(0.074, 0.138, edgeDist));
-    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
-    float innerFacet = smoothstep(0.032, 0.01, abs(edgeDist - 0.16)) * 0.72;
+    // Iridescent Magenta-Violet (#ff52d4) <-> Ice-Cyan (#52f0ff) crystalline bevel facets + razor white vertex gleam
+    float outerRim = outerAA * (1.0 - smoothstep(0.072, 0.138, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.02, 0.06, edgeDist));
+    float innerFacet = smoothstep(0.032, 0.01, abs(edgeDist - 0.155)) * 0.76;
     float mask = clamp(outerRim + innerFacet, 0.0, 1.0);
     if (mask < 0.02) discard;
-    vec3 c = v_color.rgb * 1.28 + vec3(0.42, 0.38, 0.54) * (rimSpec + innerFacet * 0.5);
+
+    vec3 prismMagenta = vec3(1.0, 0.32, 0.83); // #ff52d4
+    vec3 prismCyan = vec3(0.32, 0.94, 1.0);    // #52f0ff
+    float prismMix = clamp(fwdGrad * 0.58 + sideLit * 0.42, 0.0, 1.0);
+    vec3 trimCol = mix(prismMagenta, prismCyan, prismMix);
+    vec3 c = trimCol * 1.28 + vec3(0.54, 0.52, 0.62) * (rimSpec + innerFacet * 0.55);
     c = mix(c, vec3(1.0), flash * 0.88);
     fragColor = vec4(c, v_color.a * mask);
     return;
@@ -2622,236 +2670,244 @@ export class WebGL2Renderer implements IRenderer {
     const thrustAlpha = 0.68 + speedNorm * 0.22 + (isDashing ? 0.14 : 0);
     const corePulse = 0.5 + 0.5 * Math.sin(sim.simTime * (5.2 + chainNorm * 7.5 + (sim.overdriveActive ? 6.0 : 0)));
     const coreSz = 16.5 + corePulse * 3.0 + chainNorm * 2.4 + (sim.overdriveActive ? 2.2 : 0);
-    const activeCoreCol = sim.overdriveActive ? theme.overdriveAura : pCore;
     let coreX = p.x - cosA * 3.2;
     let coreY = p.y - sinA * 3.2;
 
     if (hullId === 'auroraX') {
-      // AURORA-X: Twin angled cyan-violet ion vernier plumes behind outer wing-root notches + scythe shimmer
-      const ionR = isDashing ? 0.52 : pTrim[0] * 0.55 + 0.16;
-      const ionG = isDashing ? 0.96 : pTrim[1] * 0.55 + 0.42;
-      const ionB = 1.0;
+      // AURORA-X: Twin vibrant cyan-violet ion vernier plumes + subtle scythe tip bloom
       const engX = -15.5 - plumeLen * 0.44;
       const engY = 14.5;
       this.pushInstance(
         p.x + engX * cosA - engY * sinA,
         p.y + engX * sinA + engY * cosA,
-        plumeLen * 1.08,
-        plumeWid * 0.88,
+        plumeLen * 1.12,
+        plumeWid * 0.92,
         p.angle - 0.11,
         12.0,
         0.4,
         0,
-        ionR,
-        ionG,
-        ionB,
+        0.28,
+        1.25,
+        1.55,
         thrustAlpha,
       );
       this.pushInstance(
         p.x + engX * cosA + engY * sinA,
         p.y + engX * sinA - engY * cosA,
-        plumeLen * 1.08,
-        plumeWid * 0.88,
+        plumeLen * 1.12,
+        plumeWid * 0.92,
         p.angle + 0.11,
         12.0,
         1.9,
         0,
-        ionR,
-        ionG,
-        ionB,
+        0.78,
+        0.52,
+        1.55,
         thrustAlpha,
       );
-      // Faint central micro-vernier jet
       const midX = -27.5 - plumeLen * 0.28;
       this.pushInstance(
         p.x + midX * cosA,
         p.y + midX * sinA,
-        plumeLen * 0.72,
-        plumeWid * 0.56,
+        plumeLen * 0.78,
+        plumeWid * 0.62,
         p.angle,
         12.0,
         2.7,
         0,
-        0.58,
-        0.78,
-        1.0,
-        thrustAlpha * 0.82,
+        0.48,
+        0.92,
+        1.5,
+        thrustAlpha * 0.88,
       );
       coreX = p.x - cosA * 1.8;
       coreY = p.y - sinA * 1.8;
     } else if (hullId === 'heliosV') {
-      // HELIOS-V: Heavy triple molten-gold exhaust thrusters + pulsing amber-gold railgun charge coils between prongs!
-      const hR = isDashing ? 1.0 : pTrim[0] * 0.45 + 0.55;
-      const hG = isDashing ? 0.86 : pTrim[1] * 0.45 + 0.38;
-      const hB = isDashing ? 0.34 : pTrim[2] * 0.45 + 0.12;
+      // HELIOS-V: Heavy triple molten-amber HDR thrusters + blazing orange-gold plasma railgun coils!
       const midEngX = -26.5 - plumeLen * 0.48;
       this.pushInstance(
         p.x + midEngX * cosA,
         p.y + midEngX * sinA,
-        plumeLen * 1.18,
-        plumeWid * 1.32,
+        plumeLen * 1.24,
+        plumeWid * 1.38,
         p.angle,
         12.0,
         0.3,
         0,
-        hR,
-        hG,
-        hB,
-        thrustAlpha * 1.04,
+        1.55,
+        0.92,
+        0.24,
+        thrustAlpha * 1.05,
       );
       const wingEngX = -24.0 - plumeLen * 0.38;
       const wingEngY = 20.5;
       this.pushInstance(
         p.x + wingEngX * cosA - wingEngY * sinA,
         p.y + wingEngX * sinA + wingEngY * cosA,
-        plumeLen * 0.86,
-        plumeWid * 0.92,
+        plumeLen * 0.92,
+        plumeWid * 0.96,
         p.angle,
         12.0,
         1.4,
         0,
-        hR,
-        hG * 0.88,
-        hB,
-        thrustAlpha * 0.92,
+        1.45,
+        0.68,
+        0.18,
+        thrustAlpha * 0.96,
       );
       this.pushInstance(
         p.x + wingEngX * cosA + wingEngY * sinA,
         p.y + wingEngX * sinA - wingEngY * cosA,
-        plumeLen * 0.86,
-        plumeWid * 0.92,
+        plumeLen * 0.92,
+        plumeWid * 0.96,
         p.angle,
         12.0,
         2.6,
         0,
-        hR,
-        hG * 0.88,
-        hB,
-        thrustAlpha * 0.92,
+        1.45,
+        0.68,
+        0.18,
+        thrustAlpha * 0.96,
       );
-      // Glowing amber-gold railgun plasma coils pulsing right between the twin forward prongs!
-      const coilPulse = 0.7 + 0.3 * Math.sin(sim.simTime * 14.0);
+      // Blazing HDR orange-gold plasma railgun charge coils glowing vividly between the twin prongs!
+      const coilPulse = 0.72 + 0.28 * Math.sin(sim.simTime * 14.0);
       for (let cIdx = 0; cIdx < 3; cIdx++) {
         const cxLocal = 14.0 + cIdx * 7.8;
         this.pushInstance(
           p.x + cxLocal * cosA,
           p.y + cxLocal * sinA,
-          14.5,
-          3.4,
+          16.5,
+          5.2,
           p.angle + Math.PI * 0.5,
           2.0,
           1.0,
           0,
-          1.0,
-          0.74,
+          1.65,
+          0.95,
           0.22,
-          (0.62 + 0.32 * coilPulse) * (1 - cIdx * 0.08),
+          (0.75 + 0.25 * coilPulse) * (1 - cIdx * 0.06),
         );
       }
+      // Subtle molten plasma channel glow between prongs
+      this.pushInstance(
+        p.x + 21.0 * cosA,
+        p.y + 21.0 * sinA,
+        24,
+        11,
+        p.angle,
+        2.0,
+        1.0,
+        0,
+        1.45,
+        0.62,
+        0.14,
+        0.38 + 0.18 * coilPulse,
+      );
       coreX = p.x - cosA * 5.2;
       coreY = p.y - sinA * 5.2;
     } else if (hullId === 'hyperOmega') {
-      // HYPER-OMEGA: Geometric plasma wake plume + luminous levitation energy tethers linking core to floating crystal fins!
+      // HYPER-OMEGA: Iridescent magenta-cyan geometric plasma wake + glowing HDR levitation tethers!
       const breathPx = 1.55 * Math.sin(sim.simTime * 3.8);
       const wakeX = -27.0 - plumeLen * 0.44;
-      const omR = isDashing ? 0.92 : pTrim[0] * 0.5 + 0.42;
-      const omG = isDashing ? 0.88 : pTrim[1] * 0.5 + 0.34;
-      const omB = 1.0;
       this.pushInstance(
         p.x + wakeX * cosA,
         p.y + wakeX * sinA,
-        plumeLen * 1.12,
-        plumeWid * 1.08,
+        plumeLen * 1.18,
+        plumeWid * 1.14,
         p.angle,
         12.0,
         0.5,
         0,
-        omR,
-        omG,
-        omB,
-        thrustAlpha * 0.95,
+        1.35,
+        0.52,
+        1.55,
+        thrustAlpha * 0.98,
       );
-      // Luminous levitation tethers bridging the open gap between central octahedron and both floating wing-fins
       const tetherY = 17.2 + breathPx * 0.6;
       this.pushInstance(
         p.x - tetherY * sinA,
         p.y + tetherY * cosA,
-        10.5,
-        3.2,
+        12.5,
+        4.4,
         p.angle + Math.PI * 0.5,
         2.0,
         1.0,
         0,
-        0.78,
-        0.64,
-        1.0,
-        0.72,
+        0.48,
+        1.35,
+        1.65,
+        0.86,
       );
       this.pushInstance(
         p.x + tetherY * sinA,
         p.y - tetherY * cosA,
-        10.5,
-        3.2,
+        12.5,
+        4.4,
         p.angle + Math.PI * 0.5,
         2.0,
         1.0,
         0,
-        0.78,
-        0.64,
-        1.0,
-        0.72,
+        1.55,
+        0.48,
+        1.35,
+        0.86,
       );
       coreX = p.x + cosA * 1.2;
       coreY = p.y + sinA * 1.2;
     } else {
-      // PRISM-01: Dynamic Twin Needle Thruster Plumes behind rear wing nacelles
-      const thrustCol = isDashing ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
+      // PRISM-01: Vibrant HDR cyan-silver twin plasma thrusters
       const engLocalX = -19.5 - plumeLen * 0.46;
       const engOffsetY = 12.2;
       this.pushInstance(
         p.x + engLocalX * cosA - engOffsetY * sinA,
         p.y + engLocalX * sinA + engOffsetY * cosA,
-        plumeLen,
+        plumeLen * 1.06,
         plumeWid,
         p.angle,
         12.0,
         0.2,
         0,
-        thrustCol[0],
-        thrustCol[1],
-        thrustCol[2],
+        0.35,
+        1.32,
+        1.55,
         thrustAlpha,
       );
       this.pushInstance(
         p.x + engLocalX * cosA + engOffsetY * sinA,
         p.y + engLocalX * sinA - engOffsetY * cosA,
-        plumeLen,
+        plumeLen * 1.06,
         plumeWid,
         p.angle,
         12.0,
         1.7,
         0,
-        thrustCol[0],
-        thrustCol[1],
-        thrustCol[2],
+        0.35,
+        1.32,
+        1.55,
         thrustAlpha,
       );
     }
 
-    // Tight Hero Core Accent (keeps chassis razor-crisp with zero milky halo)
+    // Crisp HDR Core Bloom Accent (hull-signature glowing core radiance!)
+    const bloomCoreR =
+      hullId === 'heliosV' ? 1.55 : hullId === 'hyperOmega' ? 1.45 : hullId === 'auroraX' ? 0.36 : 0.34;
+    const bloomCoreG =
+      hullId === 'heliosV' ? 1.05 : hullId === 'hyperOmega' ? 1.25 : hullId === 'auroraX' ? 1.38 : 1.42;
+    const bloomCoreB =
+      hullId === 'heliosV' ? 0.28 : hullId === 'hyperOmega' ? 1.65 : hullId === 'auroraX' ? 1.65 : 1.48;
     this.pushInstance(
       coreX,
       coreY,
-      16 + corePulse * 4,
-      16 + corePulse * 4,
+      20 + corePulse * 5,
+      20 + corePulse * 5,
       0,
       6.0,
       0,
       0,
-      activeCoreCol[0],
-      activeCoreCol[1],
-      activeCoreCol[2],
-      0.22 + chainNorm * 0.1 + odFrac * 0.08,
+      bloomCoreR,
+      bloomCoreG,
+      bloomCoreB,
+      0.38 + chainNorm * 0.14 + odFrac * 0.12,
     );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
@@ -2863,127 +2919,91 @@ export class WebGL2Renderer implements IRenderer {
     // Return to Scene FBO for razor-sharp Hero Craft & crisp geometric rings/indicators
     this.post.resumeScene();
 
-    // Pass 4: Alpha-Blended 4-Layer Bespoke Geometric Ship Skin (razor-sharp silhouette!)
-    // Compute hull-curated theme-blended bevel trim so every hull looks iconic yet harmonious across all 4 themes!
-    const trimR =
-      hullId === 'auroraX'
-        ? pTrim[0] * 0.58 + 0.14
-        : hullId === 'heliosV'
-          ? pTrim[0] * 0.55 + 0.45
-          : hullId === 'hyperOmega'
-            ? pTrim[0] * 0.55 + 0.36
-            : pTrim[0];
-    const trimG =
-      hullId === 'auroraX'
-        ? pTrim[1] * 0.58 + 0.4
-        : hullId === 'heliosV'
-          ? pTrim[1] * 0.55 + 0.34
-          : hullId === 'hyperOmega'
-            ? pTrim[1] * 0.55 + 0.28
-            : pTrim[1];
-    const trimB =
-      hullId === 'auroraX'
-        ? Math.min(1.0, pTrim[2] * 0.58 + 0.44)
-        : hullId === 'heliosV'
-          ? pTrim[2] * 0.55 + 0.12
-          : hullId === 'hyperOmega'
-            ? Math.min(1.0, pTrim[2] * 0.55 + 0.45)
-            : pTrim[2];
-
-    // 4a. Dark faceted obsidian armored hull body
+    // Pass 4: Alpha-Blended 3D Faceted Metallic/Crystalline Ship Skin (razor-sharp silhouette!)
+    // 4a. Deep faceted metallic/crystalline armored hull body
     this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 0.0, p.hitFlash, pHull[0], pHull[1], pHull[2], 0.99);
 
-    // 4b. Razor-sharp metallic bevel trim & structural wing/barrel details
-    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 1.0, p.hitFlash, trimR, trimG, trimB, 1.0);
+    // 4b. Directional metallic/iridescent bevel trim & structural armor details
+    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 1.0, p.hitFlash, pTrim[0], pTrim[1], pTrim[2], 1.0);
 
-    // 4c-4e. Hull-Specific Structural Canopy, Accents & Signature Reactor Core
+    // 4c-4e. Hull-Specific Structural Canopy, Accents & Luminous Reactor Core
     if (hullId === 'auroraX') {
-      // Elongated stealth canopy blade + forward scythe tip diamond glints + cyan-core crystal
-      this.pushInstance(p.x + cosA * 3.0, p.y + sinA * 3.0, 26, 9.5, p.angle, 9.0, 1.0, p.hitFlash, pc[0], pc[1], pc[2], 0.95);
-      // Forward scythe tip glints (+0.92, +-0.44 in craft coords)
+      // Elongated faceted metallic canopy + razor cyan scythe tip glints + electric-cyan core
+      this.pushInstance(p.x + cosA * 3.0, p.y + sinA * 3.0, 26, 9.5, p.angle, 9.0, 1.0, p.hitFlash, 0.76, 0.88, 1.0, 0.96);
       const scX = craftW * 0.44;
       const scY = craftH * 0.22;
-      const scCol = sim.overdriveActive ? theme.overdriveAura : ([0.36, 0.96, 1.0] as const);
-      this.pushInstance(p.x + scX * cosA - scY * sinA, p.y + scX * sinA + scY * cosA, 11, 5.2, p.angle, 5.0, 0, p.hitFlash, scCol[0], scCol[1], scCol[2], 0.98);
-      this.pushInstance(p.x + scX * cosA + scY * sinA, p.y + scX * sinA - scY * cosA, 11, 5.2, p.angle, 5.0, 0, p.hitFlash, scCol[0], scCol[1], scCol[2], 0.98);
-      // Stealth cyan-white elongated diamond core
+      this.pushInstance(p.x + scX * cosA - scY * sinA, p.y + scX * sinA + scY * cosA, 12, 5.4, p.angle, 5.0, 0, p.hitFlash, 0.34, 1.38, 1.55, 0.98);
+      this.pushInstance(p.x + scX * cosA + scY * sinA, p.y + scX * sinA - scY * cosA, 12, 5.4, p.angle, 5.0, 0, p.hitFlash, 0.34, 1.38, 1.55, 0.98);
       this.pushInstance(
         coreX,
         coreY,
-        coreSz * 1.15,
-        coreSz * 0.68,
+        coreSz * 1.18,
+        coreSz * 0.72,
         p.angle,
         5.0,
         0,
-        Math.max(p.hitFlash, corePulse * 0.3),
-        sim.overdriveActive ? theme.overdriveAura[0] : 0.46,
-        sim.overdriveActive ? theme.overdriveAura[1] : 0.98,
-        1.0,
+        Math.max(p.hitFlash, 0.35 + corePulse * 0.3),
+        0.48,
+        1.42,
+        1.65,
         1.0,
       );
     } else if (hullId === 'heliosV') {
-      // Heavy armored twin-railgun barrel charge strips + shoulder vents + molten solar-gold central reactor ring & core
+      // Blazing orange-gold railgun strips + metallic shoulder chevrons + molten solar-gold reactor ring & white-gold core!
       const railY = craftH * 0.185;
       const railX = craftW * 0.16;
-      const goldR = sim.overdriveActive ? theme.overdriveAura[0] : 1.0;
-      const goldG = sim.overdriveActive ? theme.overdriveAura[1] : 0.76;
-      const goldB = sim.overdriveActive ? theme.overdriveAura[2] : 0.22;
-      this.pushInstance(p.x + railX * cosA - railY * sinA, p.y + railX * sinA + railY * cosA, 32, 4.4, p.angle, 2.0, 0, p.hitFlash, goldR, goldG, goldB, 0.96);
-      this.pushInstance(p.x + railX * cosA + railY * sinA, p.y + railX * sinA - railY * cosA, 32, 4.4, p.angle, 2.0, 0, p.hitFlash, goldR, goldG, goldB, 0.96);
-      // Shoulder armor chevrons
+      this.pushInstance(p.x + railX * cosA - railY * sinA, p.y + railX * sinA + railY * cosA, 32, 4.8, p.angle, 2.0, 0, p.hitFlash, 1.55, 0.92, 0.22, 0.98);
+      this.pushInstance(p.x + railX * cosA + railY * sinA, p.y + railX * sinA - railY * cosA, 32, 4.8, p.angle, 2.0, 0, p.hitFlash, 1.55, 0.92, 0.22, 0.98);
       const shX = -craftW * 0.14;
       const shY = craftH * 0.36;
-      this.pushInstance(p.x + shX * cosA - shY * sinA, p.y + shX * sinA + shY * cosA, 12, 6.2, p.angle, 5.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 0.92);
-      this.pushInstance(p.x + shX * cosA + shY * sinA, p.y + shX * sinA - shY * cosA, 12, 6.2, p.angle, 5.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 0.92);
-      // Armored central reactor ring + molten solar-gold core
-      this.pushInstance(coreX, coreY, 22, 22, p.angle + sim.simTime * 0.9, 8.0, 1.0, p.hitFlash, trimR, trimG, trimB, 0.96);
+      this.pushInstance(p.x + shX * cosA - shY * sinA, p.y + shX * sinA + shY * cosA, 12.5, 6.4, p.angle, 5.0, 0, p.hitFlash, 1.0, 0.78, 0.34, 0.95);
+      this.pushInstance(p.x + shX * cosA + shY * sinA, p.y + shX * sinA - shY * cosA, 12.5, 6.4, p.angle, 5.0, 0, p.hitFlash, 1.0, 0.78, 0.34, 0.95);
+      // Armored forged-gold central reactor ring + radiant white-gold core
+      this.pushInstance(coreX, coreY, 23, 23, p.angle + sim.simTime * 0.9, 8.0, 1.0, p.hitFlash, 1.0, 0.72, 0.24, 0.98);
       this.pushInstance(
         coreX,
         coreY,
-        coreSz * 0.92,
-        coreSz * 0.92,
+        coreSz * 0.98,
+        coreSz * 0.98,
         -sim.simTime * 2.2,
         9.0,
         1.0,
-        Math.max(p.hitFlash, corePulse * 0.32 + odFrac * 0.18),
-        goldR,
-        goldG,
-        goldB,
+        Math.max(p.hitFlash, 0.45 + corePulse * 0.32),
+        1.65,
+        1.32,
+        0.58,
         1.0,
       );
     } else if (hullId === 'hyperOmega') {
-      // Transcendental floating crystal core: slowly rotating crystalline halo ring + floating wing crystal nodes + incandescent star-core!
+      // Rotating iridescent halo ring + magenta/cyan crystal wing nodes + blinding incandescent white star-core!
       const breathPx = 1.55 * Math.sin(sim.simTime * 3.8);
       const bxPx = 0.88 * Math.cos(sim.simTime * 3.8);
-      const omCoreCol = sim.overdriveActive ? theme.overdriveAura : ([0.88, 0.74, 1.0] as const);
-      // Slowly rotating thin crystalline halo ring around central octahedron
-      this.pushInstance(coreX, coreY, 44, 44, sim.simTime * 1.15, 13.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.92);
-      this.pushInstance(coreX, coreY, 34, 34, -sim.simTime * 0.85, 3.0, 0.055, p.hitFlash, 1.0, 0.98, 1.0, 0.78);
-      // Glowing crystal facet pips inside the 2 detached floating crystal wing-fins
+      this.pushInstance(coreX, coreY, 45, 45, sim.simTime * 1.15, 13.0, 0, p.hitFlash, 1.15, 0.56, 1.45, 0.95);
+      this.pushInstance(coreX, coreY, 35, 35, -sim.simTime * 0.85, 3.0, 0.055, p.hitFlash, 0.52, 1.38, 1.55, 0.86);
       const finX = -2.2 + bxPx;
       const finY = 26.2 + breathPx;
-      this.pushInstance(p.x + finX * cosA - finY * sinA, p.y + finX * sinA + finY * cosA, 12.5, 6.2, p.angle, 5.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.98);
-      this.pushInstance(p.x + finX * cosA + finY * sinA, p.y + finX * sinA - finY * cosA, 12.5, 6.2, p.angle, 5.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.98);
-      // Incandescent white-amethyst transcendental star-core!
+      this.pushInstance(p.x + finX * cosA - finY * sinA, p.y + finX * sinA + finY * cosA, 13, 6.5, p.angle, 5.0, 0, p.hitFlash, 0.42, 1.38, 1.55, 0.98);
+      this.pushInstance(p.x + finX * cosA + finY * sinA, p.y + finX * sinA - finY * cosA, 13, 6.5, p.angle, 5.0, 0, p.hitFlash, 1.45, 0.42, 1.25, 0.98);
+      // Blinding incandescent pure-white star-core
       this.pushInstance(
         coreX,
         coreY,
-        coreSz * 1.12,
-        coreSz * 1.12,
+        coreSz * 1.16,
+        coreSz * 1.16,
         p.angle + sim.simTime * 1.8,
         9.0,
         1.0,
-        Math.max(p.hitFlash, 0.35 + corePulse * 0.35),
-        1.0,
-        0.96,
-        1.0,
+        Math.max(p.hitFlash, 0.65 + corePulse * 0.35),
+        1.85,
+        1.82,
+        1.95,
         1.0,
       );
     } else {
-      // PRISM-01: Inner armored cockpit spine chevron + wingtip diamonds + pulsing diamond reactor core
+      // PRISM-01: Brushed metallic-white nose ridge + cyan-emerald wingtip nodes + glowing cyan-emerald crystal core
       const spineX = p.x + cosA * 6.0;
       const spineY = p.y + sinA * 6.0;
-      this.pushInstance(spineX, spineY, 28, 15, p.angle, 7.0, 0.95, p.hitFlash, pc[0], pc[1], pc[2], 0.96);
+      this.pushInstance(spineX, spineY, 28, 15, p.angle, 7.0, 0.95, p.hitFlash, 0.82, 0.96, 1.0, 0.96);
 
       const tipLocalX = -22.5;
       const tipLocalY = 20.5;
@@ -2996,9 +3016,9 @@ export class WebGL2Renderer implements IRenderer {
         5.0,
         0,
         p.hitFlash,
-        pCore[0],
-        pCore[1],
-        pCore[2],
+        0.32,
+        1.32,
+        1.18,
         0.98,
       );
       this.pushInstance(
@@ -3010,24 +3030,24 @@ export class WebGL2Renderer implements IRenderer {
         5.0,
         0,
         p.hitFlash,
-        pCore[0],
-        pCore[1],
-        pCore[2],
+        0.32,
+        1.32,
+        1.18,
         0.98,
       );
 
       this.pushInstance(
         coreX,
         coreY,
-        coreSz,
-        coreSz,
+        coreSz * 1.06,
+        coreSz * 1.06,
         p.angle + sim.simTime * (1.4 + chainNorm * 2.8),
         9.0,
         1.0,
-        Math.max(p.hitFlash, corePulse * 0.24 + odFrac * 0.16),
-        activeCoreCol[0],
-        activeCoreCol[1],
-        activeCoreCol[2],
+        Math.max(p.hitFlash, 0.32 + corePulse * 0.28),
+        0.36,
+        1.48,
+        1.38,
         1.0,
       );
     }

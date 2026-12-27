@@ -1174,17 +1174,40 @@ export class Canvas2DRenderer implements IRenderer {
       }
     }
 
-    // Layers 2 & 3: Dark Faceted Obsidian Armor + Razor-Sharp Hull-Specific Bevel Trim
-    const hullTrimRGBA: RGBA =
-      hullId === 'auroraX'
-        ? [theme.playerTrim[0] * 0.58 + 0.14, theme.playerTrim[1] * 0.58 + 0.4, Math.min(1, theme.playerTrim[2] * 0.58 + 0.44), 1]
-        : hullId === 'heliosV'
-          ? [theme.playerTrim[0] * 0.55 + 0.45, theme.playerTrim[1] * 0.55 + 0.34, theme.playerTrim[2] * 0.55 + 0.12, 1]
-          : hullId === 'hyperOmega'
-            ? [theme.playerTrim[0] * 0.55 + 0.36, theme.playerTrim[1] * 0.55 + 0.28, Math.min(1, theme.playerTrim[2] * 0.55 + 0.45), 1]
-            : theme.playerTrim;
-    ctx.fillStyle = rgbaStr(theme.playerHull, 0.98);
-    ctx.strokeStyle = rgbaStr(hullTrimRGBA, 1.0);
+    // Layers 2 & 3: Rich Metallic / Crystalline 3D Gradient Armor + Signature Bevel Trim
+    const bodyGrad = ctx.createLinearGradient(-32, -26, 34, 26);
+    const trimGrad = ctx.createLinearGradient(-32, -24, 34, 24);
+    if (hullId === 'auroraX') {
+      bodyGrad.addColorStop(0, '#13122a');
+      bodyGrad.addColorStop(0.55, '#241c4a');
+      bodyGrad.addColorStop(1, '#182b46');
+      trimGrad.addColorStop(0, '#b86bff');
+      trimGrad.addColorStop(0.55, '#64c6ff');
+      trimGrad.addColorStop(1, '#36f2ff');
+    } else if (hullId === 'heliosV') {
+      bodyGrad.addColorStop(0, '#1e1613');
+      bodyGrad.addColorStop(0.55, '#3a291e');
+      bodyGrad.addColorStop(1, '#4c3422');
+      trimGrad.addColorStop(0, '#ff8c2b');
+      trimGrad.addColorStop(0.55, '#ffcb57');
+      trimGrad.addColorStop(1, '#ffe694');
+    } else if (hullId === 'hyperOmega') {
+      bodyGrad.addColorStop(0, '#171128');
+      bodyGrad.addColorStop(0.5, '#2d1a4b');
+      bodyGrad.addColorStop(1, '#182c48');
+      trimGrad.addColorStop(0, '#ff52d4');
+      trimGrad.addColorStop(0.5, '#c486ff');
+      trimGrad.addColorStop(1, '#52f0ff');
+    } else {
+      bodyGrad.addColorStop(0, '#111c2a');
+      bodyGrad.addColorStop(0.55, '#1f344c');
+      bodyGrad.addColorStop(1, '#26445f');
+      trimGrad.addColorStop(0, '#38c8ff');
+      trimGrad.addColorStop(0.6, '#52f4ff');
+      trimGrad.addColorStop(1, '#dcffff');
+    }
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = trimGrad;
     ctx.lineWidth = 2.8;
     traceHullSilhouette(ctx, hullId, sim.simTime);
     ctx.fill();
@@ -1192,8 +1215,8 @@ export class Canvas2DRenderer implements IRenderer {
 
     // Layer 4: Signature Hull Canopy, Structural Highlights & Glowing Reactor Core
     if (hullId === 'auroraX') {
-      // Elongated stealth canopy + cyan diamond core
-      ctx.fillStyle = rgbaStr(theme.playerColor, 0.94);
+      // Elongated stealth canopy + cyan-white scythe tip accents + radiant cyan diamond core
+      ctx.fillStyle = 'rgba(202,232,255,0.92)';
       ctx.beginPath();
       ctx.moveTo(12, 0);
       ctx.lineTo(-2, 4.5);
@@ -1202,7 +1225,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 1.0) : 'rgba(92,244,255,1.0)';
+      ctx.fillStyle = '#36f2ff';
       ctx.beginPath();
       ctx.moveTo(7, 0);
       ctx.lineTo(-2, 3.8);
@@ -1211,26 +1234,26 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.closePath();
       ctx.fill();
     } else if (hullId === 'heliosV') {
-      // Twin railgun amber rails + armored central solar reactor ring & core
-      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 0.95) : 'rgba(255,190,56,0.95)';
-      ctx.fillRect(0, 11.2, 28, 3.2);
-      ctx.fillRect(0, -14.4, 28, 3.2);
+      // Blazing orange-gold twin railgun rails + forged solar-gold central reactor ring & incandescent white-gold core
+      ctx.fillStyle = '#ffaa33';
+      ctx.fillRect(0, 11.2, 28, 3.4);
+      ctx.fillRect(0, -14.6, 28, 3.4);
 
-      ctx.strokeStyle = rgbaStr(hullTrimRGBA, 0.95);
+      ctx.strokeStyle = '#ffcb57';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(-5, 0, 10, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 1.0) : 'rgba(255,196,64,1.0)';
+      ctx.fillStyle = '#fff0a8';
       ctx.beginPath();
       ctx.arc(-5, 0, 5.8, 0, Math.PI * 2);
       ctx.fill();
     } else if (hullId === 'hyperOmega') {
-      // Slowly rotating crystalline halo ring around core + incandescent star-core
+      // Rotating crystalline halo ring + opposing cyan/magenta fin cores + blinding pure-white star-core
       ctx.save();
       ctx.rotate(sim.simTime * 1.15);
-      ctx.strokeStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 0.9) : 'rgba(222,190,255,0.92)';
+      ctx.strokeStyle = 'rgba(186,136,255,0.92)';
       ctx.lineWidth = 1.9;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
@@ -1239,7 +1262,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.setLineDash([]);
       ctx.restore();
 
-      ctx.fillStyle = 'rgba(255,248,255,1.0)';
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.moveTo(11, 0);
       ctx.lineTo(1, 7.5);
@@ -1248,8 +1271,8 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.closePath();
       ctx.fill();
     } else {
-      // PRISM-01 inner metallic-white spine chevron + contrasting central energy core
-      ctx.fillStyle = rgbaStr(theme.playerColor, 0.95);
+      // PRISM-01 brushed metallic-white spine chevron + glowing cyan-emerald crystal core
+      ctx.fillStyle = '#d8ffff';
       ctx.beginPath();
       ctx.moveTo(18, 0);
       ctx.lineTo(0, 5.5);
@@ -1258,7 +1281,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = rgbaStr(sim.overdriveActive ? theme.overdriveAura : theme.playerCore, 1.0);
+      ctx.fillStyle = '#48f8e0';
       ctx.beginPath();
       ctx.moveTo(4, 0);
       ctx.lineTo(-3, 6.5);
