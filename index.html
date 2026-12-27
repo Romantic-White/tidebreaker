@@ -87,7 +87,7 @@
             </div>
             <div class="right-btn-row">
               <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火">
-                自瞄 · R
+                <span id="btn-autoaim-label">自瞄</span><span class="hud-key-hint"> · R</span>
               </button>
               <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="棱镜过载 (T) · 满能后开启全武器超频">
                 过载 · T
@@ -107,6 +107,39 @@
               <button id="btn-pause" class="hud-btn icon-btn" type="button" data-tip="暂停战斗 (Esc / P)">
                 ❚❚
               </button>
+            </div>
+          </div>
+
+          <!-- Mobile Unified HP Bar (Hidden on Desktop; Top-Center on Portrait, Top-Left on Landscape) -->
+          <div id="hud-mobile-hp" class="mobile-hp-block" aria-label="战舰生命值">
+            <div class="mobile-hp-header">
+              <span class="hp-title-group">
+                <span class="hp-tag">HP</span>
+                <strong id="hud-mobile-hp-text" class="mobile-hp-text">100 / 100</strong>
+              </span>
+              <span id="hud-mobile-hp-regen" class="hp-regen hidden">+0.0/s</span>
+            </div>
+            <div class="mobile-hp-track">
+              <div id="hud-mobile-hp-ghost" class="hp-ghost-fill"></div>
+              <div id="hud-mobile-hp-fill" class="hp-fill-prominent"></div>
+            </div>
+          </div>
+
+          <!-- Mobile Compact Skill Chips (Hidden on Desktop; Top-Center on Portrait, Top-Left Icon-Only on Landscape) -->
+          <div id="hud-mobile-skills" class="mobile-skills-strip hidden" aria-label="当前构筑技能"></div>
+
+          <!-- Mobile Landscape Compact Stats Chip + Popover (Hidden on Desktop & Portrait) -->
+          <div id="hud-landscape-stats-wrap" class="landscape-stats-wrap">
+            <button id="btn-landscape-stats" class="landscape-stats-btn" type="button" aria-expanded="false">
+              <span class="ls-tag">属性</span>
+              <span id="ls-inline-summary" class="ls-inline-summary">火23 速4.8 暴5% 连x1</span>
+            </button>
+            <div id="landscape-stats-popover" class="landscape-stats-popover hidden" role="status" aria-label="实时战斗属性明细">
+              <span class="ls-pop-item"><span>火力</span><strong id="ls-stat-dmg">23</strong></span>
+              <span class="ls-pop-item"><span>射速</span><strong id="ls-stat-rate">4.8/s</strong></span>
+              <span class="ls-pop-item"><span>暴击</span><strong id="ls-stat-crit">5%</strong></span>
+              <span class="ls-pop-item"><span>移速</span><strong id="ls-stat-speed">305</strong></span>
+              <span class="ls-pop-item"><span>连锁</span><strong id="ls-stat-chain">x1</strong></span>
             </div>
           </div>
         </div>
@@ -340,6 +373,14 @@
         <div class="modal-panel compact-panel">
           <div class="modal-eyebrow">棱镜狂潮</div>
           <h2 class="modal-title">暂停</h2>
+          <div id="pause-stats-bar" class="pause-stats-bar" aria-label="当前实时战斗属性">
+            <div class="pause-stat-cell"><span>生命</span><strong id="pause-stat-hp">100 / 100</strong></div>
+            <div class="pause-stat-cell"><span>火力</span><strong id="pause-stat-dmg">23</strong></div>
+            <div class="pause-stat-cell"><span>射速</span><strong id="pause-stat-rate">4.8/s</strong></div>
+            <div class="pause-stat-cell"><span>暴击</span><strong id="pause-stat-crit">5%</strong></div>
+            <div class="pause-stat-cell"><span>移速</span><strong id="pause-stat-speed">305</strong></div>
+            <div class="pause-stat-cell"><span>连锁</span><strong id="pause-stat-chain">x1</strong></div>
+          </div>
           <div class="modal-btn-col">
             <button id="btn-resume" class="primary-btn" type="button">继续突围</button>
             <button id="btn-pause-autoaim" class="ghost-btn" type="button">瞄准模式：自动索敌 (R)</button>

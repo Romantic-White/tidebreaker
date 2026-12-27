@@ -4,6 +4,7 @@ import {
   MetaUpgradeId,
 } from '../config/metaUpgrades.ts';
 import { ThemePalette } from '../config/themes.ts';
+import { UPGRADE_MAP, UpgradeId } from '../config/upgrades.ts';
 import { VISUAL_INTENSITY_LABELS, VisualIntensity } from '../storage/records.ts';
 import { setRichText } from './richText.ts';
 import {
@@ -90,6 +91,7 @@ export function formatNumber(n: number): string {
 interface UpgradePillCache {
   readonly root: HTMLSpanElement;
   readonly dot: HTMLSpanElement;
+  readonly glyphEl: HTMLSpanElement;
   readonly nameEl: HTMLSpanElement;
   readonly lvEl: HTMLSpanElement;
   level: number;
@@ -131,10 +133,35 @@ export class HudController {
   private readonly chainFill = document.getElementById('hud-chain-fill')!;
   private readonly killsEl = document.getElementById('hud-kills')!;
   private readonly btnAutoAim = document.getElementById('btn-autoaim')!;
+  private readonly btnAutoAimLabel = document.getElementById('btn-autoaim-label');
   private readonly btnOverdrive = document.getElementById('btn-overdrive')!;
   private readonly btnTheme = document.getElementById('btn-theme')!;
   private readonly btnVfxIntensity = document.getElementById('btn-vfx-intensity')!;
   private readonly btnMute = document.getElementById('btn-mute')!;
+
+  // Mobile Top Vitals / Compact Skills / Landscape Stats Popover
+  private readonly mobileHpBlockEl = document.getElementById('hud-mobile-hp');
+  private readonly mobileHpTextEl = document.getElementById('hud-mobile-hp-text');
+  private readonly mobileHpRegenEl = document.getElementById('hud-mobile-hp-regen');
+  private readonly mobileHpGhostEl = document.getElementById('hud-mobile-hp-ghost');
+  private readonly mobileHpFillEl = document.getElementById('hud-mobile-hp-fill');
+  private readonly mobileSkillsEl = document.getElementById('hud-mobile-skills');
+  private readonly btnLandscapeStats = document.getElementById('btn-landscape-stats');
+  private readonly lsInlineSummaryEl = document.getElementById('ls-inline-summary');
+  private readonly lsPopoverEl = document.getElementById('landscape-stats-popover');
+  private readonly lsStatDmgEl = document.getElementById('ls-stat-dmg');
+  private readonly lsStatRateEl = document.getElementById('ls-stat-rate');
+  private readonly lsStatCritEl = document.getElementById('ls-stat-crit');
+  private readonly lsStatSpeedEl = document.getElementById('ls-stat-speed');
+  private readonly lsStatChainEl = document.getElementById('ls-stat-chain');
+
+  // Pause Menu Live Combat Stats Summary
+  private readonly pauseStatHpEl = document.getElementById('pause-stat-hp');
+  private readonly pauseStatDmgEl = document.getElementById('pause-stat-dmg');
+  private readonly pauseStatRateEl = document.getElementById('pause-stat-rate');
+  private readonly pauseStatCritEl = document.getElementById('pause-stat-crit');
+  private readonly pauseStatSpeedEl = document.getElementById('pause-stat-speed');
+  private readonly pauseStatChainEl = document.getElementById('pause-stat-chain');
 
   // Floating Banner
   private readonly bannerEl = document.getElementById('event-banner')!;
@@ -215,6 +242,7 @@ export class HudController {
   private lastStatCrit = '';
   private lastStatSpeed = '';
   private lastStatChain = '';
+  private lastLsInlineSummary = '';
 
   private lastThemeName = '';
   private lastMuted: boolean | null = null;
@@ -222,8 +250,20 @@ export class HudController {
   private lastVisualIntensity: VisualIntensity | null = null;
 
   private readonly upgradePills = new Map<string, UpgradePillCache>();
+  private readonly mobileUpgradePills = new Map<string, UpgradePillCache>();
   private lastBuildStripVisible = false;
   private lastActiveUpgradeCount = 0;
+
+  constructor() {
+    this.btnLandscapeStats?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.lsPopoverEl || !this.btnLandscapeStats) return;
+      const opening = this.lsPopoverEl.classList.contains('hidden');
+      this.lsPopoverEl.classList.toggle('hidden', !opening);
+      this.btnLandscapeStats.classList.toggle('active', opening);
+      this.btnLandscapeStats.setAttribute('aria-expanded', String(opening));
+    });
+  }
 
   reset(): void {
     this.bossGhostPct = 100;
@@ -233,6 +273,13 @@ export class HudController {
     this.lastRawHp = -1;
     this.hpHitFlashTimer = 0;
     this.hpBlockEl.classList.remove('hit-flash');
+    this.mobileHpBlockEl?.classList.remove('hit-flash', 'low');
+    this.mobileHpFillEl?.classList.remove('low');
+    if (this.lsPopoverEl && this.btnLandscapeStats) {
+      this.lsPopoverEl.classList.add('hidden');
+      this.btnLandscapeStats.classList.remove('active');
+      this.btnLandscapeStats.setAttribute('aria-expanded', 'false');
+    }
     this.lastBossId = '';
     this.lastBossActive = false;
     this.bossWrap.classList.add('hidden');
@@ -301,7 +348,11 @@ export class HudController {
   syncAutoAim(enabled: boolean): void {
     if (enabled === this.lastAutoAim) return;
     this.lastAutoAim = enabled;
-    this.btnAutoAim.textContent = enabled ? '自瞄 · R' : '手瞄 · R';
+    if (this.btnAutoAimLabel) {
+      this.btnAutoAimLabel.textContent = enabled ? '自瞄' : '手瞄';
+    } else {
+      this.btnAutoAim.textContent = enabled ? '自瞄 · R' : '手瞄 · R';
+    }
     this.btnAutoAim.classList.toggle('active', enabled);
     this.btnAutoAim.setAttribute(
       'data-tip',
@@ -536,6 +587,8 @@ export class HudController {
     if (hpStr !== this.lastHpStr) {
       this.lastHpStr = hpStr;
       this.hpTextEl.textContent = hpStr;
+      if (this.mobileHpTextEl) this.mobileHpTextEl.textContent = hpStr;
+      if (this.pauseStatHpEl) this.pauseStatHpEl.textContent = hpStr;
     }
 
     const regen = snapshot.hpRegen ?? 0;
@@ -544,13 +597,19 @@ export class HudController {
       this.lastHpRegenStr = regenStr;
       this.hpRegenEl.textContent = regenStr;
       this.hpRegenEl.classList.toggle('hidden', regenStr.length === 0);
+      if (this.mobileHpRegenEl) {
+        this.mobileHpRegenEl.textContent = regenStr;
+        this.mobileHpRegenEl.classList.toggle('hidden', regenStr.length === 0);
+      }
     }
 
     const hpPct = Math.max(0, Math.min(100, (snapshot.hp / maxHp) * 100));
     const hpPctRounded = Math.round(hpPct * 10) / 10;
     if (hpPctRounded !== this.lastHpPct) {
       this.lastHpPct = hpPctRounded;
-      this.hpFillEl.style.width = `${hpPctRounded}%`;
+      const widthStr = `${hpPctRounded}%`;
+      this.hpFillEl.style.width = widthStr;
+      if (this.mobileHpFillEl) this.mobileHpFillEl.style.width = widthStr;
     }
 
     if (this.hpGhostPct < hpPct) {
@@ -561,7 +620,9 @@ export class HudController {
     const hpGhostTenths = Math.round(this.hpGhostPct * 10);
     if (hpGhostTenths !== this.lastHpGhostTenths) {
       this.lastHpGhostTenths = hpGhostTenths;
-      this.hpGhostEl.style.width = `${(hpGhostTenths / 10).toFixed(1)}%`;
+      const ghostStr = `${(hpGhostTenths / 10).toFixed(1)}%`;
+      this.hpGhostEl.style.width = ghostStr;
+      if (this.mobileHpGhostEl) this.mobileHpGhostEl.style.width = ghostStr;
     }
 
     const hpLow = hpPct <= 30 && snapshot.hp > 0;
@@ -569,6 +630,8 @@ export class HudController {
       this.lastHpLow = hpLow;
       this.hpFillEl.classList.toggle('low', hpLow);
       this.hpBlockEl.classList.toggle('low', hpLow);
+      this.mobileHpFillEl?.classList.toggle('low', hpLow);
+      this.mobileHpBlockEl?.classList.toggle('low', hpLow);
       this.vignetteEl.classList.toggle('active', hpLow);
     }
 
@@ -576,6 +639,7 @@ export class HudController {
     if (this.lastRawHp > 0 && snapshot.hp < this.lastRawHp - 0.1) {
       this.hpHitFlashTimer = 0.36;
       this.hpBlockEl.classList.add('hit-flash');
+      this.mobileHpBlockEl?.classList.add('hit-flash');
     }
     this.lastRawHp = snapshot.hp;
     if (this.hpHitFlashTimer > 0) {
@@ -583,6 +647,7 @@ export class HudController {
       if (this.hpHitFlashTimer <= 0) {
         this.hpHitFlashTimer = 0;
         this.hpBlockEl.classList.remove('hit-flash');
+        this.mobileHpBlockEl?.classList.remove('hit-flash');
       }
     }
 
@@ -667,22 +732,92 @@ export class HudController {
     if (dmgStr !== this.lastStatDmg) {
       this.lastStatDmg = dmgStr;
       this.statDmgEl.textContent = dmgStr;
+      if (this.lsStatDmgEl) this.lsStatDmgEl.textContent = dmgStr;
+      if (this.pauseStatDmgEl) this.pauseStatDmgEl.textContent = dmgStr;
     }
     if (rateStr !== this.lastStatRate) {
       this.lastStatRate = rateStr;
       this.statRateEl.textContent = rateStr;
+      if (this.lsStatRateEl) this.lsStatRateEl.textContent = rateStr;
+      if (this.pauseStatRateEl) this.pauseStatRateEl.textContent = rateStr;
     }
     if (critStr !== this.lastStatCrit) {
       this.lastStatCrit = critStr;
       this.statCritEl.textContent = critStr;
+      if (this.lsStatCritEl) this.lsStatCritEl.textContent = critStr;
+      if (this.pauseStatCritEl) this.pauseStatCritEl.textContent = critStr;
     }
     if (speedStr !== this.lastStatSpeed) {
       this.lastStatSpeed = speedStr;
       this.statSpeedEl.textContent = speedStr;
+      if (this.lsStatSpeedEl) this.lsStatSpeedEl.textContent = speedStr;
+      if (this.pauseStatSpeedEl) this.pauseStatSpeedEl.textContent = speedStr;
     }
     if (chainStr !== this.lastStatChain) {
       this.lastStatChain = chainStr;
       this.statChainEl.textContent = chainStr;
+      if (this.lsStatChainEl) this.lsStatChainEl.textContent = chainStr;
+      if (this.pauseStatChainEl) this.pauseStatChainEl.textContent = chainStr;
+    }
+
+    if (this.lsInlineSummaryEl) {
+      const summary = `火${Math.round(damage)} 速${fireRate.toFixed(1)} 暴${critStr} 连${chainStr}`;
+      if (summary !== this.lastLsInlineSummary) {
+        this.lastLsInlineSummary = summary;
+        this.lsInlineSummaryEl.textContent = summary;
+      }
+    }
+  }
+
+  private syncUpgradePillContainer(
+    container: HTMLElement,
+    cacheMap: Map<string, UpgradePillCache>,
+    upgrades: readonly HudActiveUpgrade[],
+  ): void {
+    const activeIds = new Set<string>();
+    for (let i = 0; i < upgrades.length; i++) {
+      const u = upgrades[i];
+      if (u.level <= 0) continue;
+      activeIds.add(u.id);
+
+      let pill = cacheMap.get(u.id);
+      if (!pill) {
+        const root = document.createElement('span');
+        root.className = 'upgrade-pill';
+        const dot = document.createElement('span');
+        dot.className = 'upgrade-pill-dot';
+        const glyphEl = document.createElement('span');
+        glyphEl.className = 'upgrade-pill-glyph';
+        glyphEl.textContent = UPGRADE_MAP[u.id as UpgradeId]?.glyph ?? '◈';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'upgrade-pill-name';
+        const lvEl = document.createElement('span');
+        lvEl.className = 'upgrade-pill-lv';
+        root.append(dot, glyphEl, nameEl, lvEl);
+        container.appendChild(root);
+        pill = { root, dot, glyphEl, nameEl, lvEl, level: -1, name: '', color: '' };
+        cacheMap.set(u.id, pill);
+      }
+
+      if (pill.color !== u.color) {
+        pill.color = u.color;
+        pill.root.style.setProperty('--pill-color', u.color);
+      }
+      if (pill.name !== u.name) {
+        pill.name = u.name;
+        pill.nameEl.textContent = u.name;
+      }
+      if (pill.level !== u.level) {
+        pill.level = u.level;
+        pill.lvEl.textContent = `Lv.${u.level}`;
+      }
+    }
+
+    for (const [id, pill] of cacheMap) {
+      if (!activeIds.has(id)) {
+        pill.root.remove();
+        cacheMap.delete(id);
+      }
     }
   }
 
@@ -712,51 +847,12 @@ export class HudController {
     if (shouldShow !== this.lastBuildStripVisible) {
       this.lastBuildStripVisible = shouldShow;
       this.buildStripEl.classList.toggle('hidden', !shouldShow);
+      this.mobileSkillsEl?.classList.toggle('hidden', !shouldShow);
     }
 
-    // Track which IDs remain present
-    const activeIds = new Set<string>();
-    for (let i = 0; i < upgrades.length; i++) {
-      const u = upgrades[i];
-      if (u.level <= 0) continue;
-      activeIds.add(u.id);
-
-      let pill = this.upgradePills.get(u.id);
-      if (!pill) {
-        const root = document.createElement('span');
-        root.className = 'upgrade-pill';
-        const dot = document.createElement('span');
-        dot.className = 'upgrade-pill-dot';
-        const nameEl = document.createElement('span');
-        nameEl.className = 'upgrade-pill-name';
-        const lvEl = document.createElement('span');
-        lvEl.className = 'upgrade-pill-lv';
-        root.append(dot, nameEl, lvEl);
-        this.buildStripEl.appendChild(root);
-        pill = { root, dot, nameEl, lvEl, level: -1, name: '', color: '' };
-        this.upgradePills.set(u.id, pill);
-      }
-
-      if (pill.color !== u.color) {
-        pill.color = u.color;
-        pill.root.style.setProperty('--pill-color', u.color);
-      }
-      if (pill.name !== u.name) {
-        pill.name = u.name;
-        pill.nameEl.textContent = u.name;
-      }
-      if (pill.level !== u.level) {
-        pill.level = u.level;
-        pill.lvEl.textContent = `Lv.${u.level}`;
-      }
-    }
-
-    // Remove pills no longer active (e.g. after starting a fresh run)
-    for (const [id, pill] of this.upgradePills) {
-      if (!activeIds.has(id)) {
-        pill.root.remove();
-        this.upgradePills.delete(id);
-      }
+    this.syncUpgradePillContainer(this.buildStripEl, this.upgradePills, upgrades);
+    if (this.mobileSkillsEl) {
+      this.syncUpgradePillContainer(this.mobileSkillsEl, this.mobileUpgradePills, upgrades);
     }
   }
 }

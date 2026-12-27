@@ -23,6 +23,7 @@
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html,
@@ -31,9 +32,8 @@ body,
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
-  height: 100vh;
   height: 100dvh;
+  min-height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -42,6 +42,9 @@ body,
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #game-canvas {
@@ -103,11 +106,94 @@ body,
 
 .hud-top {
   position: relative;
-  z-index: 2;
+  z-index: 14;
+  pointer-events: none;
   display: grid;
   grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr);
   align-items: start;
   gap: 12px;
+}
+
+.hud-top-left {
+  grid-area: auto;
+}
+
+.hud-top-center {
+  grid-area: auto;
+}
+
+.hud-top-right {
+  grid-area: auto;
+}
+
+/* Mobile-only HUD elements: strictly hidden on Desktop */
+.mobile-hp-block,
+.mobile-skills-strip,
+.landscape-stats-wrap {
+  display: none;
+}
+
+.upgrade-pill-glyph {
+  display: none;
+  color: var(--pill-color, var(--accent));
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* Live Combat Stats Summary inside Pause Modal (All Screen Sizes) */
+.pause-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pause-stat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pause-stat-cell span {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.pause-stat-cell strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Explicit tabular-nums across all dynamic numeric HUD readouts */
+.lv-label,
+.shards-pill,
+.swarm-badge,
+.wave-label,
+.timer-label,
+.boss-eta-pill,
+.boss-bar-hp,
+.chain-label,
+.kills-label,
+.hp-text,
+.hp-regen,
+.mobile-hp-text,
+.stat-chip strong,
+.upgrade-pill-lv,
+.ls-inline-summary,
+.ls-pop-item strong {
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-group {
@@ -986,7 +1072,7 @@ body,
 .title-card,
 .modal-panel {
   width: min(740px, 100%);
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   padding: 28px 30px;
   border-radius: 16px;
@@ -3171,86 +3257,226 @@ body.touch-active .touch-layer {
 
   @media (max-width: 640px) {
     .hud {
-      padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
+      padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) max(12px, var(--safe-bottom)) calc(8px + var(--safe-left));
     }
     .hud-top {
       grid-template-columns: 1fr auto;
-      grid-template-rows: auto auto;
-      row-gap: 6px;
+      grid-template-rows: auto auto auto auto;
+      grid-template-areas:
+        'left right'
+        'center center'
+        'mhp mhp'
+        'mskills mskills';
+      row-gap: 5px;
       column-gap: 8px;
       align-items: center;
     }
     .hud-top-left {
-      grid-column: 1;
-      grid-row: 1;
+      grid-area: left;
       min-width: 0;
     }
     .hud-top-right {
-      grid-column: 2;
-      grid-row: 1;
+      grid-area: right;
       justify-self: end;
       min-width: 0;
     }
     .hud-top-center {
-      grid-column: 1 / -1;
-      grid-row: 2;
+      grid-area: center;
       justify-self: center;
       min-width: 0;
       width: auto;
+      gap: 6px;
     }
     .lv-row {
-      gap: 4px;
+      gap: 5px;
     }
     .lv-label {
-      font-size: 11px;
+      font-size: 11.5px;
       white-space: nowrap;
     }
     .xp-track {
-      width: 46px;
+      width: 58px;
     }
     .swarm-badge {
       display: none;
     }
     .shards-pill {
       white-space: nowrap;
-      padding: 2px 6px;
-      font-size: 10px;
+      padding: 2px 7px;
+      font-size: 10.5px;
     }
-    .wave-pill {
-      padding: 5px 10px;
+    .wave-hud-block {
+      padding: 4px 10px 5px;
+      max-width: calc(100vw - 16px);
+      gap: 4px;
     }
     .wave-row {
       font-size: 11.5px;
       flex-wrap: nowrap;
       white-space: nowrap;
+      gap: 5px;
+    }
+    .wave-label {
+      font-size: 13px;
+    }
+    .timer-label {
+      font-size: 12px;
     }
     .boss-eta-pill {
       font-size: 9.5px;
-      padding: 1px 5px;
+      padding: 1px 6px;
     }
     .wave-track {
-      width: min(30vw, 112px);
+      width: min(52vw, 176px);
     }
-    /* Chain is already shown in the bottom telemetry bar; hiding redundant top-right stats guarantees Pause button stays inside 390px */
-    .right-top-row {
+    /* Portrait Top-Right: ONLY 2 generous >=40px tap targets (自瞄 + 暂停); tuck 画面/声 into Pause Menu */
+    .right-top-row,
+    #btn-overdrive,
+    #btn-theme,
+    #btn-vfx-intensity,
+    #btn-hud-settings,
+    #btn-mute {
       display: none;
     }
-    #btn-vfx-intensity {
+    .hud-key-hint {
       display: none;
     }
     .right-btn-row {
-      gap: 4px;
+      gap: 6px;
       flex-wrap: nowrap;
     }
-    .hud-btn {
-      padding: 4px 7px;
-      font-size: 10.5px;
-      min-height: 30px;
-      white-space: nowrap;
+    #btn-autoaim {
+      min-height: 40px;
+      min-width: 56px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      border-radius: 10px;
     }
-    .wave-hud-block {
-      padding: 5px 10px 6px;
+    #btn-pause {
+      min-width: 40px;
+      min-height: 40px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      font-size: 13px;
+      border-radius: 10px;
+    }
+
+    /* Portrait Top-Center HP Bar directly underneath Wave bar */
+    .mobile-hp-block {
+      grid-area: mhp;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      justify-self: center;
+      width: min(286px, calc(100vw - 24px));
+      padding: 4px 9px 5px;
+      border-radius: 10px;
+      background: rgba(4, 13, 20, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .mobile-hp-block.hit-flash {
+      border-color: rgba(255, 72, 108, 0.98);
+      background: rgba(96, 12, 28, 0.62);
+      box-shadow: 0 0 18px rgba(255, 48, 88, 0.8);
+    }
+    .mobile-hp-block.low {
+      border-color: rgba(255, 58, 96, 0.92);
+      box-shadow: 0 0 16px rgba(255, 46, 86, 0.58);
+      animation: hp-danger-pulse 0.95s ease-in-out infinite;
+    }
+    .mobile-hp-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .mobile-hp-text {
+      font-size: 12.5px;
+      font-weight: 900;
+      color: #ffffff;
+      letter-spacing: 0.03em;
+    }
+    .mobile-hp-track {
+      position: relative;
+      width: 100%;
+      height: 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+
+    /* Portrait Compact Skill Chips cleanly placed below Top HP Bar (zero bottom triple-stack) */
+    .mobile-skills-strip {
+      grid-area: mskills;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+      max-width: calc(100vw - 20px);
+    }
+    .mobile-skills-strip .upgrade-pill {
+      padding: 2px 6px;
+      font-size: 10px;
+      gap: 4px;
+    }
+    .mobile-skills-strip .upgrade-pill-dot {
+      width: 5px;
+      height: 5px;
+    }
+    .mobile-skills-strip .upgrade-pill-lv {
+      font-size: 10px;
+    }
+
+    /* Portrait Bottom Zone: ONLY slim 5-stat strip (HP & skills moved to Top; joystick left, buttons right) */
+    #hud-build-strip,
+    .player-command-bar {
+      display: none;
+    }
+    .hud-bottom {
+      padding-bottom: 0;
+    }
+    .hud-bottom-dock {
       max-width: calc(100vw - 16px);
+      gap: 0;
+    }
+    .stats-telemetry-strip {
+      flex-wrap: nowrap;
+      gap: 5px;
+      padding: 4px 10px;
+      font-size: 10px;
+      white-space: nowrap;
+      max-width: calc(100vw - 16px);
+    }
+    .stats-telemetry-strip .stat-chip {
+      gap: 3px;
+    }
+    .stats-telemetry-strip .stat-k {
+      font-size: 9.5px;
+    }
+    .stats-telemetry-strip .stat-chip strong {
+      font-size: 10.5px;
+    }
+    .stats-telemetry-strip .stat-sep {
+      height: 9px;
+    }
+
+    /* Lift Portrait joystick & circular action buttons cleanly above the slim bottom 5-stat strip */
+    .touch-stick-zone {
+      top: calc(132px + var(--safe-top));
+      width: 54%;
+    }
+    .touch-stick-base {
+      left: calc(74px + var(--safe-left));
+      top: calc(100% - 118px - var(--safe-bottom));
+    }
+    .touch-actions {
+      right: calc(14px + var(--safe-right));
+      bottom: calc(54px + var(--safe-bottom));
+      gap: 12px;
     }
   }
 
@@ -4519,7 +4745,7 @@ body.touch-active .touch-layer {
     text-overflow: ellipsis;
   }
   .event-banner {
-    top: calc(124px + var(--safe-top));
+    top: calc(174px + var(--safe-top));
     width: max-content;
     max-width: calc(100vw - 24px);
     padding: 9px 14px;
@@ -4536,7 +4762,7 @@ body.touch-active .touch-layer {
     font-size: 11px;
   }
   .codex-toast-stack {
-    top: calc(114px + var(--safe-top));
+    top: calc(168px + var(--safe-top));
     left: calc(10px + var(--safe-left));
     right: calc(10px + var(--safe-right));
     align-items: center;
@@ -4739,82 +4965,347 @@ body.touch-active .touch-layer {
   }
 }
 
-/* Mobile Landscape Adaptation (e.g. 844×390 & <=500px height) */
-@media (max-height: 520px) {
+/* ==================== Mobile Landscape 4-Corner Open-Center Combat HUD (e.g. 844×390, 740×360, 915×412) ==================== */
+@media (orientation: landscape) and (max-height: 540px) {
   .hud {
-    padding: calc(5px + var(--safe-top)) calc(12px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right)) max(8px, var(--safe-bottom)) calc(12px + var(--safe-left));
   }
   .hud-top {
+    grid-template-columns: minmax(168px, 232px) 1fr auto;
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas:
+      'left center right'
+      'mhp center right'
+      'mskills center right'
+      'mstats center right';
+    align-items: start;
+    row-gap: 4px;
+    column-gap: 10px;
+  }
+  .hud-top-left {
+    grid-area: left;
+    gap: 3px;
+    min-width: 0;
+  }
+  .hud-top-center {
+    grid-area: center;
+    justify-self: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .hud-top-right {
+    grid-area: right;
+    justify-self: end;
+    min-width: 0;
+  }
+
+  /* Top-Left: LV + XP + Shards */
+  .lv-row {
     gap: 6px;
   }
-  #btn-overdrive,
-  #btn-theme,
-  #btn-vfx-intensity {
+  .lv-label {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .xp-track {
+    width: 72px;
+    height: 5px;
+  }
+  .sub-stat {
+    gap: 5px;
+  }
+  .shards-pill {
+    padding: 1px 7px;
+    font-size: 10.5px;
+  }
+  .swarm-badge {
     display: none;
   }
-  .right-top-row {
+
+  /* Top-Left Row 2: Compact HP 100/100 bar */
+  .mobile-hp-block {
+    grid-area: mhp;
+    justify-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    max-width: 214px;
+    padding: 3px 8px 4px;
+    border-radius: 8px;
+    background: rgba(4, 13, 20, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .mobile-hp-block.hit-flash {
+    border-color: rgba(255, 72, 108, 0.98);
+    background: rgba(96, 12, 28, 0.62);
+    box-shadow: 0 0 16px rgba(255, 48, 88, 0.8);
+  }
+  .mobile-hp-block.low {
+    border-color: rgba(255, 58, 96, 0.92);
+    box-shadow: 0 0 14px rgba(255, 46, 86, 0.58);
+    animation: hp-danger-pulse 0.95s ease-in-out infinite;
+  }
+  .mobile-hp-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .mobile-hp-block .hp-tag {
+    font-size: 9.5px;
+  }
+  .mobile-hp-text {
+    font-size: 11.5px;
+    font-weight: 900;
+    color: #ffffff;
+  }
+  .mobile-hp-block .hp-regen {
+    font-size: 9.5px;
+  }
+  .mobile-hp-track {
+    position: relative;
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+  }
+
+  /* Top-Left Row 3: Compact icon-only skill chips (glyph + Lv.1, hiding verbose Chinese names) */
+  .mobile-skills-strip {
+    grid-area: mskills;
+    justify-self: start;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 3px;
+    max-width: 224px;
+  }
+  .mobile-skills-strip .upgrade-pill {
+    padding: 2px 5px;
+    gap: 3px;
+    font-size: 10px;
+    border-radius: 7px;
+  }
+  .mobile-skills-strip .upgrade-pill-dot,
+  .mobile-skills-strip .upgrade-pill-name {
     display: none;
   }
+  .mobile-skills-strip .upgrade-pill-glyph {
+    display: inline;
+  }
+  .mobile-skills-strip .upgrade-pill-lv {
+    font-size: 9.5px;
+  }
+
+  /* Top-Left Row 4: Compact live stats toggle chip + expandable popover (Stats NEVER lost in landscape!) */
+  .landscape-stats-wrap {
+    grid-area: mstats;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    position: relative;
+    pointer-events: auto;
+  }
+  .landscape-stats-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    min-height: 24px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(4, 13, 22, 0.78);
+    color: var(--text);
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+    max-width: 228px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .landscape-stats-btn.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, rgba(4, 13, 22, 0.9));
+    box-shadow: 0 0 12px var(--glow);
+  }
+  .ls-tag {
+    color: var(--accent);
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+  .ls-inline-summary {
+    color: rgba(235, 255, 253, 0.9);
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .landscape-stats-popover {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: rgba(4, 14, 24, 0.92);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(10px);
+    min-width: 176px;
+  }
+  .ls-pop-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .ls-pop-item span {
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .ls-pop-item strong {
+    color: var(--accent-2);
+    font-weight: 800;
+  }
+
+  /* Top-Center: Compact Wave + Slim Bar + Anomaly */
   .wave-hud-block {
-    padding: 4px 10px 5px;
+    padding: 4px 11px 5px;
+    gap: 3px;
+  }
+  .wave-row {
+    gap: 5px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .wave-label {
+    font-size: 13px;
+  }
+  .timer-label {
+    font-size: 12px;
+  }
+  .boss-eta-pill {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+  .wave-track {
+    width: min(30vw, 176px);
+    height: 4px;
   }
   .anomaly-pill {
     margin-top: 2px;
     font-size: 10px;
     padding: 1px 8px;
   }
-  .event-banner {
-    top: calc(74px + var(--safe-top));
-    max-width: min(86vw, 460px);
-    padding: 7px 16px;
+  .boss-bar-wrap {
+    width: min(50vw, 350px);
+    padding: 5px 10px 6px;
   }
-  .event-banner-title {
-    font-size: 15px;
+  .boss-bar-title {
+    font-size: 12px;
   }
-  .event-banner-sub {
+  .boss-bar-hp {
     font-size: 11px;
   }
+  .boss-bar-track {
+    height: 10px;
+  }
+
+  /* Top-Right: ONLY 2 clean >=40×40px touch targets (自瞄 + 暂停); tuck 画面/声 into Pause Menu */
+  .right-top-row,
+  #btn-overdrive,
+  #btn-theme,
+  #btn-vfx-intensity,
+  #btn-hud-settings,
+  #btn-mute {
+    display: none;
+  }
+  .hud-key-hint {
+    display: none;
+  }
+  .right-btn-row {
+    gap: 7px;
+    flex-wrap: nowrap;
+  }
+  #btn-autoaim {
+    min-height: 40px;
+    min-width: 58px;
+    padding: 0 13px;
+    font-size: 12.5px;
+    border-radius: 10px;
+  }
+  #btn-pause {
+    min-width: 40px;
+    min-height: 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  /* Bottom-Center: COMPLETELY EMPTY & UNOBSTRUCTED in Mobile Landscape! */
+  .hud-bottom {
+    display: none;
+  }
+
+  /* Banners & Codex Toasts stay slim near Top-Center/Top-Right without blocking combat */
+  .event-banner {
+    top: calc(62px + var(--safe-top));
+    max-width: min(62vw, 400px);
+    padding: 6px 14px;
+  }
+  .event-banner-eyebrow {
+    font-size: 9.5px;
+  }
+  .event-banner-title {
+    font-size: 14px;
+  }
+  .event-banner-sub {
+    font-size: 10.5px;
+  }
   .codex-toast-stack {
-    top: calc(50px + var(--safe-top));
+    top: calc(54px + var(--safe-top));
+    left: auto;
     right: calc(12px + var(--safe-right));
+    align-items: flex-end;
   }
   .codex-toast {
     padding: 5px 10px;
     font-size: 11px;
   }
-  .boss-bar-wrap {
-    width: min(62vw, 380px);
-    padding: 5px 10px 6px;
-  }
-  .hud-bottom-dock {
-    gap: 3px;
-  }
-  .stats-telemetry-strip {
-    display: none;
-  }
-  .player-command-bar {
-    padding: 5px 10px;
-  }
-  .wing-command {
-    display: none;
-  }
-  .hp-command-block {
-    width: min(44vw, 220px);
-  }
+
+  /* Bottom-Left Joystick & Bottom-Right Action Buttons with Safe-Area Clearance */
   .touch-stick-zone {
-    top: calc(52px + var(--safe-top));
-    width: 48%;
+    top: calc(126px + var(--safe-top));
+    width: 44%;
   }
   .touch-stick-base {
-    top: calc(100% - 88px - var(--safe-bottom));
+    width: 106px;
+    height: 106px;
+    margin-left: -53px;
+    margin-top: -53px;
+    left: calc(74px + var(--safe-left));
+    top: calc(100% - 76px - var(--safe-bottom));
   }
   .touch-actions {
     right: calc(16px + var(--safe-right));
-    bottom: calc(16px + var(--safe-bottom));
+    bottom: max(14px, var(--safe-bottom));
     flex-direction: row;
     align-items: flex-end;
     gap: 12px;
   }
+
+  /* Landscape Modals stay cleanly scrollable */
   .overlay {
     padding: calc(8px + var(--safe-top)) calc(14px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(14px + var(--safe-left));
     overflow-y: auto;
@@ -4853,5 +5344,37 @@ body.touch-active .touch-layer {
   .draft-bullet-item {
     font-size: 11px;
     line-height: 1.45;
+  }
+
+  /* Landscape Pause Modal: 1-row 6-col stats + 2-col action grid fits cleanly inside 390px height */
+  #overlay-pause {
+    align-items: center;
+  }
+  #overlay-pause .modal-panel.compact-panel {
+    width: min(640px, calc(100vw - 28px - var(--safe-left) - var(--safe-right)));
+    padding: 12px 16px 14px;
+  }
+  #overlay-pause .modal-title {
+    font-size: 20px;
+    margin: 2px 0 8px;
+  }
+  #overlay-pause .pause-stats-bar {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+    margin-bottom: 10px;
+    padding: 6px 8px;
+  }
+  #overlay-pause .pause-stat-cell {
+    padding: 3px 2px;
+  }
+  #overlay-pause .modal-btn-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  #overlay-pause .modal-btn-col > button {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
   }
 }
