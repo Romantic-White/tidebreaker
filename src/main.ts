@@ -80,7 +80,6 @@ import { SettingsModal, SettingsTabId } from './ui/settingsModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 import {
   isFullscreenActive,
-  isFullscreenSupported,
   onFullscreenChange,
   renderFullscreenIcon,
   toggleFullscreen,
@@ -879,10 +878,8 @@ function main(): void {
   ].filter((el): el is HTMLButtonElement => el !== null);
 
   function syncFullscreenButtons(active: boolean): void {
-    const supported = isFullscreenSupported();
     for (const btn of fsButtons) {
-      btn.classList.toggle('hidden', !supported);
-      if (!supported) continue;
+      btn.classList.remove('hidden');
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
       btn.setAttribute('aria-label', active ? '退出全屏' : '进入全屏');
@@ -897,7 +894,12 @@ function main(): void {
   for (const btn of fsButtons) {
     btn.addEventListener('click', () => {
       audio.unlock();
-      void toggleFullscreen().then((active) => syncFullscreenButtons(active));
+      void toggleFullscreen().then((res) => {
+        syncFullscreenButtons(res === 'entered');
+        if (res === 'unsupported') {
+          showToast('当前内置浏览器不支持全屏，请用系统 Edge/Chrome 打开或添加到主屏幕');
+        }
+      });
     });
   }
   onFullscreenChange((active) => {
