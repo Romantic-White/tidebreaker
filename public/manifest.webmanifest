@@ -1,0 +1,31 @@
+{
+  "name": "棱镜狂潮 · Prism Surge",
+  "short_name": "棱镜狂潮",
+  "description": "纯 WebGL2 万级几何弹幕割草与肉鸽动作射击游戏",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#040b14",
+  "theme_color": "#040b14",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

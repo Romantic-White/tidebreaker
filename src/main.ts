@@ -78,6 +78,13 @@ import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { setRichText } from './ui/richText.ts';
 import { SettingsModal, SettingsTabId } from './ui/settingsModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  onFullscreenChange,
+  renderFullscreenIcon,
+  toggleFullscreen,
+} from './utils/fullscreen.ts';
 
 function main(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -649,7 +656,14 @@ function main(): void {
 
   function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
-    draftEyebrow.textContent = `构筑升级 · 按 1 ~ ${choices.length} 或点击选择`;
+    draftEyebrow.textContent = '';
+    const kbdHintEl = document.createElement('span');
+    kbdHintEl.className = 'kbd-hint';
+    kbdHintEl.textContent = `构筑升级 · 按 1 ~ ${choices.length} 或点击选择`;
+    const touchHintEl = document.createElement('span');
+    touchHintEl.className = 'touch-hint';
+    touchHintEl.textContent = '构筑升级 · 点击选择强化';
+    draftEyebrow.append(kbdHintEl, touchHintEl);
     draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 棱镜协议`;
     draftCards.dataset.count = String(choices.length);
     draftPanel.classList.toggle('draft-panel-4', choices.length === 4);
@@ -856,6 +870,41 @@ function main(): void {
   document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => leaderboardModal.close());
 
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
+
+  // One-Tap Fullscreen buttons (auto-hidden on browsers without Fullscreen API)
+  const fsButtons = [
+    document.getElementById('btn-title-fullscreen'),
+    document.getElementById('btn-hud-fullscreen'),
+    document.getElementById('btn-pause-fullscreen'),
+  ].filter((el): el is HTMLButtonElement => el !== null);
+
+  function syncFullscreenButtons(active: boolean): void {
+    const supported = isFullscreenSupported();
+    for (const btn of fsButtons) {
+      btn.classList.toggle('hidden', !supported);
+      if (!supported) continue;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.setAttribute('aria-label', active ? '退出全屏' : '进入全屏');
+      btn.setAttribute('data-tip', active ? '退出全屏显示' : '一键进入全屏');
+      const iconEl = btn.querySelector('.fs-icon') as HTMLElement | null;
+      if (iconEl) renderFullscreenIcon(iconEl, active);
+      const labelEl = btn.querySelector('.fs-label') as HTMLElement | null;
+      if (labelEl) labelEl.textContent = active ? '退出全屏' : '全屏';
+    }
+  }
+
+  for (const btn of fsButtons) {
+    btn.addEventListener('click', () => {
+      audio.unlock();
+      void toggleFullscreen().then((active) => syncFullscreenButtons(active));
+    });
+  }
+  onFullscreenChange((active) => {
+    syncFullscreenButtons(active);
+    window.setTimeout(handleResize, 60);
+  });
+  syncFullscreenButtons(isFullscreenActive());
 
   document.getElementById('btn-autoaim')!.addEventListener('click', toggleAutoAim);
   btnPauseAutoAim.addEventListener('click', toggleAutoAim);
