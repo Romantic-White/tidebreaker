@@ -48,6 +48,8 @@ npm run build
 npm run preview
 ```
 
-## 开源协议
+## 版权声明
 
-基于 [MIT License](./LICENSE) 开源，作者 **Romantic-White**。
+本仓库仅用于在线试玩展示；游戏名称、玩法、文本、美术与代码版权归开发者所有，未经许可请勿用于商业用途。
+
+Copyright © 2026 Romantic-White. All Rights Reserved.
