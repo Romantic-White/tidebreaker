@@ -1,7 +1,11 @@
 import { SoundSynth } from '../audio/synth.ts';
 import { ThemePalette } from '../config/themes.ts';
 import { ExtendedBuildLevels } from '../config/upgrades.ts';
-import { getThemeOpticalTriad, sampleTriadColor } from '../render/vfxRendererExt.ts';
+import {
+  ELEMENTAL_PALETTES,
+  SPECTRUM_TRIAD,
+  sampleTriadColor,
+} from '../render/vfxRendererExt.ts';
 import { EnemyBulletPool } from './enemyProjectiles.ts';
 import {
   BULLET_NEEDLE,
@@ -1504,10 +1508,13 @@ export class VfxSystemManager {
   private turretOrbitBase = 0;
   private elapsedTime = 0;
 
-  // Per-frame rate limiters
+  // Per-frame rate limiters & Internal Cooldowns (ICDs)
   private splitsThisFrame = 0;
   private lightningChainsThisFrame = 0;
   private critSplashesThisFrame = 0;
+  private critStarburstIcd = 0;
+  private splitPrismIcd = 0;
+  private contagionDetonateIcd = 0;
   private lastVfxRippleAt = -10;
 
   // Pre-allocated scratch arrays (zero GC)
@@ -1573,6 +1580,9 @@ export class VfxSystemManager {
     this.splitsThisFrame = 0;
     this.lightningChainsThisFrame = 0;
     this.critSplashesThisFrame = 0;
+    this.critStarburstIcd = 0;
+    this.splitPrismIcd = 0;
+    this.contagionDetonateIcd = 0;
   }
 
   spawnPhotonWave(
@@ -1602,7 +1612,7 @@ export class VfxSystemManager {
   ): void {
     if (this.elapsedTime - this.lastVfxRippleAt < minInterval) return;
     this.lastVfxRippleAt = this.elapsedTime;
-    this.photonWaves.spawn(x, y, maxRadius * 0.92, Math.min(0.95, 0.48 + maxRadius / 820), r, g, b, 3.0);
+    this.photonWaves.spawn(x, y, maxRadius, Math.min(0.95, 0.48 + maxRadius / 820), r, g, b, 3.0);
     ctx.onSpaceRipple?.(x, y, maxRadius, strength, hue);
   }
 
@@ -1627,6 +1637,11 @@ export class VfxSystemManager {
     this.splitsThisFrame = 0;
     this.lightningChainsThisFrame = 0;
     this.critSplashesThisFrame = 0;
+    if (this.critStarburstIcd > 0) this.critStarburstIcd = Math.max(0, this.critStarburstIcd - dt);
+    if (this.splitPrismIcd > 0) this.splitPrismIcd = Math.max(0, this.splitPrismIcd - dt);
+    if (this.contagionDetonateIcd > 0) {
+      this.contagionDetonateIcd = Math.max(0, this.contagionDetonateIcd - dt);
+    }
 
     const amp = Math.max(0.5, ctx.vfxAmp);
     const build = ctx.build;
@@ -1714,9 +1729,12 @@ export class VfxSystemManager {
     const amp = Math.max(0.5, ctx.vfxAmp);
 
     // A. Crit Starburst Flare + AoE Star Shard Shower (+ Fusion 6: Annihilation Star)
-    if (isCrit) {
+    // Strictly gated by 0.18s ICD (max ~5/sec); AoE damage calls ctx.damageEnemy directly and never re-procs onBulletHit.
+    if (isCrit && this.critStarburstIcd <= 0) {
+      this.critStarburstIcd = 0.18;
       const lv = build.critStarburst;
       const isAnnih = build.fusionAnnihilationStar > 0;
+      const starCol = isAnnih ? ELEMENTAL_PALETTES.contagion.primary : ELEMENTAL_PALETTES.solar.primary;
       const starScale = (44 + lv * 14 + (isAnnih ? 24 : 0)) * Math.min(1.4, 0.85 + amp * 0.2);
       this.starbursts.spawn(
         x,
@@ -1724,9 +1742,9 @@ export class VfxSystemManager {
         starScale,
         dirAngle + Math.PI * 0.25,
         0.28 + lv * 0.03,
-        1.0,
-        isAnnih ? 0.42 : 0.92,
-        isAnnih ? 0.96 : 0.34,
+        starCol[0],
+        starCol[1],
+        starCol[2],
       );
 
       if (!ctx.isDemo && lv > 0) {
@@ -1735,10 +1753,11 @@ export class VfxSystemManager {
       }
 
       const shardCount = Math.min(14, Math.round((4 + lv * 2) * amp));
+      const secCol = isAnnih ? ELEMENTAL_PALETTES.contagion.secondary : ELEMENTAL_PALETTES.solar.secondary;
       for (let k = 0; k < shardCount; k++) {
         const a = (k / shardCount) * TWO_PI + (Math.random() - 0.5) * 0.22;
         const spd = 160 + Math.random() * 240;
-        const goldMix = (k & 1) === 0;
+        const alt = (k & 1) === 0;
         ctx.particles.spawn(
           x,
           y,
@@ -1748,11 +1767,11 @@ export class VfxSystemManager {
           (Math.random() - 0.5) * 14,
           4.5 + lv * 0.5,
           0.26 + Math.random() * 0.16,
-          1.0,
-          goldMix ? 0.88 : 0.45,
-          goldMix ? 0.28 : 0.95,
+          alt ? starCol[0] : secCol[0],
+          alt ? starCol[1] : secCol[1],
+          alt ? starCol[2] : secCol[2],
           0.98,
-          goldMix ? PARTICLE_SPARK : PARTICLE_SHARD,
+          alt ? PARTICLE_SPARK : PARTICLE_SHARD,
         );
       }
 
@@ -1767,9 +1786,9 @@ export class VfxSystemManager {
           splashRad,
           isAnnih ? 11 : 7,
           0.24,
-          1.0,
-          isAnnih ? 0.32 : 0.9,
-          isAnnih ? 0.92 : 0.35,
+          starCol[0],
+          starCol[1],
+          starCol[2],
           0.86,
         );
         this.damageInRadius(x, y, splashRad, splashDmg, false, 'critStarburst', enemyIdx, ctx, isAnnih);
@@ -1787,11 +1806,12 @@ export class VfxSystemManager {
       }
     }
 
-    // C. Split Prism Refracted Secondary Bolts
-    if (allowSplit && build.splitPrism > 0 && this.splitsThisFrame < MAX_SPLITS_PER_FRAME) {
+    // C. Split Prism Refracted Secondary Bolts (strict 0.14s ICD, split bolts never re-split)
+    if (allowSplit && build.splitPrism > 0 && this.splitPrismIcd <= 0 && this.splitsThisFrame < MAX_SPLITS_PER_FRAME) {
       const lv = build.splitPrism;
       const splitChance = Math.min(0.92, 0.38 + lv * 0.11 + (ctx.overdriveActive ? 0.15 : 0));
       if (Math.random() < splitChance) {
+        this.splitPrismIcd = 0.14;
         this.splitsThisFrame++;
         this.triggerSplitPrism(x, y, dirAngle, enemyIdx, lv, ctx, amp);
         if (!ctx.isDemo) ctx.audio?.playSplitBurst(x);
@@ -1805,18 +1825,22 @@ export class VfxSystemManager {
 
   /**
    * Fusion 6 (`fusionAnnihilationStar`): Contagion detonation triggers a secondary cascading Starburst Supernova!
+   * Strictly gated by 0.24s ICD and visual ripple matches exact AoE radius `rad`.
    */
   onContagionDetonate(x: number, y: number, ctx: VfxUpdateContext): void {
     if (ctx.build.fusionAnnihilationStar <= 0) return;
+    if (this.contagionDetonateIcd > 0) return;
     if (this.critSplashesThisFrame >= MAX_CRIT_SPLASHES_PER_FRAME) return;
+    this.contagionDetonateIcd = 0.24;
     this.critSplashesThisFrame++;
     const amp = Math.max(0.5, ctx.vfxAmp);
     const lv = Math.max(1, ctx.build.critStarburst);
     const rad = 96 + lv * 14;
     const dmg = (24 + lv * 9) * ctx.damageMult;
-    this.starbursts.spawn(x, y, 92 * amp, Math.random() * Math.PI, 0.34, 1.0, 0.42, 0.96);
-    ctx.shockwaves.spawn(x, y, 10, rad, 11, 0.28, 1.0, 0.84, 0.34, 0.92);
-    this.emitRateLimitedRipple(x, y, rad * 1.9, 0.72, 0.86, 1.0, 0.46, 0.94, ctx, 0.65);
+    const cP = ELEMENTAL_PALETTES.contagion.primary;
+    this.starbursts.spawn(x, y, 92 * amp, Math.random() * Math.PI, 0.34, cP[0], cP[1], cP[2]);
+    ctx.shockwaves.spawn(x, y, 10, rad, 11, 0.28, cP[0], cP[1], cP[2], 0.92);
+    this.emitRateLimitedRipple(x, y, rad, 0.72, 0.88, cP[0], cP[1], cP[2], ctx, 0.65);
     this.damageInRadius(x, y, rad, dmg, true, 'fusion', -1, ctx, false);
     if (!ctx.isDemo) ctx.audio?.playStarburstPop(x);
   }
@@ -1824,6 +1848,8 @@ export class VfxSystemManager {
   onPlayerDash(x: number, y: number, dirAngle: number, ctx: VfxUpdateContext): void {
     const build = ctx.build;
     const amp = Math.max(0.5, ctx.vfxAmp);
+    const solP = ELEMENTAL_PALETTES.solar.primary;
+    const solS = ELEMENTAL_PALETTES.solar.secondary;
 
     if (build.plasmaWake > 0) {
       const lv = build.plasmaWake;
@@ -1835,7 +1861,7 @@ export class VfxSystemManager {
         const back = k * 24;
         this.plasmaWake.spawn(x - cosA * back, y - sinA * back, rad - k * 4, 3.2 + lv * 0.6, dmg, 1);
       }
-      ctx.shockwaves.spawn(x, y, 10, 110 + lv * 14, 11, 0.28, 1.0, 0.56, 0.16, 0.88);
+      ctx.shockwaves.spawn(x, y, 10, rad, 11, 0.28, solP[0], solP[1], solP[2], 0.88);
       if (!ctx.isDemo) ctx.audio?.playMoltenSizzle(x);
     }
 
@@ -1853,9 +1879,9 @@ export class VfxSystemManager {
         isSolar ? 1.75 : 1.45,
         0.52 + lv * 0.04,
         dmg,
-        1.0,
-        isSolar ? 0.45 : 0.86,
-        isSolar ? 0.14 : 0.24,
+        isSolar ? solS[0] : solP[0],
+        isSolar ? solS[1] : solP[1],
+        isSolar ? solS[2] : solP[2],
         isSolar,
       );
       if (!ctx.isDemo) ctx.audio?.playCrescentSlash(x);
@@ -1869,20 +1895,20 @@ export class VfxSystemManager {
           1.25,
           0.38,
           dmg * 0.72,
-          1.0,
-          0.45,
-          0.85,
+          solS[0],
+          solS[1],
+          solS[2],
           isSolar,
         );
       }
     } else if (build.dashWave >= 2) {
       const dmg = (14 + build.dashWave * 6) * ctx.damageMult;
-      this.crescents.spawn(x, y, dirAngle, 560, 96, 1.25, 0.34, dmg, 0.32, 0.92, 1.0);
+      const blP = ELEMENTAL_PALETTES.blade.primary;
+      this.crescents.spawn(x, y, dirAngle, 560, 96, 1.25, 0.34, dmg, blP[0], blP[1], blP[2]);
     }
 
-    this.starbursts.spawn(x, y, 56 * amp, dirAngle, 0.24, 0.45, 0.95, 1.0);
     const swc = ctx.theme ? ctx.theme.playerTrim : ([0.42, 0.95, 1.0, 1.0] as const);
-    this.photonWaves.spawn(x, y, 220, 0.46, swc[0], swc[1], swc[2], 2.5);
+    this.starbursts.spawn(x, y, 56 * amp, dirAngle, 0.24, swc[0], swc[1], swc[2]);
   }
 
   onOverdrivePulse(x: number, y: number, ctx: VfxUpdateContext): void {
@@ -1893,11 +1919,8 @@ export class VfxSystemManager {
     const rad = 115 + build.supernovaSlash * 18 + build.overdrive * 12;
     const dmg = (30 + build.overdrive * 12 + build.supernovaSlash * 12) * ctx.damageMult;
     const aura = ctx.theme ? ctx.theme.overdriveAura : ([1.0, 0.34, 0.68, 1.0] as const);
-    const odTriad = getThemeOpticalTriad(ctx.theme);
-    // 3 staggered concentric harmonic wavefronts in the active theme's curated triad!
-    this.photonWaves.spawn(x, y, 620, 0.98, aura[0], aura[1], aura[2], 4.5);
-    this.photonWaves.spawn(x, y, 440, 0.74, odTriad.a[0], odTriad.a[1], odTriad.a[2], 3.5);
-    this.photonWaves.spawn(x, y, 290, 0.54, odTriad.b[0], odTriad.b[1], odTriad.b[2], 3.0);
+    const solP = ELEMENTAL_PALETTES.solar.primary;
+    const solS = ELEMENTAL_PALETTES.solar.secondary;
 
     for (let k = 0; k < count; k++) {
       const a = (k / count) * TWO_PI + this.elapsedTime * 0.4;
@@ -1911,20 +1934,20 @@ export class VfxSystemManager {
         1.35,
         0.56,
         dmg,
-        isAlt ? 1.0 : aura[0],
-        isAlt ? 0.88 : aura[1],
-        isAlt ? 0.32 : aura[2],
+        isAlt ? solP[0] : solS[0],
+        isAlt ? solP[1] : solS[1],
+        isAlt ? solP[2] : solS[2],
         isSolar,
       );
     }
 
-    this.starbursts.spawn(x, y, 165 * Math.min(1.4, 0.9 + amp * 0.2), 0, 0.46, 1.0, 0.92, 0.42);
+    this.starbursts.spawn(x, y, 145 * Math.min(1.4, 0.9 + amp * 0.2), 0, 0.44, solP[0], solP[1], solP[2]);
     this.starbursts.spawn(
       x,
       y,
-      128 * Math.min(1.4, 0.9 + amp * 0.2),
+      112 * Math.min(1.4, 0.9 + amp * 0.2),
       Math.PI * 0.25,
-      0.38,
+      0.36,
       aura[0],
       aura[1],
       aura[2],
@@ -1949,14 +1972,14 @@ export class VfxSystemManager {
   private updatePeriodicTriggers(dt: number, ctx: VfxUpdateContext, amp: number): void {
     const build = ctx.build;
     const p = ctx.player;
-    const odSpeed = ctx.overdriveActive ? 1.45 : 1.0;
+    const odSpeed = ctx.overdriveActive ? 1.35 : 1.0;
 
     // 1. Orbital Sweeping Lasers
     if (build.orbitalLaser > 0) {
       this.orbitalLaserTimer -= dt * odSpeed;
       if (this.orbitalLaserTimer <= 0) {
         const lv = build.orbitalLaser;
-        this.orbitalLaserTimer = Math.max(2.6, 6.2 - lv * 0.58);
+        this.orbitalLaserTimer = Math.max(6.2 * 0.42, 6.2 - lv * 0.58);
         const beamCount = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
         const length = 520 + lv * 75;
         const width = (24 + lv * 4) * Math.min(1.3, 0.9 + amp * 0.12);
@@ -1964,13 +1987,13 @@ export class VfxSystemManager {
         const dmg = (14 + lv * 7.5) * ctx.damageMult;
         const baseAng = p.angle - 0.65;
         const angVel = (1.65 + lv * 0.16) * (Math.random() < 0.5 ? 1 : -1);
-        const col = ctx.theme ? ctx.theme.overdriveAura : ([1.0, 0.24, 0.46, 1.0] as const);
+        const col = ELEMENTAL_PALETTES.solar.primary;
 
         for (let b = 0; b < beamCount; b++) {
           const a = baseAng + (b / beamCount) * TWO_PI;
           this.orbitalLasers.spawn(p.x, p.y, a, angVel, length, width, dur, dmg, col[0], col[1], col[2], 1);
         }
-        ctx.shockwaves.spawn(p.x, p.y, 12, 92, 9, 0.26, col[0], col[1], col[2], 0.85);
+        ctx.shockwaves.spawn(p.x, p.y, 12, 64, 9, 0.24, col[0], col[1], col[2], 0.85);
         if (!ctx.isDemo) ctx.audio?.playOrbitalLaser(p.x);
       }
     }
@@ -1981,7 +2004,7 @@ export class VfxSystemManager {
       if (this.singularityTimer <= 0) {
         const lv = build.singularity;
         const isStellar = build.fusionStellarCollapse > 0 ? 1 : 0;
-        this.singularityTimer = Math.max(4.5, 9.5 - lv * 0.9);
+        this.singularityTimer = Math.max(9.5 * 0.42, 9.5 - lv * 0.9);
         const target = this.findNearestEnemy(p.x, p.y, 580, ctx.enemies, ctx.grid);
         const launchAngle =
           target >= 0 ? Math.atan2(ctx.enemies.y[target] - p.y, ctx.enemies.x[target] - p.x) : p.angle;
@@ -2007,22 +2030,24 @@ export class VfxSystemManager {
       }
     }
 
-    // 3. Homing Prism Missiles
+    // 3. Homing Prism Missiles (Warm Coral-Orange #ff6e42 + Warm Gold)
     if (build.homingMissiles > 0) {
       this.missileTimer -= dt * odSpeed;
       if (this.missileTimer <= 0) {
         const lv = build.homingMissiles;
-        this.missileTimer = Math.max(1.15, 2.8 - lv * 0.28);
+        this.missileTimer = Math.max(2.8 * 0.42, 2.8 - lv * 0.28);
         const volley = 2 + lv;
         const speed = 500 + lv * 32;
         const dmg = (22 + lv * 10) * ctx.damageMult;
         const splash = 58 + lv * 10;
-        const mTriad = getThemeOpticalTriad(ctx.theme);
+        const msP = ELEMENTAL_PALETTES.missile.primary;
+        const msS = ELEMENTAL_PALETTES.missile.secondary;
         for (let m = 0; m < volley; m++) {
           const frac = volley === 1 ? 0 : m / (volley - 1) - 0.5;
           const sideSign = (m & 1) === 0 ? 1 : -1;
           const fanAng = p.angle + frac * 1.9 + sideSign * 0.42;
-          const col = sampleTriadColor(mTriad, m / Math.max(1, volley));
+          const alt = (m & 1) === 1;
+          const col = alt ? msS : msP;
           this.homingMissiles.spawn(
             p.x + Math.cos(fanAng) * 18,
             p.y + Math.sin(fanAng) * 18,
@@ -2042,12 +2067,12 @@ export class VfxSystemManager {
       }
     }
 
-    // 4. Frost Nova Hex Pulse
+    // 4. Frost Nova Hex Pulse (Glacial Ice-Cyan #5ce8ff + Frost White)
     if (build.frostNova > 0) {
       this.frostNovaTimer -= dt * odSpeed;
       if (this.frostNovaTimer <= 0) {
         const lv = build.frostNova;
-        this.frostNovaTimer = Math.max(2.4, 5.4 - lv * 0.55);
+        this.frostNovaTimer = Math.max(5.4 * 0.42, 5.4 - lv * 0.55);
         const maxRad = 210 + lv * 42;
         const dmg = (18 + lv * 9) * ctx.damageMult;
         const slowDur = 3.0 + lv * 0.55;
@@ -2057,15 +2082,17 @@ export class VfxSystemManager {
       }
     }
 
-    // 5. Supernova Crescent Slash (+ Fusion 4: Solar Blade Tide)
+    // 5. Supernova Crescent Slash (Molten Amber-Gold #ffaa33 + Crimson Flame #ff4d2e)
     if (build.supernovaSlash > 0) {
       this.slashTimer -= dt * odSpeed;
       if (this.slashTimer <= 0) {
         const lv = build.supernovaSlash;
         const isSolar = build.fusionSolarBladeTide > 0 ? 1 : 0;
-        this.slashTimer = Math.max(1.4, 3.6 - lv * 0.36);
+        this.slashTimer = Math.max(3.6 * 0.42, 3.6 - lv * 0.36);
         const rad = (120 + lv * 22) * (isSolar ? 1.38 : 1.0);
         const dmg = (26 + lv * 13) * ctx.damageMult * (isSolar ? 1.48 : 1.0);
+        const solP = ELEMENTAL_PALETTES.solar.primary;
+        const solS = ELEMENTAL_PALETTES.solar.secondary;
         this.crescents.spawn(
           p.x,
           p.y,
@@ -2075,9 +2102,9 @@ export class VfxSystemManager {
           isSolar ? 1.75 : 1.4,
           0.52 + lv * 0.04,
           dmg,
-          1.0,
-          isSolar ? 0.44 : 0.86,
-          isSolar ? 0.14 : 0.22,
+          isSolar ? solS[0] : solP[0],
+          isSolar ? solS[1] : solP[1],
+          isSolar ? solS[2] : solP[2],
           isSolar,
         );
         if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
@@ -2091,9 +2118,9 @@ export class VfxSystemManager {
             1.25,
             0.44,
             dmg * 0.75,
-            1.0,
-            isSolar ? 0.72 : 0.46,
-            isSolar ? 0.2 : 0.86,
+            solP[0],
+            solP[1],
+            solP[2],
             isSolar,
           );
           this.crescents.spawn(
@@ -2105,9 +2132,9 @@ export class VfxSystemManager {
             1.25,
             0.44,
             dmg * 0.75,
-            isSolar ? 1.0 : 0.35,
-            isSolar ? 0.36 : 0.94,
-            isSolar ? 0.18 : 1.0,
+            solS[0],
+            solS[1],
+            solS[2],
             isSolar,
           );
         }
@@ -2119,7 +2146,7 @@ export class VfxSystemManager {
       this.boomerangTimer -= dt * odSpeed;
       if (this.boomerangTimer <= 0) {
         const lv = build.prismBoomerang;
-        this.boomerangTimer = Math.max(1.2, 2.7 - lv * 0.24);
+        this.boomerangTimer = Math.max(2.7 * 0.42, 2.7 - lv * 0.24);
         const count = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
         const speed = 640 + lv * 35;
         const rad = (28 + lv * 3) * Math.min(1.3, 0.92 + amp * 0.12);
@@ -2139,7 +2166,7 @@ export class VfxSystemManager {
       this.mortarTimer -= dt * odSpeed;
       if (this.mortarTimer <= 0) {
         const lv = build.prismMortar;
-        this.mortarTimer = Math.max(1.85, 3.8 - lv * 0.32);
+        this.mortarTimer = Math.max(3.8 * 0.42, 3.8 - lv * 0.32);
         const shells = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
         const blastRad = (125 + lv * 18) * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (42 + lv * 19) * ctx.damageMult;
@@ -2156,17 +2183,18 @@ export class VfxSystemManager {
       }
     }
 
-    // 8. NEW SKILL 4: Chrono Nova (时停脉波 + Fusion 8: Chrono Judgement!)
+    // 8. NEW SKILL 4: Chrono Nova (Platinum Sky-Blue #8ce6ff + White Core; ring matches exact maxRad!)
     if (build.chronoNova > 0) {
       this.chronoTimer -= dt * odSpeed;
       if (this.chronoTimer <= 0) {
         const lv = build.chronoNova;
-        this.chronoTimer = Math.max(3.2, 6.4 - lv * 0.6);
+        this.chronoTimer = Math.max(6.4 * 0.42, 6.4 - lv * 0.6);
         const maxRad = (240 + lv * 36) * Math.min(1.35, 0.9 + amp * 0.12);
         const dmg = (20 + lv * 9) * ctx.damageMult;
         const vuln = 0.22 + lv * 0.06;
+        const chP = ELEMENTAL_PALETTES.chrono.primary;
         this.chronoNovas.spawn(p.x, p.y, maxRad, 0.78, dmg, vuln);
-        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.15, 0.78, 0.64, 0.52, 0.62, 1.0, ctx, 0.5);
+        this.emitRateLimitedRipple(p.x, p.y, maxRad, 0.78, 0.57, chP[0], chP[1], chP[2], ctx, 0.5);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
 
         // Fusion 8: Chrono Judgement — call down 3 resonant Star-Abyss Mortars onto trapped targets!
@@ -2191,7 +2219,7 @@ export class VfxSystemManager {
       if (this.meteorTimer <= 0) {
         const lv = build.prismMeteor;
         const isStorm = build.fusionMeteorStorm > 0 ? 1 : 0;
-        this.meteorTimer = Math.max(1.5, 3.6 - lv * 0.34);
+        this.meteorTimer = Math.max(3.6 * 0.42, 3.6 - lv * 0.34);
         const count = Math.min(5, 2 + Math.floor(lv * 0.7));
         const rad = (108 + lv * 18) * (isStorm ? 1.32 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (44 + lv * 18) * ctx.damageMult * (isStorm ? 1.38 : 1.0);
@@ -2206,40 +2234,36 @@ export class VfxSystemManager {
             tIdx >= 0
               ? ctx.enemies.y[tIdx] + (Math.random() - 0.5) * 46
               : p.y + Math.sin(fallbackA) * (190 + m * 52);
-          const hue = (0.08 + m * 0.17 + this.elapsedTime * 0.08) % 1;
+          const hue = isStorm ? 0.63 : 0.11;
           this.prismMeteors.spawn(tx, ty, 0.36 + m * 0.09, rad, dmg, isStorm, hue);
         }
       }
     }
 
-    // 10. MEGA SKILL 2: Resonance Ring (脉冲共鸣环 + Fusion 10: fusionHarmonicTide 万象共鸣潮!)
+    // 10. MEGA SKILL 2: Resonance Ring (Platinum Sky-Blue #8ce6ff + White Core; exact AoE radius!)
     if (build.resonanceRing > 0) {
       this.resonanceTimer -= dt * odSpeed;
       if (this.resonanceTimer <= 0) {
         const lv = build.resonanceRing;
         const isTide = build.fusionHarmonicTide > 0 ? 1 : 0;
-        this.resonanceTimer = Math.max(1.9, 4.4 - lv * 0.42);
+        this.resonanceTimer = Math.max(4.4 * 0.42, 4.4 - lv * 0.42);
         const maxRad = (235 + lv * 38) * (isTide ? 1.24 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (24 + lv * 11) * ctx.damageMult * (isTide ? 1.42 : 1.0);
         const vuln = 0.22 + lv * 0.05 + (isTide ? 0.12 : 0);
-        const resTriad = getThemeOpticalTriad(ctx.theme);
         this.resonanceRings.spawn(p.x, p.y, maxRad, 0.72, dmg, vuln, isTide);
-        const rCol = isTide ? ([0.34, 0.72, 1.0] as const) : resTriad.a;
-        this.photonWaves.spawn(p.x, p.y, maxRad * 1.08, 0.78, rCol[0], rCol[1], rCol[2], isTide ? 4.5 : 3.5);
-        this.photonWaves.spawn(p.x, p.y, maxRad * 0.72, 0.56, 0.98, 0.99, 1.0, 2.8);
-        this.emitRateLimitedRipple(p.x, p.y, maxRad * 1.2, isTide ? 1.0 : 0.72, isTide ? 0.25 : 0.08, rCol[0], rCol[1], rCol[2], ctx, 0.42);
+        const rCol = isTide ? ELEMENTAL_PALETTES.frost.primary : ELEMENTAL_PALETTES.chrono.primary;
+        this.emitRateLimitedRipple(p.x, p.y, maxRad, isTide ? 0.96 : 0.72, isTide ? 0.52 : 0.57, rCol[0], rCol[1], rCol[2], ctx, 0.42);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
       }
     }
 
-    // 11. MEGA SKILL 3: Spectrum Cannon (折射光谱炮 — Active Theme Curated Triad + White-Hot Core!)
+    // 11. MEGA SKILL 3: Spectrum Cannon (Controlled Cyan / Gold / Magenta Signature Triad + White-Hot Core!)
     if (build.spectrumCannon > 0) {
       this.spectrumTimer -= dt * odSpeed;
       if (this.spectrumTimer <= 0) {
         const lv = build.spectrumCannon;
         const isSeven = build.fusionSevenRaySever > 0;
-        const specTriad = getThemeOpticalTriad(ctx.theme);
-        this.spectrumTimer = Math.max(1.8, 4.3 - lv * 0.42);
+        this.spectrumTimer = Math.max(4.3 * 0.42, 4.3 - lv * 0.42);
         const tIdx = this.findDenseClusterEnemy(p.x, p.y, 760, ctx.enemies, (this.elapsedTime * 13) | 0);
         const ang =
           tIdx >= 0
@@ -2253,9 +2277,9 @@ export class VfxSystemManager {
         const endX = p.x + ca * len;
         const endY = p.y + sa * len;
         this.spectrumBeams.spawn(p.x + ca * 18, p.y + sa * 18, endX, endY, width, 0.46, (this.elapsedTime * 0.4) % 1);
-        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', specTriad.a[0], specTriad.a[1], specTriad.a[2], ctx, amp);
+        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2], ctx, amp);
 
-        // Refract into 3-5 secondary split prism beams in the active theme's curated triad!
+        // Refract into 3-5 secondary split prism beams in the Controlled Cyan / Gold / Magenta signature triad!
         const impactDist = tIdx >= 0 ? Math.min(len * 0.85, Math.hypot(ctx.enemies.x[tIdx] - p.x, ctx.enemies.y[tIdx] - p.y)) : 320;
         const ix = p.x + ca * impactDist;
         const iy = p.y + sa * impactDist;
@@ -2267,14 +2291,12 @@ export class VfxSystemManager {
           const sAng = ang + frac * 1.48;
           const sca = Math.cos(sAng);
           const ssa = Math.sin(sAng);
-          const col = sampleTriadColor(specTriad, s / Math.max(1, splits - 1));
+          const col = sampleTriadColor(SPECTRUM_TRIAD, s / Math.max(1, splits - 1));
           this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, col[0], col[1], col[2]);
           this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', col[0], col[1], col[2], ctx, amp);
         }
-        this.starbursts.spawn(ix, iy, 148 * amp, ang, 0.38, specTriad.b[0], specTriad.b[1], specTriad.b[2]);
-        this.starbursts.spawn(ix, iy, 102 * amp, ang + Math.PI * 0.25, 0.3, specTriad.a[0], specTriad.a[1], specTriad.a[2]);
-        this.photonWaves.spawn(ix, iy, 280, 0.58, specTriad.a[0], specTriad.a[1], specTriad.a[2], 3.5);
-        this.emitRateLimitedRipple(ix, iy, 300, 0.8, 0.15, specTriad.a[0], specTriad.a[1], specTriad.a[2], ctx, 0.42);
+        this.starbursts.spawn(ix, iy, 128 * amp, ang, 0.34, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
+        this.starbursts.spawn(ix, iy, 90 * amp, ang + Math.PI * 0.25, 0.28, SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2]);
 
         // Fusion 11: Seven-Ray Sever spawns 3 spinning homing quantum blades along the beam!
         if (isSeven) {
@@ -2287,7 +2309,6 @@ export class VfxSystemManager {
             const bAng = ang + (k - 1) * 0.72;
             this.boomerangs.spawn(bx, by, bAng, 680, k === 1 ? 1 : -1, 32 + bLv * 3, bDmg);
           }
-          this.emitRateLimitedRipple(ix, iy, 320, 0.85, 0.82, 0.98, 0.52, 1.0, ctx, 0.45);
         }
         if (!ctx.isDemo) {
           ctx.audio?.playOrbitalLaser(p.x);
@@ -2302,7 +2323,7 @@ export class VfxSystemManager {
       if (this.auroraSlashTimer <= 0) {
         const lv = build.auroraRibbon;
         const isCascade = build.fusionAuroraCascade > 0;
-        this.auroraSlashTimer = Math.max(1.05, 2.5 - lv * 0.25);
+        this.auroraSlashTimer = Math.max(2.5 * 0.42, 2.5 - lv * 0.25);
         const rad = (104 + lv * 16) * (isCascade ? 1.3 : 1.0);
         const dmg = (24 + lv * 11) * ctx.damageMult * (isCascade ? 1.55 : 1.0);
         const moveAng = Math.hypot(p.vx, p.vy) > 25 ? Math.atan2(p.vy, p.vx) : p.angle;
@@ -2310,7 +2331,7 @@ export class VfxSystemManager {
         for (let k = 0; k < slashCount; k++) {
           const offset = slashCount === 1 ? 0 : (k - 1) * 0.56;
           const a = moveAng + Math.PI + offset; // sweeps back through pursuing enemies!
-          const isAlt = (k & 1) === 1;
+          const col = k === 0 ? SPECTRUM_TRIAD.a : k === 1 ? SPECTRUM_TRIAD.b : SPECTRUM_TRIAD.c;
           this.crescents.spawn(
             p.x,
             p.y,
@@ -2320,16 +2341,14 @@ export class VfxSystemManager {
             isCascade ? 1.55 : 1.25,
             0.46,
             dmg,
-            isAlt ? 1.0 : 0.34,
-            isAlt ? 0.48 : 0.98,
-            isAlt ? 0.96 : 0.78,
+            col[0],
+            col[1],
+            col[2],
             isCascade ? 1 : 0,
           );
         }
         if (isCascade) {
-          this.starbursts.spawn(p.x, p.y, 112 * amp, moveAng, 0.32, 0.46, 1.0, 0.86);
-          this.photonWaves.spawn(p.x, p.y, 260 + lv * 28, 0.58, 0.38, 1.0, 0.82, 3.5);
-          this.emitRateLimitedRipple(p.x, p.y, 290, 0.76, 0.44, 0.38, 1.0, 0.82, ctx, 0.55);
+          this.starbursts.spawn(p.x, p.y, 104 * amp, moveAng, 0.3, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
         }
         if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
       }
@@ -2408,9 +2427,14 @@ export class VfxSystemManager {
 
       let px = curX;
       let py = curY;
-      const boltR = isPermafrostStorm ? 0.52 : (step & 1) === 0 ? 0.28 : 0.62;
-      const boltG = isPermafrostStorm ? 0.96 : (step & 1) === 0 ? 0.92 : 0.72;
-      const boltB = 1.0;
+      const ltCol = isPermafrostStorm
+        ? ELEMENTAL_PALETTES.frost.primary
+        : (step & 1) === 0
+          ? ELEMENTAL_PALETTES.lightning.primary
+          : ELEMENTAL_PALETTES.lightning.secondary;
+      const boltR = ltCol[0];
+      const boltG = ltCol[1];
+      const boltB = ltCol[2];
 
       for (let s = 1; s <= segs; s++) {
         const t = s / segs;
@@ -2483,6 +2507,8 @@ export class VfxSystemManager {
       const t = k / (bolts - 1) - 0.5;
       const spread = t * 1.65 + (Math.random() - 0.5) * 0.18;
       const ang = dirAngle + spread;
+      // Cap split bolt life strictly <= 0.78 (< 0.85 allowSplit threshold) so split bolts NEVER re-split!
+      const splitLife = Math.min(0.78, 0.54 + lv * 0.045);
       const bIdx = ctx.bullets.spawn(
         x + Math.cos(ang) * 10,
         y + Math.sin(ang) * 10,
@@ -2493,7 +2519,7 @@ export class VfxSystemManager {
         4.6 + lv * 0.35,
         dmg,
         1.15,
-        0.58 + lv * 0.06,
+        splitLife,
         lv >= 4 ? 2 : 1,
         lv >= 3 ? BULLET_PIERCE : BULLET_NEEDLE,
       );
@@ -2501,8 +2527,7 @@ export class VfxSystemManager {
         ctx.bullets.lastHitId[bIdx] = enemyId;
       }
 
-      const splitTriad = getThemeOpticalTriad(ctx.theme);
-      const sCol = sampleTriadColor(splitTriad, k / Math.max(1, bolts));
+      const sCol = sampleTriadColor(SPECTRUM_TRIAD, k / Math.max(1, bolts));
       ctx.particles.spawn(
         x,
         y,
@@ -2520,7 +2545,7 @@ export class VfxSystemManager {
       );
     }
 
-    this.starbursts.spawn(x, y, 30 * amp, dirAngle, 0.16, 1.0, 0.55, 0.92);
+    this.starbursts.spawn(x, y, 30 * amp, dirAngle, 0.16, SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2]);
   }
 
   private updateOrbitalLasers(dt: number, ctx: VfxUpdateContext, amp: number): void {
@@ -2798,35 +2823,37 @@ export class VfxSystemManager {
         }
       }
 
-      // Supernova Collapse when singularity expires
+      // Supernova Collapse when singularity expires (visual ripple strictly matches exact AoE blastRad!)
       if (sing.life[i] <= 0) {
         const blastRad = rad * (isStellar ? 1.48 : 1.15);
         const blastDmg = sing.damage[i] * (isStellar ? 3.8 : 2.6);
-        ctx.shockwaves.spawn(sx, sy, coreRad * 0.5, blastRad, isStellar ? 28 : 22, 0.48, 0.72, 0.34, 1.0, 1.0);
-        ctx.shockwaves.spawn(sx, sy, coreRad * 0.2, blastRad * 0.72, 16, 0.34, 1.0, 0.86, 0.42, 0.95);
+        const vdP = ELEMENTAL_PALETTES.void.primary;
+        const vdS = ELEMENTAL_PALETTES.void.secondary;
+        const solP = ELEMENTAL_PALETTES.solar.primary;
+        ctx.shockwaves.spawn(sx, sy, coreRad * 0.5, blastRad, isStellar ? 28 : 22, 0.48, vdP[0], vdP[1], vdP[2], 1.0);
+        ctx.shockwaves.spawn(sx, sy, coreRad * 0.2, blastRad * 0.72, 16, 0.34, isStellar ? solP[0] : vdS[0], isStellar ? solP[1] : vdS[1], isStellar ? solP[2] : vdS[2], 0.95);
         if (isStellar) {
-          ctx.shockwaves.spawn(sx, sy, coreRad * 0.1, blastRad * 1.15, 14, 0.52, 1.0, 0.96, 0.78, 0.98);
-          this.emitRateLimitedRipple(sx, sy, blastRad * 1.45, 1.15, 0.14, 1.0, 0.86, 0.42, ctx, 0.35);
+          this.emitRateLimitedRipple(sx, sy, blastRad, 1.12, 0.12, solP[0], solP[1], solP[2], ctx, 0.35);
           if (!ctx.isDemo) {
             ctx.audio?.playMortarBoom(sx);
             ctx.onChroma?.(0.011);
           }
         } else {
-          this.emitRateLimitedRipple(sx, sy, blastRad * 1.25, 0.85, 0.76, 0.76, 0.42, 1.0, ctx, 0.45);
+          this.emitRateLimitedRipple(sx, sy, blastRad, 0.85, 0.76, vdP[0], vdP[1], vdP[2], ctx, 0.45);
           if (!ctx.isDemo) {
             ctx.onChroma?.(0.007);
           }
         }
-        this.starbursts.spawn(sx, sy, (isStellar ? 190 : 138) * amp, sing.spinAngle[i], 0.44, 0.84, 0.48, 1.0);
+        this.starbursts.spawn(sx, sy, (isStellar ? 175 : 132) * amp, sing.spinAngle[i], 0.44, vdP[0], vdP[1], vdP[2]);
         this.starbursts.spawn(
           sx,
           sy,
-          (isStellar ? 140 : 96) * amp,
+          (isStellar ? 128 : 92) * amp,
           sing.spinAngle[i] + Math.PI * 0.25,
           0.34,
-          1.0,
-          0.92,
-          0.52,
+          isStellar ? solP[0] : vdS[0],
+          isStellar ? solP[1] : vdS[1],
+          isStellar ? solP[2] : vdS[2],
         );
 
         const burstParticles = Math.min(36, Math.round((isStellar ? 30 : 22) * amp));
@@ -2974,12 +3001,13 @@ export class VfxSystemManager {
 
     this.damageInRadius(x, y, rad, dmg, false, wasSub ? 'fusion' : 'homingMissile', -1, ctx);
 
-    // Fusion 3 (`fusionSwarmPrismBurst`): primary missile splits into 4 theme-curated homing prism bolts!
+    // Fusion 3 (`fusionSwarmPrismBurst`): primary missile splits into 4 coral-orange/gold homing prism bolts!
     if (!wasSub && ctx.build.fusionSwarmPrismBurst > 0) {
-      const subTriad = getThemeOpticalTriad(ctx.theme);
+      const msP = ELEMENTAL_PALETTES.missile.primary;
+      const msS = ELEMENTAL_PALETTES.missile.secondary;
       for (let k = 0; k < 4; k++) {
         const subAng = ang + (k / 4) * TWO_PI + 0.35;
-        const sc = sampleTriadColor(subTriad, k / 4);
+        const sc = (k & 1) === 0 ? msP : msS;
         ms.spawn(
           x + Math.cos(subAng) * 16,
           y + Math.sin(subAng) * 16,
@@ -2996,7 +3024,6 @@ export class VfxSystemManager {
         );
       }
       if (!ctx.isDemo) ctx.audio?.playSplitBurst(x);
-      this.emitRateLimitedRipple(x, y, 220, 0.68, 0.25, subTriad.a[0], subTriad.a[1], subTriad.a[2], ctx, 0.65);
     }
   }
 
@@ -3070,7 +3097,8 @@ export class VfxSystemManager {
                     amp,
                     true,
                   );
-                  this.emitRateLimitedRipple(nx, ny, novas.maxRadius[i] * 1.18, 0.86, 0.54, 0.42, 0.96, 1.0, ctx, 0.55);
+                  const frP = ELEMENTAL_PALETTES.frost.primary;
+                  this.emitRateLimitedRipple(nx, ny, novas.maxRadius[i], 0.86, 0.52, frP[0], frP[1], frP[2], ctx, 0.55);
                   if (!ctx.isDemo) ctx.audio?.playLightning(e.x[idx]);
                 }
 
@@ -3453,8 +3481,9 @@ export class VfxSystemManager {
         bm.pushTrailPoint(i, bm.x[i], bm.y[i]);
       }
 
-      // Trailing cyan prism sparks
+      // Trailing emerald-mint prism sparks
       if (Math.random() < 0.45 * amp) {
+        const blP = ELEMENTAL_PALETTES.blade.primary;
         ctx.particles.spawn(
           bm.x[i],
           bm.y[i],
@@ -3464,15 +3493,15 @@ export class VfxSystemManager {
           8,
           3.8,
           0.18,
-          0.28,
-          0.95,
-          1.0,
+          blP[0],
+          blP[1],
+          blP[2],
           0.92,
           PARTICLE_SPARK,
         );
       }
 
-      // Fusion 7 (`fusionKaleidoBlades`): passing near a Mirror Turret refracts 3 piercing sweeping beams!
+      // Fusion 7 (`fusionKaleidoBlades`): passing near a Mirror Turret refracts 3 piercing Emerald-Mint sweeping beams!
       if (hasKaleido && bm.refractCd[i] <= 0 && turrets.count > 0) {
         for (let t = 0; t < turrets.count; t++) {
           const dx = bm.x[i] - turrets.x[t];
@@ -3482,10 +3511,13 @@ export class VfxSystemManager {
             const baseA = Math.atan2(bm.vy[i], bm.vx[i]);
             const beamLen = 520;
             const beamDmg = bm.damage[i] * 1.15;
+            const blP = ELEMENTAL_PALETTES.blade.primary;
+            const blS = ELEMENTAL_PALETTES.blade.secondary;
             for (let b = -1; b <= 1; b++) {
               const a = baseA + b * 0.36;
               const ca = Math.cos(a);
               const sa = Math.sin(a);
+              const bCol = b === 0 ? blP : blS;
               this.mirrorBeams.spawn(
                 turrets.x[t],
                 turrets.y[t],
@@ -3493,9 +3525,9 @@ export class VfxSystemManager {
                 turrets.y[t] + sa * beamLen,
                 14,
                 0.22,
-                0.42,
-                0.96,
-                1.0,
+                bCol[0],
+                bCol[1],
+                bCol[2],
               );
               this.damageAlongRay(
                 turrets.x[t],
@@ -3506,14 +3538,14 @@ export class VfxSystemManager {
                 16,
                 beamDmg,
                 'fusion',
-                0.45,
-                0.96,
-                1.0,
+                bCol[0],
+                bCol[1],
+                bCol[2],
                 ctx,
                 amp,
               );
             }
-            this.starbursts.spawn(turrets.x[t], turrets.y[t], 84 * amp, baseA, 0.28, 1.0, 0.9, 0.42);
+            this.starbursts.spawn(turrets.x[t], turrets.y[t], 84 * amp, baseA, 0.28, blP[0], blP[1], blP[2]);
             if (!ctx.isDemo) ctx.audio?.playMirrorRefract(turrets.x[t]);
             break;
           }
@@ -3556,14 +3588,17 @@ export class VfxSystemManager {
         const dmg = shells.damage[i];
         const isChrono = shells.isChrono[i];
 
-        // Dual starburst + dual shockwave impact detonation!
-        const r = isChrono ? 0.56 : 1.0;
-        const g = isChrono ? 0.62 : 0.44;
-        const b = isChrono ? 1.0 : 0.22;
+        // Dual starburst + dual shockwave impact detonation (exact AoE radius `rad`!)
+        const solP = ELEMENTAL_PALETTES.solar.primary;
+        const solS = ELEMENTAL_PALETTES.solar.secondary;
+        const chP = ELEMENTAL_PALETTES.chrono.primary;
+        const r = isChrono ? chP[0] : solP[0];
+        const g = isChrono ? chP[1] : solP[1];
+        const b = isChrono ? chP[2] : solP[2];
         ctx.shockwaves.spawn(tx, ty, 12, rad, 18, 0.38, r, g, b, 0.96);
-        ctx.shockwaves.spawn(tx, ty, 8, rad * 0.66, 12, 0.28, 1.0, 0.9, 0.45, 0.95);
+        ctx.shockwaves.spawn(tx, ty, 8, rad * 0.66, 12, 0.28, isChrono ? 0.96 : solS[0], isChrono ? 0.99 : solS[1], isChrono ? 1.0 : solS[2], 0.95);
         this.starbursts.spawn(tx, ty, 120 * amp, Math.random() * Math.PI, 0.36, r, g, b);
-        this.starbursts.spawn(tx, ty, 80 * amp, Math.random() * Math.PI, 0.26, 1.0, 0.94, 0.65);
+        this.starbursts.spawn(tx, ty, 80 * amp, Math.random() * Math.PI, 0.26, isChrono ? 0.96 : solS[0], isChrono ? 0.99 : solS[1], isChrono ? 1.0 : solS[2]);
 
         const sparks = Math.min(20, Math.round(14 * amp));
         for (let k = 0; k < sparks; k++) {
@@ -3591,9 +3626,9 @@ export class VfxSystemManager {
         this.emitRateLimitedRipple(
           tx,
           ty,
-          rad * 1.45,
+          rad,
           isChrono ? 0.92 : 0.74,
-          isChrono ? 0.66 : 0.08,
+          isChrono ? 0.57 : 0.11,
           r,
           g,
           b,
@@ -3674,7 +3709,8 @@ export class VfxSystemManager {
 
           const isCrit = Math.random() < ctx.critChance;
           ctx.damageEnemy(tIdx, isCrit ? dmg * ctx.critMult : dmg, isCrit, 'mirrorTurret');
-          this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 7.5 * amp, 0.16, 0.45, 0.92, 1.0);
+          const blP = ELEMENTAL_PALETTES.blade.primary;
+          this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 7.5 * amp, 0.16, blP[0], blP[1], blP[2]);
           if (!ctx.isDemo) ctx.audio?.playMirrorRefract(turrets.x[i]);
         } else {
           turrets.fireTimer[i] = 0.12;
@@ -3682,12 +3718,13 @@ export class VfxSystemManager {
       }
     }
 
-    // Refracted laser lattice linking adjacent mirror turrets!
+    // Refracted laser lattice linking adjacent mirror turrets (Emerald-Mint + Crystal Teal)!
     if (desired >= 2) {
       this.mirrorLinkTimer -= dt;
       if (this.mirrorLinkTimer <= 0) {
         this.mirrorLinkTimer = 0.14;
         const linkDmg = (11 + lv * 5.5) * ctx.damageMult;
+        const blS = ELEMENTAL_PALETTES.blade.secondary;
         for (let i = 0; i < desired; i++) {
           const j = (i + 1) % desired;
           if (desired === 2 && i === 1) break;
@@ -3699,8 +3736,8 @@ export class VfxSystemManager {
           const dy = y2 - y1;
           const dist = Math.hypot(dx, dy);
           if (dist > 16 && dist < 440) {
-            this.mirrorBeams.spawn(x1, y1, x2, y2, 6.2, 0.16, 0.56, 0.88, 1.0);
-            this.damageAlongRay(x1, y1, dx / dist, dy / dist, dist, 11, linkDmg, 'mirrorTurret', 0.56, 0.88, 1.0, ctx, amp);
+            this.mirrorBeams.spawn(x1, y1, x2, y2, 6.2, 0.16, blS[0], blS[1], blS[2]);
+            this.damageAlongRay(x1, y1, dx / dist, dy / dist, dist, 11, linkDmg, 'mirrorTurret', blS[0], blS[1], blS[2], ctx, amp);
           }
         }
       }
@@ -3878,21 +3915,25 @@ export class VfxSystemManager {
       const rad = ms.radius[i];
       const dmg = ms.damage[i];
       const isStorm = ms.isStorm[i] !== 0;
-      // Elemental Signature: Meteor Storm = Electric Cobalt + Arc-Silver; Prism Meteor = Molten Solar Gold + Scorched Crimson
-      const r = isStorm ? 0.32 : 1.0;
-      const g = isStorm ? 0.74 : 0.76;
-      const b = isStorm ? 1.0 : 0.22;
-      const secR = isStorm ? 0.88 : 1.0;
-      const secG = isStorm ? 0.96 : 0.32;
-      const secB = isStorm ? 1.0 : 0.16;
+      // Elemental Signature: Meteor Storm = Electric Cobalt #5298ff + Arc Silver-White #d8ecff;
+      // Prism Meteor = Molten Amber-Gold #ffaa33 + Crimson Flame #ff4d2e (exact AoE radius `rad`!)
+      const ltP = ELEMENTAL_PALETTES.lightning.primary;
+      const ltS = ELEMENTAL_PALETTES.lightning.secondary;
+      const solP = ELEMENTAL_PALETTES.solar.primary;
+      const solS = ELEMENTAL_PALETTES.solar.secondary;
+      const r = isStorm ? ltP[0] : solP[0];
+      const g = isStorm ? ltP[1] : solP[1];
+      const b = isStorm ? ltP[2] : solP[2];
+      const secR = isStorm ? ltS[0] : solS[0];
+      const secG = isStorm ? ltS[1] : solS[1];
+      const secB = isStorm ? ltS[2] : solS[2];
 
-      // Multi-ring elemental diffraction flare + 8-ray starburst + radiant photon wavefront!
-      ctx.shockwaves.spawn(x, y, 12, rad * 1.08, 18, 0.4, r, g, b, 0.98);
-      ctx.shockwaves.spawn(x, y, 8, rad * 0.72, 12, 0.3, secR, secG, secB, 0.96);
+      // Multi-ring elemental diffraction flare + 8-ray starburst matching exact real AoE radius `rad`!
+      ctx.shockwaves.spawn(x, y, 12, rad, 18, 0.4, r, g, b, 0.98);
+      ctx.shockwaves.spawn(x, y, 8, rad * 0.7, 12, 0.3, secR, secG, secB, 0.96);
       ctx.shockwaves.spawn(x, y, 6, rad * 0.42, 8, 0.22, 1.0, 0.98, 0.92, 0.92);
-      this.starbursts.spawn(x, y, 146 * amp, Math.random() * Math.PI, 0.38, r, g, b);
-      this.starbursts.spawn(x, y, 96 * amp, Math.random() * Math.PI + 0.4, 0.28, secR, secG, secB);
-      this.photonWaves.spawn(x, y, rad * 1.38, 0.64, r, g, b, isStorm ? 4.5 : 3.2);
+      this.starbursts.spawn(x, y, 138 * amp, Math.random() * Math.PI, 0.38, r, g, b);
+      this.starbursts.spawn(x, y, 92 * amp, Math.random() * Math.PI + 0.4, 0.28, secR, secG, secB);
       this.damageInRadius(x, y, rad, dmg, true, isStorm ? 'fusion' : 'prismMeteor', -1, ctx);
 
       const sparks = Math.min(18, Math.round(12 * amp));
@@ -3919,10 +3960,10 @@ export class VfxSystemManager {
 
       if (isStorm) {
         const boltLv = Math.max(2, ctx.build.chainLightning);
-        this.triggerChainLightning(x, y, -1, boltLv, ctx, amp, true);
-        this.emitRateLimitedRipple(x, y, rad * 1.9, 1.0, 0.15, 0.32, 0.74, 1.0, ctx, 0.38);
+        this.triggerChainLightning(x, y, -1, boltLv, ctx, amp, false);
+        this.emitRateLimitedRipple(x, y, rad, 0.96, 0.63, ltP[0], ltP[1], ltP[2], ctx, 0.38);
       } else {
-        this.emitRateLimitedRipple(x, y, rad * 1.45, 0.72, 0.08, r, g, b, ctx, 0.5);
+        this.emitRateLimitedRipple(x, y, rad, 0.74, 0.11, solP[0], solP[1], solP[2], ctx, 0.5);
       }
 
       if (!ctx.isDemo) {
@@ -4007,13 +4048,14 @@ export class VfxSystemManager {
         }
       }
 
-      // Fusion 10 (`fusionHarmonicTide`): trigger secondary full-ring harmonic blast at peak expansion!
+      // Fusion 10 (`fusionHarmonicTide`): trigger secondary full-ring harmonic blast at exact maxRadius!
       if (isTide && rr.secondBlastDone[i] === 0 && prog >= 0.78) {
         rr.secondBlastDone[i] = 1;
+        const frP = ELEMENTAL_PALETTES.frost.primary;
         this.damageInRadius(nx, ny, rr.maxRadius[i], dmg * 1.15, true, 'fusion', -1, ctx);
-        ctx.shockwaves.spawn(nx, ny, 24, rr.maxRadius[i] * 1.05, 16, 0.36, 0.45, 0.84, 1.0, 0.96);
-        this.starbursts.spawn(nx, ny, 128 * amp, this.elapsedTime, 0.34, 0.46, 0.92, 1.0);
-        this.emitRateLimitedRipple(nx, ny, rr.maxRadius[i] * 1.3, 0.92, 0.58, 0.45, 0.88, 1.0, ctx, 0.35);
+        ctx.shockwaves.spawn(nx, ny, 24, rr.maxRadius[i], 16, 0.36, frP[0], frP[1], frP[2], 0.96);
+        this.starbursts.spawn(nx, ny, 124 * amp, this.elapsedTime, 0.34, frP[0], frP[1], frP[2]);
+        this.emitRateLimitedRipple(nx, ny, rr.maxRadius[i], 0.9, 0.52, frP[0], frP[1], frP[2], ctx, 0.35);
       }
     }
   }

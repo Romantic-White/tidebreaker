@@ -67,6 +67,25 @@ textarea {
   display: none !important;
 }
 
+.kbd-hint {
+  display: inline;
+}
+
+.touch-hint {
+  display: none;
+}
+
+@media (max-width: 900px), (pointer: coarse), (orientation: landscape) and (max-height: 540px) {
+  .controls-legend,
+  .kbd-hint,
+  .draft-key {
+    display: none !important;
+  }
+  .touch-hint {
+    display: inline !important;
+  }
+}
+
 /* ==================== HUD ==================== */
 .hud {
   position: fixed;

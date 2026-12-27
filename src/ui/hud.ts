@@ -155,7 +155,8 @@ export class HudController {
   private readonly lsStatSpeedEl = document.getElementById('ls-stat-speed');
   private readonly lsStatChainEl = document.getElementById('ls-stat-chain');
 
-  // Pause Menu Live Combat Stats Summary
+  // Pause Menu Live Combat Stats Summary & Auto-Aim Label
+  private readonly btnPauseAutoAimEl = document.getElementById('btn-pause-autoaim');
   private readonly pauseStatHpEl = document.getElementById('pause-stat-hp');
   private readonly pauseStatDmgEl = document.getElementById('pause-stat-dmg');
   private readonly pauseStatRateEl = document.getElementById('pause-stat-rate');
@@ -371,6 +372,18 @@ export class HudController {
         ? '自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火'
         : '手动瞄准模式 (R) · 跟随鼠标瞄准，按 R 切回自动索敌',
     );
+    if (this.btnPauseAutoAimEl) {
+      const btn = this.btnPauseAutoAimEl;
+      const baseText = enabled ? '瞄准模式：自动索敌' : '瞄准模式：鼠标手瞄';
+      queueMicrotask(() => {
+        btn.textContent = '';
+        btn.append(document.createTextNode(baseText));
+        const hint = document.createElement('span');
+        hint.className = 'kbd-hint';
+        hint.textContent = ' (R)';
+        btn.appendChild(hint);
+      });
+    }
   }
 
   syncVisualIntensity(level: VisualIntensity): void {

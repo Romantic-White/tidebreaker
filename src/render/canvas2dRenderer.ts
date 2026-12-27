@@ -1,3 +1,4 @@
+import { HullId } from '../config/challenges.ts';
 import { RGBA, ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
@@ -34,7 +35,7 @@ import {
 } from '../sim/pools.ts';
 import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { IRenderer } from './renderer.ts';
-import { renderVfxCanvas2D } from './vfxRendererExt.ts';
+import { ELEMENTAL_PALETTES, renderVfxCanvas2D, resolveElementalRippleColor } from './vfxRendererExt.ts';
 import {
   RenderableEnemyBullets,
   RenderableTelegraphs,
@@ -49,6 +50,102 @@ type SimulationWithEnemyCombat = GameSimulation & {
 function rgbaStr(c: RGBA, alphaOverride?: number): string {
   const a = alphaOverride !== undefined ? alphaOverride : c[3];
   return `rgba(${(c[0] * 255) | 0},${(c[1] * 255) | 0},${(c[2] * 255) | 0},${a.toFixed(3)})`;
+}
+
+function traceHullSilhouette(ctx: CanvasRenderingContext2D, hullId: HullId, simTime: number): void {
+  if (hullId === 'auroraX') {
+    // Forward-Swept Twin-Crescent Stealth Scythe (+X forward)
+    ctx.beginPath();
+    ctx.moveTo(16, 0); // recessed stealth nose cleft
+    ctx.lineTo(5, 7);
+    ctx.lineTo(10, 15);
+    ctx.lineTo(33, 14.5); // razor forward-swept scythe blade tip (past nose!)
+    ctx.lineTo(9, 28);
+    ctx.lineTo(-10, 30);
+    ctx.lineTo(-15, 6);
+    ctx.lineTo(-32, 12); // swept rear tail stabilizer
+    ctx.lineTo(-29, 2);
+    ctx.lineTo(-31, 0);
+    ctx.lineTo(-29, -2);
+    ctx.lineTo(-32, -12);
+    ctx.lineTo(-15, -6);
+    ctx.lineTo(-10, -30);
+    ctx.lineTo(9, -28);
+    ctx.lineTo(33, -14.5);
+    ctx.lineTo(10, -15);
+    ctx.lineTo(5, -7);
+    ctx.closePath();
+    return;
+  }
+
+  if (hullId === 'heliosV') {
+    // Broad Armored Twin-Railgun Catamaran Dreadnought
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(9, 9);
+    ctx.lineTo(31, 9); // right railgun inner channel
+    ctx.lineTo(35, 12); // right railgun chamfered muzzle
+    ctx.lineTo(30, 17);
+    ctx.lineTo(11, 17);
+    ctx.lineTo(2, 32); // broad hexagonal armored wing shoulder
+    ctx.lineTo(-19, 32);
+    ctx.lineTo(-30, 22);
+    ctx.lineTo(-24, 15);
+    ctx.lineTo(-22, 11.5);
+    ctx.lineTo(-29, 0);
+    ctx.lineTo(-22, -11.5);
+    ctx.lineTo(-24, -15);
+    ctx.lineTo(-30, -22);
+    ctx.lineTo(-19, -32);
+    ctx.lineTo(2, -32);
+    ctx.lineTo(11, -17);
+    ctx.lineTo(30, -17);
+    ctx.lineTo(35, -12);
+    ctx.lineTo(31, -9);
+    ctx.lineTo(9, -9);
+    ctx.closePath();
+    return;
+  }
+
+  if (hullId === 'hyperOmega') {
+    // Central faceted star-octahedron + 2 detached levitating crystal wing-fins
+    const breath = 1.55 * Math.sin(simTime * 3.8);
+    const bx = 0.88 * Math.cos(simTime * 3.8);
+    ctx.beginPath();
+    // Central star-octahedron
+    ctx.moveTo(34, 0);
+    ctx.lineTo(4, 14);
+    ctx.lineTo(-31, 0);
+    ctx.lineTo(4, -14);
+    ctx.closePath();
+    // Detached bottom floating crystal wing-fin
+    ctx.moveTo(20.5 + bx, 23 + breath);
+    ctx.lineTo(-2 + bx, 35 + breath);
+    ctx.lineTo(-28.5 + bx, 23.5 + breath);
+    ctx.lineTo(-1.5 + bx, 18.5 + breath);
+    ctx.closePath();
+    // Detached top floating crystal wing-fin
+    ctx.moveTo(20.5 + bx, -(23 + breath));
+    ctx.lineTo(-1.5 + bx, -(18.5 + breath));
+    ctx.lineTo(-28.5 + bx, -(23.5 + breath));
+    ctx.lineTo(-2 + bx, -(35 + breath));
+    ctx.closePath();
+    return;
+  }
+
+  // PRISM-01 Classic Balanced Delta Needle Dart
+  ctx.beginPath();
+  ctx.moveTo(28, 0);
+  ctx.lineTo(4, 9);
+  ctx.lineTo(-22, 22);
+  ctx.lineTo(-26, 20);
+  ctx.lineTo(-15, 8);
+  ctx.lineTo(-16, 0);
+  ctx.lineTo(-15, -8);
+  ctx.lineTo(-26, -20);
+  ctx.lineTo(-22, -22);
+  ctx.lineTo(4, -9);
+  ctx.closePath();
 }
 
 function darkFillStr(c: RGBA, scale: number, alpha: number): string {
@@ -80,6 +177,9 @@ export class Canvas2DRenderer implements IRenderer {
   private readonly ripAge = new Float32Array(10);
   private readonly ripMaxAge = new Float32Array(10);
   private readonly ripStrength = new Float32Array(10);
+  private readonly ripR = new Float32Array(10);
+  private readonly ripG = new Float32Array(10);
+  private readonly ripB = new Float32Array(10);
   private readonly ripActive = new Uint8Array(10);
   private ripCursor = 0;
 
@@ -111,17 +211,21 @@ export class Canvas2DRenderer implements IRenderer {
     worldY: number,
     maxRadius: number,
     strength = 0.9,
-    _hue = 0.55,
+    hue = 0.55,
   ): void {
     if (this.settings.rippleStrength <= 0.001) return;
     const i = this.ripCursor;
     this.ripCursor = (this.ripCursor + 1) % 10;
+    const rgb = resolveElementalRippleColor(hue);
     this.ripX[i] = worldX;
     this.ripY[i] = worldY;
     this.ripMaxR[i] = Math.max(90, Math.min(900, maxRadius));
     this.ripAge[i] = 0;
     this.ripMaxAge[i] = Math.max(0.55, Math.min(1.2, 0.45 + maxRadius / 780));
     this.ripStrength[i] = Math.max(0.2, Math.min(1.4, strength));
+    this.ripR[i] = rgb[0];
+    this.ripG[i] = rgb[1];
+    this.ripB[i] = rgb[2];
     this.ripActive[i] = 1;
   }
 
@@ -175,23 +279,6 @@ export class Canvas2DRenderer implements IRenderer {
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(zoom, zoom);
     ctx.translate(-camX, -camY);
-
-    // Subtle harmonic background optical wave rings when lightWaveStrength > 0
-    if (s.lightWaveStrength > 0.01) {
-      const waveAlpha = Math.min(
-        0.24,
-        0.09 * s.lightWaveStrength * s.vfxBrightness * (s.threatClarity ? 0.62 : 1.0),
-      );
-      ctx.strokeStyle = rgbaStr(theme.gridColor, waveAlpha);
-      ctx.lineWidth = 2;
-      const basePhase = (sim.simTime * 110) % 260;
-      for (let k = 0; k < 4; k++) {
-        const r = basePhase + k * 260;
-        ctx.beginPath();
-        ctx.arc(sim.player.x, sim.player.y, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
 
     // Arena ring
     ctx.strokeStyle = rgbaStr(theme.boundaryColor, 0.7);
@@ -668,7 +755,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.stroke();
     }
 
-    // Theme-Curated 2-Tone Space-Time Ripples (Canvas2D fallback)
+    // Per-Element 2-Tone Space-Time Ripples (Canvas2D fallback)
     if (s.rippleStrength > 0.01) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -684,14 +771,17 @@ export class Canvas2DRenderer implements IRenderer {
         const fade = Math.pow(1 - prog, 1.35) * this.ripStrength[i] * s.rippleStrength * s.vfxOpacity;
         const aOuter = Math.min(0.85, fade * 0.72);
         const aInner = Math.min(0.75, fade * 0.56);
+        const rr = Math.min(255, (this.ripR[i] * 255) | 0);
+        const gg = Math.min(255, (this.ripG[i] * 255) | 0);
+        const bb = Math.min(255, (this.ripB[i] * 255) | 0);
 
-        ctx.strokeStyle = rgbaStr(theme.coreOuter, aOuter);
+        ctx.strokeStyle = `rgba(${rr},${gg},${bb},${aOuter.toFixed(3)})`;
         ctx.lineWidth = 3.0;
         ctx.beginPath();
         ctx.arc(this.ripX[i], this.ripY[i], rad + 3, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = rgbaStr(theme.bulletPrimary, aInner);
+        ctx.strokeStyle = `rgba(255,252,246,${aInner.toFixed(3)})`;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.arc(this.ripX[i], this.ripY[i], Math.max(4, rad - 4), 0, Math.PI * 2);
@@ -716,9 +806,10 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Spinning blades
+    // Spinning blades (Emerald-Mint #2ef2b8)
     const blades = sim.getActiveBladePositions();
-    ctx.fillStyle = rgbaStr(theme.bladeColor, 0.95);
+    const blP = ELEMENTAL_PALETTES.blade.primary;
+    ctx.fillStyle = `rgba(${(blP[0] * 255) | 0},${(blP[1] * 255) | 0},${(blP[2] * 255) | 0},0.95)`;
     for (let i = 0; i < blades.count; i++) {
       ctx.beginPath();
       ctx.arc(blades.x[i], blades.y[i], 9, 0, Math.PI * 2);
@@ -906,7 +997,8 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Theme-Curated 4-Ghost Afterimages during Dash or Overdrive
+    // Theme-Curated 4-Ghost Afterimages matching the active hull's exact silhouette!
+    const hullId = sim.activeHullDef.id;
     if (sim.player.dashTimer > 0 || sim.overdriveActive) {
       const tr = sim.trails;
       const ghostPalettes: readonly RGBA[] = [
@@ -925,12 +1017,7 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.rotate(tr.angle[i]);
         ctx.strokeStyle = rgbaStr(ghostPalettes[gCount], alpha);
         ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(26, 0);
-        ctx.lineTo(-22, 20);
-        ctx.lineTo(-14, 0);
-        ctx.lineTo(-22, -20);
-        ctx.closePath();
+        traceHullSilhouette(ctx, hullId, sim.simTime);
         ctx.stroke();
         ctx.restore();
         gCount++;
@@ -1017,55 +1104,169 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.stroke();
     }
 
-    // Twin thruster plumes
-    ctx.fillStyle = rgbaStr(p.dashTimer > 0 ? theme.playerCore : theme.playerTrim, 0.85);
-    for (const sign of [-1, 1]) {
+    // Layer 1: Hull-Specific Propulsion Exhaust Plumes & Charge Coils
+    if (hullId === 'auroraX') {
+      // Twin angled cyan-violet ion vernier plumes
+      ctx.fillStyle = p.dashTimer > 0 ? 'rgba(132,245,255,0.92)' : 'rgba(84,228,255,0.85)';
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-14, sign * 12);
+        ctx.lineTo(-14 - plumeLen * 1.1, sign * 16.5);
+        ctx.lineTo(-14, sign * 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (hullId === 'heliosV') {
+      // Heavy triple molten-gold exhaust thrusters + amber railgun charge coils
+      ctx.fillStyle = p.dashTimer > 0 ? 'rgba(255,224,102,0.94)' : 'rgba(255,176,56,0.88)';
       ctx.beginPath();
-      ctx.moveTo(-14, sign * 7);
-      ctx.lineTo(-14 - plumeLen, sign * 10);
-      ctx.lineTo(-14, sign * 13);
+      ctx.moveTo(-24, -6);
+      ctx.lineTo(-24 - plumeLen * 1.25, 0);
+      ctx.lineTo(-24, 6);
       ctx.closePath();
       ctx.fill();
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-22, sign * 17);
+        ctx.lineTo(-22 - plumeLen * 0.9, sign * 20);
+        ctx.lineTo(-22, sign * 23);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Pulsing amber charge coils between twin railgun prongs
+      ctx.strokeStyle = 'rgba(255,190,62,0.92)';
+      ctx.lineWidth = 2.4;
+      for (let cIdx = 0; cIdx < 3; cIdx++) {
+        const cx = 13 + cIdx * 7.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, -8.5);
+        ctx.lineTo(cx, 8.5);
+        ctx.stroke();
+      }
+    } else if (hullId === 'hyperOmega') {
+      // Geometric plasma wake + energy tethers linking central core to floating crystal fins
+      const breath = 1.55 * Math.sin(sim.simTime * 3.8);
+      ctx.fillStyle = 'rgba(196,158,255,0.86)';
+      ctx.beginPath();
+      ctx.moveTo(-26, -5.5);
+      ctx.lineTo(-26 - plumeLen * 1.15, 0);
+      ctx.lineTo(-26, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(198,162,255,0.72)';
+      ctx.lineWidth = 2.0;
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, sign * 12);
+        ctx.lineTo(0, sign * (19.5 + breath));
+        ctx.stroke();
+      }
+    } else {
+      // PRISM-01 twin thruster plumes
+      ctx.fillStyle = rgbaStr(p.dashTimer > 0 ? theme.playerCore : theme.playerTrim, 0.85);
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-14, sign * 7);
+        ctx.lineTo(-14 - plumeLen, sign * 10);
+        ctx.lineTo(-14, sign * 13);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
-    // Obsidian inner hull + contrasting neon twin-wing trim
+    // Layers 2 & 3: Dark Faceted Obsidian Armor + Razor-Sharp Hull-Specific Bevel Trim
+    const hullTrimRGBA: RGBA =
+      hullId === 'auroraX'
+        ? [theme.playerTrim[0] * 0.58 + 0.14, theme.playerTrim[1] * 0.58 + 0.4, Math.min(1, theme.playerTrim[2] * 0.58 + 0.44), 1]
+        : hullId === 'heliosV'
+          ? [theme.playerTrim[0] * 0.55 + 0.45, theme.playerTrim[1] * 0.55 + 0.34, theme.playerTrim[2] * 0.55 + 0.12, 1]
+          : hullId === 'hyperOmega'
+            ? [theme.playerTrim[0] * 0.55 + 0.36, theme.playerTrim[1] * 0.55 + 0.28, Math.min(1, theme.playerTrim[2] * 0.55 + 0.45), 1]
+            : theme.playerTrim;
     ctx.fillStyle = rgbaStr(theme.playerHull, 0.98);
-    ctx.strokeStyle = rgbaStr(theme.playerTrim, 1.0);
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.moveTo(28, 0);
-    ctx.lineTo(4, 9);
-    ctx.lineTo(-22, 22);
-    ctx.lineTo(-26, 20);
-    ctx.lineTo(-15, 8);
-    ctx.lineTo(-16, 0);
-    ctx.lineTo(-15, -8);
-    ctx.lineTo(-26, -20);
-    ctx.lineTo(-22, -22);
-    ctx.lineTo(4, -9);
-    ctx.closePath();
+    ctx.strokeStyle = rgbaStr(hullTrimRGBA, 1.0);
+    ctx.lineWidth = 2.8;
+    traceHullSilhouette(ctx, hullId, sim.simTime);
     ctx.fill();
     ctx.stroke();
 
-    // Inner metallic-white spine chevron
-    ctx.fillStyle = rgbaStr(theme.playerColor, 0.95);
-    ctx.beginPath();
-    ctx.moveTo(18, 0);
-    ctx.lineTo(0, 5.5);
-    ctx.lineTo(-4, 0);
-    ctx.lineTo(0, -5.5);
-    ctx.closePath();
-    ctx.fill();
+    // Layer 4: Signature Hull Canopy, Structural Highlights & Glowing Reactor Core
+    if (hullId === 'auroraX') {
+      // Elongated stealth canopy + cyan diamond core
+      ctx.fillStyle = rgbaStr(theme.playerColor, 0.94);
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-2, 4.5);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(-2, -4.5);
+      ctx.closePath();
+      ctx.fill();
 
-    // Contrasting central energy core
-    ctx.fillStyle = rgbaStr(sim.overdriveActive ? theme.overdriveAura : theme.playerCore, 1.0);
-    ctx.beginPath();
-    ctx.moveTo(4, 0);
-    ctx.lineTo(-3, 6.5);
-    ctx.lineTo(-10, 0);
-    ctx.lineTo(-3, -6.5);
-    ctx.closePath();
-    ctx.fill();
+      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 1.0) : 'rgba(92,244,255,1.0)';
+      ctx.beginPath();
+      ctx.moveTo(7, 0);
+      ctx.lineTo(-2, 3.8);
+      ctx.lineTo(-9, 0);
+      ctx.lineTo(-2, -3.8);
+      ctx.closePath();
+      ctx.fill();
+    } else if (hullId === 'heliosV') {
+      // Twin railgun amber rails + armored central solar reactor ring & core
+      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 0.95) : 'rgba(255,190,56,0.95)';
+      ctx.fillRect(0, 11.2, 28, 3.2);
+      ctx.fillRect(0, -14.4, 28, 3.2);
+
+      ctx.strokeStyle = rgbaStr(hullTrimRGBA, 0.95);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(-5, 0, 10, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 1.0) : 'rgba(255,196,64,1.0)';
+      ctx.beginPath();
+      ctx.arc(-5, 0, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (hullId === 'hyperOmega') {
+      // Slowly rotating crystalline halo ring around core + incandescent star-core
+      ctx.save();
+      ctx.rotate(sim.simTime * 1.15);
+      ctx.strokeStyle = sim.overdriveActive ? rgbaStr(theme.overdriveAura, 0.9) : 'rgba(222,190,255,0.92)';
+      ctx.lineWidth = 1.9;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(1, 0, 21, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255,248,255,1.0)';
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(1, 7.5);
+      ctx.lineTo(-9, 0);
+      ctx.lineTo(1, -7.5);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // PRISM-01 inner metallic-white spine chevron + contrasting central energy core
+      ctx.fillStyle = rgbaStr(theme.playerColor, 0.95);
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(0, 5.5);
+      ctx.lineTo(-4, 0);
+      ctx.lineTo(0, -5.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = rgbaStr(sim.overdriveActive ? theme.overdriveAura : theme.playerCore, 1.0);
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(-3, 6.5);
+      ctx.lineTo(-10, 0);
+      ctx.lineTo(-3, -6.5);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.restore();

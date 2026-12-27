@@ -37,6 +37,7 @@ import { ARENA_RADIUS, GameSimulation, InputState } from '../sim/simulation.ts';
 import { PostProcessPipeline, PostProcessState } from './postProcess.ts';
 import { IRenderer } from './renderer.ts';
 import {
+  ELEMENTAL_PALETTES,
   getThemeOpticalTriad,
   pushVfxInstances,
   pushVfxOpaqueInstances,
@@ -116,6 +117,10 @@ const SHAPE_MINELAYER = 28.0;
 const SHAPE_DODECAGON = 29.0;
 const SHAPE_STAR_PYLON = 30.0;
 const SHAPE_SNOWFLAKE = 31.0;
+const SHAPE_HULL_PRISM = 11.0;
+const SHAPE_HULL_AURORA = 32.0;
+const SHAPE_HULL_HELIOS = 33.0;
+const SHAPE_HULL_OMEGA = 34.0;
 
 const BG_VERT = `#version 300 es
 precision highp float;
@@ -165,22 +170,14 @@ uniform vec4 u_impulses[16];      // x, y, radius, strength
 uniform vec4 u_impulseColors[16]; // r, g, b, mode (<0 blackhole pull, >0 outward ripple)
 uniform int u_worldRippleCount;
 uniform vec4 u_worldRipplesA[6];  // wx, wy, radius, thickness
-uniform vec4 u_worldRipplesB[6];  // strengthFade, hue, prog, 0
-
-vec3 themeWaveColor(float phase, float peakBoost) {
-  // High-fashion active-theme duotone/triad optical wave (ZERO generic RGB rainbow!)
-  float t = 0.5 + 0.5 * sin(phase * 6.2831853);
-  vec3 duo = mix(u_waveColA, u_waveColB, t);
-  float accentMask = smoothstep(0.62, 0.98, 0.5 + 0.5 * cos(phase * 3.14159265)) * clamp(peakBoost, 0.0, 1.0);
-  return mix(duo, u_waveColC, accentMask * 0.55);
-}
+uniform vec4 u_worldRipplesB[6];  // r, g, b, strengthFade
 
 void main() {
   vec2 rawWorldPos = u_camPos + vec2(v_ndc.x * u_viewHalf.x, -v_ndc.y * u_viewHalf.y);
   float screenR = length(v_ndc * vec2(1.0, u_viewHalf.y / max(u_viewHalf.x, 1.0)));
   vec3 col = mix(u_bgInner.rgb, u_bgOuter.rgb, clamp(screenR * 1.15, 0.0, 1.0));
 
-  // Interactive Geometry-Wars Reactive Space-Time Lattice Warp & Travelling Prismatic Wave Crests
+  // Interactive Geometry-Wars Reactive Space-Time Lattice (bends & glows ONLY around REAL gameplay shockwaves/skills!)
   vec2 warpOffset = vec2(0.0);
   vec3 impulseCaustic = vec3(0.0);
   float impulseLineBoost = 0.0;
@@ -207,25 +204,26 @@ void main() {
       impulseCaustic += ic.rgb * (pullT * 0.62 + rim * 1.55) * warpGain * opticalGain;
       impulseLineBoost += (pullT * 0.95 + rim * 1.5) * warpGain;
     } else {
-      // Shockwave / Frost / Chrono / Explosion: sharp outward elastic ripple ring!
+      // Shockwave / Frost / Chrono / Explosion: sharp outward elastic ripple ring in the skill's own elemental color!
       float band = abs(dist - rad);
       float bandWidth = max(26.0, rad * 0.24);
       float wave = exp(-(band * band) / (bandWidth * bandWidth)) * imp.w;
       float disp = min(20.0, wave * 18.0 * warpGain);
       warpOffset -= dir * disp;
-      vec3 wavePrism = mix(ic.rgb, themeWaveColor(band * 0.008 - u_time * 0.4, imp.w), 0.34);
-      impulseCaustic += wavePrism * wave * 1.35 * warpGain * opticalGain;
+      vec3 waveCol = mix(ic.rgb, vec3(1.0, 0.985, 0.95), wave * 0.28);
+      impulseCaustic += waveCol * wave * 1.35 * warpGain * opticalGain;
       impulseLineBoost += wave * 1.8 * warpGain;
     }
   }
 
-  // Travelling World-Space Space-Time Ripples: physically bend & ignite battlefield lattice lines in rainbow wave crests!
+  // Functional World-Space Space-Time Ripples: physically bend & ignite battlefield lattice lines in each ripple's elemental RGB!
   vec3 rippleGridCaustic = vec3(0.0);
   if (u_worldRippleCount > 0 && warpGain > 0.005) {
     for (int i = 0; i < 6; i++) {
       if (i >= u_worldRippleCount) break;
       vec4 ra = u_worldRipplesA[i];
       vec4 rb = u_worldRipplesB[i];
+      float strengthFade = rb.w;
       vec2 d = rawWorldPos - ra.xy;
       float dist = length(d);
       float r = ra.z;
@@ -235,18 +233,16 @@ void main() {
 
       float normD = diff / thick;
       float band = exp(-(normD * normD));
-      float sinWave = sin((diff / (thick * 0.44)) * 3.14159265) * band * rb.x * warpGain;
+      float sinWave = sin((diff / (thick * 0.44)) * 3.14159265) * band * strengthFade * warpGain;
       vec2 dir = dist > 0.001 ? (d / dist) : vec2(0.0);
       warpOffset -= dir * clamp(sinWave * 24.0, -24.0, 24.0);
 
-      // Theme-curated duotone wave crest + incandescent white-hot peak racing across the grid lines & intersections
-      float spectralPhase = rb.y + diff / (thick * 1.8) - u_time * 0.28;
-      vec3 crestCol = themeWaveColor(spectralPhase, rb.x);
+      vec3 crestCol = rb.rgb;
       float crispRidge = exp(-pow(diff / (thick * 0.28), 2.0));
-      float echoRidge = exp(-pow((diff + thick * 0.62) / (thick * 0.24), 2.0)) * 0.52;
-      vec3 hotCrest = mix(crestCol, vec3(1.0, 0.985, 0.95), crispRidge * 0.42);
-      rippleGridCaustic += (hotCrest * crispRidge * 1.5 + crestCol * echoRidge) * rb.x * warpGain * opticalGain;
-      impulseLineBoost += (crispRidge * 2.1 + echoRidge) * rb.x * warpGain;
+      float echoRidge = exp(-pow((diff + thick * 0.62) / (thick * 0.24), 2.0)) * 0.48;
+      vec3 hotCrest = mix(crestCol, vec3(1.0, 0.985, 0.95), crispRidge * 0.45);
+      rippleGridCaustic += (hotCrest * crispRidge * 1.48 + crestCol * echoRidge) * strengthFade * warpGain * opticalGain;
+      impulseLineBoost += (crispRidge * 2.0 + echoRidge) * strengthFade * warpGain;
     }
   }
 
@@ -258,47 +254,18 @@ void main() {
 
   vec2 worldPos = rawWorldPos + warpOffset;
   float distOrigin = length(worldPos);
-  float distPlayer = length(worldPos - u_playerPos);
 
-  // Subtle base geometric space-time lattice shared across themes + theme signature pattern
+  // Clean theme-governed space-time lattice + theme signature pattern (ZERO purely decorative ambient waves!)
   vec2 latticeCell = abs(fract(worldPos / 110.0 + 0.5) - 0.5) * 110.0;
   float latticeLine = smoothstep(2.1, 0.32, min(latticeCell.x, latticeCell.y));
   float latticeNode = smoothstep(4.6, 0.8, length(latticeCell));
 
-  // Combo-reactive & Overdrive world-space harmonic wave radiating from player across the battlefield (ZERO screen-edge vignette!)
-  float comboWave = 0.5 + 0.5 * sin(distPlayer * 0.015 - u_time * (2.6 + u_chainEnergy * 3.8 + u_overdrive * 2.4));
-  float playerLocalFalloff = exp(-distPlayer * 0.0011);
-  float comboGlow = (u_chainEnergy * 0.72 + u_overdrive * 1.15) * (0.4 + 0.6 * comboWave) * (0.35 + 0.65 * playerLocalFalloff) * opticalGain;
-  vec3 spectralTint = themeWaveColor(distPlayer * 0.0014 - u_time * 0.26, u_chainEnergy + u_overdrive);
-
-  // Deep-Field Living Theme-Curated Optical Light Waves & Combat-Zone Harmonic Interference Caustics (strictly in-world!)
-  if (u_lightWaveStrength > 0.005) {
-    float waveA = sin(worldPos.x * 0.0046 + worldPos.y * 0.0031 - u_time * 1.25)
-                * cos(worldPos.y * 0.0053 - worldPos.x * 0.0024 + u_time * 0.94);
-    float waveB = sin((worldPos.x - worldPos.y) * 0.0038 + u_time * 0.98)
-                * cos(distPlayer * 0.012 - u_time * (2.2 + u_chainEnergy * 2.2 + u_overdrive * 1.8));
-    // Travelling harmonic crest rings emanating across the arena from the player ship!
-    float radialCrest = pow(max(0.0, cos(distPlayer * 0.018 - u_time * (3.2 + u_overdrive * 2.5))), 10.0)
-                      * exp(-distPlayer * 0.00135)
-                      * (0.28 + u_chainEnergy * 0.45 + u_overdrive * 0.85);
-    float filamentA = pow(max(0.0, abs(waveA)), 2.6);
-    float filamentB = pow(max(0.0, 0.5 + 0.5 * waveB), 3.8) * exp(-distPlayer * 0.0008);
-    vec3 waveHueA = themeWaveColor(worldPos.x * 0.00042 - worldPos.y * 0.00032 + u_time * 0.1, 0.35);
-    vec3 waveHueB = mix(u_gridColor.rgb, spectralTint, 0.72);
-    float waveGain = u_lightWaveStrength * opticalGain;
-    float energyBoost = 1.0 + u_chainEnergy * 0.48 + u_overdrive * 0.72;
-    col += (waveHueA * filamentA * 0.105 + waveHueB * filamentB * 0.165 + spectralTint * radialCrest * 0.24) * waveGain * energyBoost;
-    // Illuminate lattice intersections along active travelling harmonic crests
-    col += spectralTint * (latticeLine * 0.36 + latticeNode * 0.85) * radialCrest * waveGain;
-  }
-
   float patternMask = 0.0;
   if (u_styleMode < 0.5) {
-    // 01 BLOOM: Luminous dot matrix + pulsing crimson rings + reactive lattice
+    // 01 BLOOM: Luminous dot matrix + reactive lattice
     vec2 cell = fract(worldPos / 90.0) - 0.5;
     float dotMask = smoothstep(0.088, 0.02, length(cell));
-    float ringWave = max(0.0001, sin(distOrigin * 0.015 - u_time * 1.4) * 0.5 + 0.5);
-    patternMask = dotMask * 0.72 + pow(ringWave, 8.0) * 0.36 + latticeLine * 0.32;
+    patternMask = dotMask * 0.76 + latticeLine * 0.32;
   } else if (u_styleMode < 1.5) {
     // 02 CORONA: Solar corona arcs + radial rays + reactive lattice
     float ang = atan(worldPos.y, worldPos.x);
@@ -320,17 +287,10 @@ void main() {
   }
 
   col += u_gridColor.rgb * u_gridColor.a * patternMask;
-  // Energy-reactive prismatic caustic flare right on warped grid lines & nodes!
+  // Energy-reactive elemental caustic flare ONLY on grid lines & nodes warped by real combat impulses/ripples!
   col += impulseCaustic * (latticeLine * 0.92 + latticeNode * 1.35 + 0.08);
   col += rippleGridCaustic * (latticeLine * 1.28 + latticeNode * 1.85 + 0.11);
-  col += mix(u_gridColor.rgb, spectralTint, 0.65) * (latticeLine * 0.28 + latticeNode * 0.78) * comboGlow;
   col += u_gridColor.rgb * (latticeLine * 0.32 + latticeNode * 0.52) * impulseLineBoost * 0.35;
-
-  // In-world Overdrive resonance pulse on lattice around player (strictly world-space, NEVER screen-edge!)
-  if (u_overdrive > 0.001) {
-    float odWave = pow(0.5 + 0.5 * sin(distPlayer * 0.022 - u_time * 6.5), 6.0) * exp(-distPlayer * 0.0012);
-    col += mix(u_overdriveColor.rgb, spectralTint, 0.45) * (latticeLine * 0.75 + latticeNode * 1.35 + 0.06) * odWave * u_overdrive * opticalGain;
-  }
 
   // Pulsing Arena Boundary Aura
   float edgeDelta = distOrigin - u_arenaRadius;
@@ -392,6 +352,13 @@ in vec3 v_meta; // x=shapeType, y=param, z=flash
 uniform float u_time;
 
 out vec4 fragColor;
+
+// Signed distance to a counter-clockwise convex polygon half-plane edge (outward normal right of a->b)
+float sdEdge(vec2 p, vec2 a, vec2 b) {
+  vec2 e = b - a;
+  vec2 n = normalize(vec2(e.y, -e.x));
+  return dot(p - a, n);
+}
 
 void main() {
   float shape = v_meta.x;
@@ -1094,6 +1061,219 @@ void main() {
     vec3 c = mix(fillCol, vec3(0.86, 0.98, 1.0) * 1.32, clamp(stroke + core * 0.85, 0.0, 1.0));
     c = mix(c, vec3(1.0), flash * 0.88);
     fragColor = vec4(c, v_color.a * outerAA);
+    return;
+  }
+
+  if (shape > 31.5 && shape < 32.5) {
+    // 32: AURORA-X Forward-Swept Stealth Scythe (+X forward, symmetric about Y=0)
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+
+    // Central sleek stealth fuselage with recessed forward aerodynamic nose cleft (+0.48, 0)
+    float dFuse = max(
+      sdEdge(p, vec2(0.48, 0.0), vec2(0.14, 0.22)),
+      max(
+        sdEdge(p, vec2(0.14, 0.22), vec2(-0.82, 0.08)),
+        sdEdge(p, vec2(-0.82, 0.08), vec2(-0.92, 0.0))
+      )
+    );
+    // Swept rear twin tail stabilizer fins
+    float dTail = max(
+      sdEdge(p, vec2(-0.44, 0.08), vec2(-0.94, 0.36)),
+      max(
+        sdEdge(p, vec2(-0.94, 0.36), vec2(-0.86, 0.04)),
+        sdEdge(p, vec2(-0.86, 0.04), vec2(-0.44, 0.08))
+      )
+    );
+    // Swept mid-wing root spar connecting fuselage to outer scythe blade
+    float dSpar = max(
+      max(
+        sdEdge(p, vec2(0.12, 0.16), vec2(-0.08, 0.88)),
+        sdEdge(p, vec2(-0.08, 0.88), vec2(-0.34, 0.90))
+      ),
+      max(
+        sdEdge(p, vec2(-0.34, 0.90), vec2(-0.42, 0.14)),
+        sdEdge(p, vec2(-0.42, 0.14), vec2(0.12, 0.16))
+      )
+    );
+    // Forward-swept razor twin-crescent scythe blade sweeping past the nose to (+0.98, 0.44)!
+    float dScythe = max(
+      max(
+        sdEdge(p, vec2(0.98, 0.44), vec2(0.26, 0.84)),
+        sdEdge(p, vec2(0.26, 0.84), vec2(-0.24, 0.92))
+      ),
+      max(
+        sdEdge(p, vec2(-0.24, 0.92), vec2(-0.08, 0.54)),
+        max(
+          sdEdge(p, vec2(-0.08, 0.54), vec2(0.28, 0.46)),
+          sdEdge(p, vec2(0.28, 0.46), vec2(0.98, 0.44))
+        )
+      )
+    );
+
+    float dShip = min(min(dFuse, dTail), min(dSpar, dScythe));
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.038, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.075, 0.15, edgeDist));
+      float fill = outerAA * 0.13;
+      fragColor = vec4(v_color.rgb * 1.28, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    if (param < 0.5) {
+      float facetLight = 0.86 + 0.30 * smoothstep(-0.5, 0.78, p.x) + 0.18 * (1.0 - smoothstep(0.0, 0.36, p.y));
+      float scytheRidge = smoothstep(0.036, 0.01, abs(dScythe - dSpar)) * smoothstep(0.18, 0.65, p.y);
+      vec3 c = v_color.rgb * facetLight + vec3(0.06, 0.14, 0.18) * scytheRidge;
+      c = mix(c, vec3(1.0), flash * 0.82);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Razor leading-edge bevel trim + forward scythe blade highlight + stealth seam accent
+    float outerRim = outerAA * (1.0 - smoothstep(0.072, 0.135, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
+    float scytheBladeGlow = outerAA * smoothstep(0.22, 0.88, p.x) * smoothstep(0.32, 0.48, p.y) * (1.0 - smoothstep(0.11, 0.22, edgeDist));
+    float canopySeam = smoothstep(0.034, 0.01, abs(p.y - 0.16)) * smoothstep(-0.46, -0.22, p.x) * smoothstep(0.34, 0.14, p.x);
+    float mask = clamp(outerRim + scytheBladeGlow * 0.75 + canopySeam * 0.72, 0.0, 1.0);
+    if (mask < 0.02) discard;
+    vec3 c = v_color.rgb * 1.24 + vec3(0.34, 0.46, 0.52) * (rimSpec + scytheBladeGlow * 0.55);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 32.5 && shape < 33.5) {
+    // 33: HELIOS-V Heavy Twin-Railgun Catamaran Dreadnought (+X forward, symmetric about Y=0)
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+
+    // Central armored hexagonal reactor chassis recessed behind twin prongs
+    float dCore = max(
+      sdEdge(p, vec2(0.24, 0.0), vec2(0.24, 0.34)),
+      max(
+        sdEdge(p, vec2(0.24, 0.34), vec2(-0.62, 0.34)),
+        sdEdge(p, vec2(-0.62, 0.34), vec2(-0.80, 0.0))
+      )
+    );
+    // Heavy forward-protruding twin railgun barrels (+0.98 muzzle, open central U-channel y=0..0.25)
+    float dRail = max(
+      max(
+        sdEdge(p, vec2(0.98, 0.34), vec2(0.84, 0.50)),
+        sdEdge(p, vec2(0.84, 0.50), vec2(-0.58, 0.50))
+      ),
+      max(
+        sdEdge(p, vec2(-0.58, 0.50), vec2(-0.68, 0.25)),
+        max(
+          sdEdge(p, vec2(-0.68, 0.25), vec2(0.86, 0.25)),
+          sdEdge(p, vec2(0.86, 0.25), vec2(0.98, 0.34))
+        )
+      )
+    );
+    // Broad chamfered hexagonal armored wing shoulders
+    float dShoulder = max(
+      max(
+        sdEdge(p, vec2(0.30, 0.48), vec2(0.04, 0.94)),
+        sdEdge(p, vec2(0.04, 0.94), vec2(-0.52, 0.94))
+      ),
+      max(
+        sdEdge(p, vec2(-0.52, 0.94), vec2(-0.82, 0.64)),
+        max(
+          sdEdge(p, vec2(-0.82, 0.64), vec2(-0.66, 0.44)),
+          sdEdge(p, vec2(-0.66, 0.44), vec2(0.30, 0.48))
+        )
+      )
+    );
+
+    float dShip = min(dCore, min(dRail, dShoulder));
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.038, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.078, 0.155, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.25, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    if (param < 0.5) {
+      float armorPlate = 0.84 + 0.26 * smoothstep(-0.6, 0.8, p.x) + 0.14 * step(0.49, p.y);
+      float railGroove = smoothstep(0.032, 0.008, abs(p.y - 0.375)) * smoothstep(-0.42, 0.78, p.x);
+      vec3 c = v_color.rgb * armorPlate + vec3(0.14, 0.09, 0.03) * railGroove;
+      c = mix(c, vec3(1.0), flash * 0.82);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Thick metallic armor bevel trim + twin railgun barrel rails + shoulder armor chevrons
+    float outerRim = outerAA * (1.0 - smoothstep(0.078, 0.14, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.024, 0.065, edgeDist));
+    float railChannel = smoothstep(0.036, 0.01, abs(p.y - 0.375)) * smoothstep(-0.35, -0.15, p.x) * smoothstep(0.88, 0.72, p.x);
+    float shoulderSeam = smoothstep(0.038, 0.012, abs(p.y - 0.50)) * smoothstep(-0.62, -0.45, p.x) * smoothstep(0.28, 0.08, p.x);
+    float mask = clamp(outerRim + railChannel * 0.88 + shoulderSeam * 0.82, 0.0, 1.0);
+    if (mask < 0.02) discard;
+    vec3 c = v_color.rgb * 1.22 + vec3(0.42, 0.32, 0.12) * (rimSpec + railChannel * 0.75);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 33.5 && shape < 34.5) {
+    // 34: HYPER-OMEGA Floating Transcendental Prism Core + 2 Detached Levitating Crystal Wing-Fins!
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+    float breath = 0.042 * sin(u_time * 3.8);
+    float bx = 0.024 * cos(u_time * 3.8);
+
+    // Central razor-faceted star-octahedron vessel
+    float dCenter = max(
+      sdEdge(p, vec2(0.94, 0.0), vec2(0.10, 0.38)),
+      sdEdge(p, vec2(0.10, 0.38), vec2(-0.84, 0.0))
+    );
+    // Detached floating crystal wing-fin (hovering cleanly with luminous gap y >= 0.50 + breath)
+    vec2 f0 = vec2(0.56 + bx, 0.62 + breath);
+    vec2 f1 = vec2(-0.06 + bx, 0.95 + breath);
+    vec2 f2 = vec2(-0.78 + bx, 0.64 + breath);
+    vec2 f3 = vec2(-0.04 + bx, 0.50 + breath);
+    float dFin = max(
+      max(sdEdge(p, f0, f1), sdEdge(p, f1, f2)),
+      max(sdEdge(p, f2, f3), sdEdge(p, f3, f0))
+    );
+
+    float dShip = min(dCenter, dFin);
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.036, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.072, 0.145, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.32, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    if (param < 0.5) {
+      // Sculpted dark obsidian-crystal facets (center ridge + wing crystal facets)
+      float facet = 0.84 + 0.32 * smoothstep(-0.6, 0.85, p.x) + 0.22 * (1.0 - smoothstep(0.0, 0.28, p.y));
+      float centerSpine = smoothstep(0.035, 0.008, p.y) * smoothstep(-0.65, 0.72, p.x);
+      vec3 c = v_color.rgb * facet + vec3(0.12, 0.08, 0.18) * centerSpine;
+      c = mix(c, vec3(1.0), flash * 0.84);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Razor crystalline facet bevels on central octahedron + floating fins
+    float outerRim = outerAA * (1.0 - smoothstep(0.074, 0.138, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
+    float innerFacet = smoothstep(0.032, 0.01, abs(edgeDist - 0.16)) * 0.72;
+    float mask = clamp(outerRim + innerFacet, 0.0, 1.0);
+    if (mask < 0.02) discard;
+    vec3 c = v_color.rgb * 1.28 + vec3(0.42, 0.38, 0.54) * (rimSpec + innerFacet * 0.5);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * mask);
     return;
   }
 ${VFX_EXTRA_SDF_GLSL}
@@ -2114,7 +2294,23 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon + 4-Ghost Chromatic Prism Afterimages (Dash / Overdrive)
+    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon + 4-Ghost Active-Hull Prism Afterimages (Dash / Overdrive)
+    const hullId = sim.activeHullDef.id;
+    const hullShape =
+      hullId === 'auroraX'
+        ? SHAPE_HULL_AURORA
+        : hullId === 'heliosV'
+          ? SHAPE_HULL_HELIOS
+          : hullId === 'hyperOmega'
+            ? SHAPE_HULL_OMEGA
+            : SHAPE_HULL_PRISM;
+    const craftW =
+      hullId === 'hyperOmega' ? 74 : hullId === 'heliosV' ? 72 : hullId === 'auroraX' ? 68 : 64;
+    const craftH =
+      hullId === 'hyperOmega' ? 74 : hullId === 'heliosV' ? 68 : hullId === 'auroraX' ? 66 : 56;
+    const ghostW = craftW * 0.9;
+    const ghostH = craftH * 0.9;
+
     const tr = sim.trails;
     const pTrim = theme.playerTrim;
     const pCore = theme.playerCore;
@@ -2144,7 +2340,7 @@ export class WebGL2Renderer implements IRenderer {
       if (showPrismGhosts && ghostIdx < 4) {
         const alpha = lifeFrac * (0.56 - ghostIdx * 0.1);
         const scale = (tr.size[i] / 21) * (0.86 + 0.18 * lifeFrac);
-        // Active Theme-Curated 4-Ghost Afterimages (ZERO hardcoded rainbow!)
+        // Active Theme-Curated 4-Ghost Afterimages matching the active hull's exact silhouette!
         const gc =
           ghostIdx === 0
             ? theme.playerTrim
@@ -2156,10 +2352,10 @@ export class WebGL2Renderer implements IRenderer {
         this.pushInstance(
           tx,
           ty,
-          56 * scale,
-          48 * scale,
+          ghostW * scale,
+          ghostH * scale,
           tr.angle[i],
-          11.0,
+          hullShape,
           -1.0,
           0,
           gc[0] * 1.28,
@@ -2171,7 +2367,7 @@ export class WebGL2Renderer implements IRenderer {
       } else if (isDash) {
         const alpha = lifeFrac * 0.44;
         const scale = (tr.size[i] / 21) * (0.78 + 0.22 * lifeFrac);
-        this.pushInstance(tx, ty, 52 * scale, 44 * scale, tr.angle[i], 11.0, -1.0, 0, pCore[0] * 1.25, pCore[1] * 1.25, pCore[2] * 1.25, alpha);
+        this.pushInstance(tx, ty, ghostW * 0.92 * scale, ghostH * 0.92 * scale, tr.angle[i], hullShape, -1.0, 0, pCore[0] * 1.25, pCore[1] * 1.25, pCore[2] * 1.25, alpha);
       }
     }
 
@@ -2248,9 +2444,10 @@ export class WebGL2Renderer implements IRenderer {
       );
     }
 
-    // Orbiting Spinning Blades + Faint Orbit Guide Ring
+    // Orbiting Spinning Blades + Faint Orbit Guide Ring (Emerald-Mint #2ef2b8 + Crystal Teal)
     const blades = sim.getActiveBladePositions();
-    const blCol = theme.bladeColor;
+    const blCol = ELEMENTAL_PALETTES.blade.primary;
+    const blSec = ELEMENTAL_PALETTES.blade.secondary;
     if (blades.count > 0) {
       this.pushInstance(
         sim.player.x,
@@ -2264,7 +2461,7 @@ export class WebGL2Renderer implements IRenderer {
         blCol[0],
         blCol[1],
         blCol[2],
-        0.16,
+        0.18,
       );
       for (let i = 0; i < blades.count; i++) {
         const a = sim.player.bladeAngle + (i / blades.count) * Math.PI * 2 + Math.PI * 0.5;
@@ -2291,9 +2488,9 @@ export class WebGL2Renderer implements IRenderer {
           6.0,
           0,
           0,
-          blCol[0],
-          blCol[1],
-          blCol[2],
+          blSec[0],
+          blSec[1],
+          blSec[2],
           0.32,
         );
       }
@@ -2419,47 +2616,227 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(lx, ly, 28, 7.2, p.angle, 2.0, 0, 0, lanceCol[0], lanceCol[1], lanceCol[2], 0.44);
     }
 
-    // Dynamic Twin Thruster Energy Plumes behind rear wing nacelles
+    // Hull-Specific Layer 1 (Additive): Propulsion Exhaust Plumes, Charge Coils & Levitation Tethers
     const plumeLen = 22 + speedNorm * 24 + (isDashing ? 26 : 0) + (sim.overdriveActive ? 10 : 0);
     const plumeWid = 10.0 + speedNorm * 2.5 + (isDashing ? 4.2 : 0);
-    const thrustCol = isDashing ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
     const thrustAlpha = 0.68 + speedNorm * 0.22 + (isDashing ? 0.14 : 0);
-    const engLocalX = -19.5 - plumeLen * 0.46;
-    const engOffsetY = 12.2;
-    this.pushInstance(
-      p.x + engLocalX * cosA - engOffsetY * sinA,
-      p.y + engLocalX * sinA + engOffsetY * cosA,
-      plumeLen,
-      plumeWid,
-      p.angle,
-      12.0,
-      0.2,
-      0,
-      thrustCol[0],
-      thrustCol[1],
-      thrustCol[2],
-      thrustAlpha,
-    );
-    this.pushInstance(
-      p.x + engLocalX * cosA + engOffsetY * sinA,
-      p.y + engLocalX * sinA - engOffsetY * cosA,
-      plumeLen,
-      plumeWid,
-      p.angle,
-      12.0,
-      1.7,
-      0,
-      thrustCol[0],
-      thrustCol[1],
-      thrustCol[2],
-      thrustAlpha,
-    );
-
     const corePulse = 0.5 + 0.5 * Math.sin(sim.simTime * (5.2 + chainNorm * 7.5 + (sim.overdriveActive ? 6.0 : 0)));
     const coreSz = 16.5 + corePulse * 3.0 + chainNorm * 2.4 + (sim.overdriveActive ? 2.2 : 0);
-    const coreX = p.x - cosA * 3.2;
-    const coreY = p.y - sinA * 3.2;
     const activeCoreCol = sim.overdriveActive ? theme.overdriveAura : pCore;
+    let coreX = p.x - cosA * 3.2;
+    let coreY = p.y - sinA * 3.2;
+
+    if (hullId === 'auroraX') {
+      // AURORA-X: Twin angled cyan-violet ion vernier plumes behind outer wing-root notches + scythe shimmer
+      const ionR = isDashing ? 0.52 : pTrim[0] * 0.55 + 0.16;
+      const ionG = isDashing ? 0.96 : pTrim[1] * 0.55 + 0.42;
+      const ionB = 1.0;
+      const engX = -15.5 - plumeLen * 0.44;
+      const engY = 14.5;
+      this.pushInstance(
+        p.x + engX * cosA - engY * sinA,
+        p.y + engX * sinA + engY * cosA,
+        plumeLen * 1.08,
+        plumeWid * 0.88,
+        p.angle - 0.11,
+        12.0,
+        0.4,
+        0,
+        ionR,
+        ionG,
+        ionB,
+        thrustAlpha,
+      );
+      this.pushInstance(
+        p.x + engX * cosA + engY * sinA,
+        p.y + engX * sinA - engY * cosA,
+        plumeLen * 1.08,
+        plumeWid * 0.88,
+        p.angle + 0.11,
+        12.0,
+        1.9,
+        0,
+        ionR,
+        ionG,
+        ionB,
+        thrustAlpha,
+      );
+      // Faint central micro-vernier jet
+      const midX = -27.5 - plumeLen * 0.28;
+      this.pushInstance(
+        p.x + midX * cosA,
+        p.y + midX * sinA,
+        plumeLen * 0.72,
+        plumeWid * 0.56,
+        p.angle,
+        12.0,
+        2.7,
+        0,
+        0.58,
+        0.78,
+        1.0,
+        thrustAlpha * 0.82,
+      );
+      coreX = p.x - cosA * 1.8;
+      coreY = p.y - sinA * 1.8;
+    } else if (hullId === 'heliosV') {
+      // HELIOS-V: Heavy triple molten-gold exhaust thrusters + pulsing amber-gold railgun charge coils between prongs!
+      const hR = isDashing ? 1.0 : pTrim[0] * 0.45 + 0.55;
+      const hG = isDashing ? 0.86 : pTrim[1] * 0.45 + 0.38;
+      const hB = isDashing ? 0.34 : pTrim[2] * 0.45 + 0.12;
+      const midEngX = -26.5 - plumeLen * 0.48;
+      this.pushInstance(
+        p.x + midEngX * cosA,
+        p.y + midEngX * sinA,
+        plumeLen * 1.18,
+        plumeWid * 1.32,
+        p.angle,
+        12.0,
+        0.3,
+        0,
+        hR,
+        hG,
+        hB,
+        thrustAlpha * 1.04,
+      );
+      const wingEngX = -24.0 - plumeLen * 0.38;
+      const wingEngY = 20.5;
+      this.pushInstance(
+        p.x + wingEngX * cosA - wingEngY * sinA,
+        p.y + wingEngX * sinA + wingEngY * cosA,
+        plumeLen * 0.86,
+        plumeWid * 0.92,
+        p.angle,
+        12.0,
+        1.4,
+        0,
+        hR,
+        hG * 0.88,
+        hB,
+        thrustAlpha * 0.92,
+      );
+      this.pushInstance(
+        p.x + wingEngX * cosA + wingEngY * sinA,
+        p.y + wingEngX * sinA - wingEngY * cosA,
+        plumeLen * 0.86,
+        plumeWid * 0.92,
+        p.angle,
+        12.0,
+        2.6,
+        0,
+        hR,
+        hG * 0.88,
+        hB,
+        thrustAlpha * 0.92,
+      );
+      // Glowing amber-gold railgun plasma coils pulsing right between the twin forward prongs!
+      const coilPulse = 0.7 + 0.3 * Math.sin(sim.simTime * 14.0);
+      for (let cIdx = 0; cIdx < 3; cIdx++) {
+        const cxLocal = 14.0 + cIdx * 7.8;
+        this.pushInstance(
+          p.x + cxLocal * cosA,
+          p.y + cxLocal * sinA,
+          14.5,
+          3.4,
+          p.angle + Math.PI * 0.5,
+          2.0,
+          1.0,
+          0,
+          1.0,
+          0.74,
+          0.22,
+          (0.62 + 0.32 * coilPulse) * (1 - cIdx * 0.08),
+        );
+      }
+      coreX = p.x - cosA * 5.2;
+      coreY = p.y - sinA * 5.2;
+    } else if (hullId === 'hyperOmega') {
+      // HYPER-OMEGA: Geometric plasma wake plume + luminous levitation energy tethers linking core to floating crystal fins!
+      const breathPx = 1.55 * Math.sin(sim.simTime * 3.8);
+      const wakeX = -27.0 - plumeLen * 0.44;
+      const omR = isDashing ? 0.92 : pTrim[0] * 0.5 + 0.42;
+      const omG = isDashing ? 0.88 : pTrim[1] * 0.5 + 0.34;
+      const omB = 1.0;
+      this.pushInstance(
+        p.x + wakeX * cosA,
+        p.y + wakeX * sinA,
+        plumeLen * 1.12,
+        plumeWid * 1.08,
+        p.angle,
+        12.0,
+        0.5,
+        0,
+        omR,
+        omG,
+        omB,
+        thrustAlpha * 0.95,
+      );
+      // Luminous levitation tethers bridging the open gap between central octahedron and both floating wing-fins
+      const tetherY = 17.2 + breathPx * 0.6;
+      this.pushInstance(
+        p.x - tetherY * sinA,
+        p.y + tetherY * cosA,
+        10.5,
+        3.2,
+        p.angle + Math.PI * 0.5,
+        2.0,
+        1.0,
+        0,
+        0.78,
+        0.64,
+        1.0,
+        0.72,
+      );
+      this.pushInstance(
+        p.x + tetherY * sinA,
+        p.y - tetherY * cosA,
+        10.5,
+        3.2,
+        p.angle + Math.PI * 0.5,
+        2.0,
+        1.0,
+        0,
+        0.78,
+        0.64,
+        1.0,
+        0.72,
+      );
+      coreX = p.x + cosA * 1.2;
+      coreY = p.y + sinA * 1.2;
+    } else {
+      // PRISM-01: Dynamic Twin Needle Thruster Plumes behind rear wing nacelles
+      const thrustCol = isDashing ? pCore : sim.overdriveActive ? theme.overdriveAura : pTrim;
+      const engLocalX = -19.5 - plumeLen * 0.46;
+      const engOffsetY = 12.2;
+      this.pushInstance(
+        p.x + engLocalX * cosA - engOffsetY * sinA,
+        p.y + engLocalX * sinA + engOffsetY * cosA,
+        plumeLen,
+        plumeWid,
+        p.angle,
+        12.0,
+        0.2,
+        0,
+        thrustCol[0],
+        thrustCol[1],
+        thrustCol[2],
+        thrustAlpha,
+      );
+      this.pushInstance(
+        p.x + engLocalX * cosA + engOffsetY * sinA,
+        p.y + engLocalX * sinA - engOffsetY * cosA,
+        plumeLen,
+        plumeWid,
+        p.angle,
+        12.0,
+        1.7,
+        0,
+        thrustCol[0],
+        thrustCol[1],
+        thrustCol[2],
+        thrustAlpha,
+      );
+    }
 
     // Tight Hero Core Accent (keeps chassis razor-crisp with zero milky halo)
     this.pushInstance(
@@ -2486,68 +2863,174 @@ export class WebGL2Renderer implements IRenderer {
     // Return to Scene FBO for razor-sharp Hero Craft & crisp geometric rings/indicators
     this.post.resumeScene();
 
-    // Pass 4: Alpha-Blended Multi-Layered Hero Icebreaker Craft (razor-sharp silhouette)
-    const craftW = 64;
-    const craftH = 56;
+    // Pass 4: Alpha-Blended 4-Layer Bespoke Geometric Ship Skin (razor-sharp silhouette!)
+    // Compute hull-curated theme-blended bevel trim so every hull looks iconic yet harmonious across all 4 themes!
+    const trimR =
+      hullId === 'auroraX'
+        ? pTrim[0] * 0.58 + 0.14
+        : hullId === 'heliosV'
+          ? pTrim[0] * 0.55 + 0.45
+          : hullId === 'hyperOmega'
+            ? pTrim[0] * 0.55 + 0.36
+            : pTrim[0];
+    const trimG =
+      hullId === 'auroraX'
+        ? pTrim[1] * 0.58 + 0.4
+        : hullId === 'heliosV'
+          ? pTrim[1] * 0.55 + 0.34
+          : hullId === 'hyperOmega'
+            ? pTrim[1] * 0.55 + 0.28
+            : pTrim[1];
+    const trimB =
+      hullId === 'auroraX'
+        ? Math.min(1.0, pTrim[2] * 0.58 + 0.44)
+        : hullId === 'heliosV'
+          ? pTrim[2] * 0.55 + 0.12
+          : hullId === 'hyperOmega'
+            ? Math.min(1.0, pTrim[2] * 0.55 + 0.45)
+            : pTrim[2];
 
-    // 4a. Dark metallic obsidian inner chassis hull
-    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, 11.0, 0.0, p.hitFlash, pHull[0], pHull[1], pHull[2], 0.99);
+    // 4a. Dark faceted obsidian armored hull body
+    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 0.0, p.hitFlash, pHull[0], pHull[1], pHull[2], 0.99);
 
-    // 4b. Contrasting neon armored twin wings, wing-fold seams & forward lance nose
-    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, 11.0, 1.0, p.hitFlash, pTrim[0], pTrim[1], pTrim[2], 1.0);
+    // 4b. Razor-sharp metallic bevel trim & structural wing/barrel details
+    this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 1.0, p.hitFlash, trimR, trimG, trimB, 1.0);
 
-    // 4c. Inner armored cockpit spine chevron (layered metallic-white nose ridge)
-    const spineX = p.x + cosA * 6.0;
-    const spineY = p.y + sinA * 6.0;
-    this.pushInstance(spineX, spineY, 28, 15, p.angle, 7.0, 0.95, p.hitFlash, pc[0], pc[1], pc[2], 0.96);
+    // 4c-4e. Hull-Specific Structural Canopy, Accents & Signature Reactor Core
+    if (hullId === 'auroraX') {
+      // Elongated stealth canopy blade + forward scythe tip diamond glints + cyan-core crystal
+      this.pushInstance(p.x + cosA * 3.0, p.y + sinA * 3.0, 26, 9.5, p.angle, 9.0, 1.0, p.hitFlash, pc[0], pc[1], pc[2], 0.95);
+      // Forward scythe tip glints (+0.92, +-0.44 in craft coords)
+      const scX = craftW * 0.44;
+      const scY = craftH * 0.22;
+      const scCol = sim.overdriveActive ? theme.overdriveAura : ([0.36, 0.96, 1.0] as const);
+      this.pushInstance(p.x + scX * cosA - scY * sinA, p.y + scX * sinA + scY * cosA, 11, 5.2, p.angle, 5.0, 0, p.hitFlash, scCol[0], scCol[1], scCol[2], 0.98);
+      this.pushInstance(p.x + scX * cosA + scY * sinA, p.y + scX * sinA - scY * cosA, 11, 5.2, p.angle, 5.0, 0, p.hitFlash, scCol[0], scCol[1], scCol[2], 0.98);
+      // Stealth cyan-white elongated diamond core
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 1.15,
+        coreSz * 0.68,
+        p.angle,
+        5.0,
+        0,
+        Math.max(p.hitFlash, corePulse * 0.3),
+        sim.overdriveActive ? theme.overdriveAura[0] : 0.46,
+        sim.overdriveActive ? theme.overdriveAura[1] : 0.98,
+        1.0,
+        1.0,
+      );
+    } else if (hullId === 'heliosV') {
+      // Heavy armored twin-railgun barrel charge strips + shoulder vents + molten solar-gold central reactor ring & core
+      const railY = craftH * 0.185;
+      const railX = craftW * 0.16;
+      const goldR = sim.overdriveActive ? theme.overdriveAura[0] : 1.0;
+      const goldG = sim.overdriveActive ? theme.overdriveAura[1] : 0.76;
+      const goldB = sim.overdriveActive ? theme.overdriveAura[2] : 0.22;
+      this.pushInstance(p.x + railX * cosA - railY * sinA, p.y + railX * sinA + railY * cosA, 32, 4.4, p.angle, 2.0, 0, p.hitFlash, goldR, goldG, goldB, 0.96);
+      this.pushInstance(p.x + railX * cosA + railY * sinA, p.y + railX * sinA - railY * cosA, 32, 4.4, p.angle, 2.0, 0, p.hitFlash, goldR, goldG, goldB, 0.96);
+      // Shoulder armor chevrons
+      const shX = -craftW * 0.14;
+      const shY = craftH * 0.36;
+      this.pushInstance(p.x + shX * cosA - shY * sinA, p.y + shX * sinA + shY * cosA, 12, 6.2, p.angle, 5.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 0.92);
+      this.pushInstance(p.x + shX * cosA + shY * sinA, p.y + shX * sinA - shY * cosA, 12, 6.2, p.angle, 5.0, 0, p.hitFlash, pc[0], pc[1], pc[2], 0.92);
+      // Armored central reactor ring + molten solar-gold core
+      this.pushInstance(coreX, coreY, 22, 22, p.angle + sim.simTime * 0.9, 8.0, 1.0, p.hitFlash, trimR, trimG, trimB, 0.96);
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 0.92,
+        coreSz * 0.92,
+        -sim.simTime * 2.2,
+        9.0,
+        1.0,
+        Math.max(p.hitFlash, corePulse * 0.32 + odFrac * 0.18),
+        goldR,
+        goldG,
+        goldB,
+        1.0,
+      );
+    } else if (hullId === 'hyperOmega') {
+      // Transcendental floating crystal core: slowly rotating crystalline halo ring + floating wing crystal nodes + incandescent star-core!
+      const breathPx = 1.55 * Math.sin(sim.simTime * 3.8);
+      const bxPx = 0.88 * Math.cos(sim.simTime * 3.8);
+      const omCoreCol = sim.overdriveActive ? theme.overdriveAura : ([0.88, 0.74, 1.0] as const);
+      // Slowly rotating thin crystalline halo ring around central octahedron
+      this.pushInstance(coreX, coreY, 44, 44, sim.simTime * 1.15, 13.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.92);
+      this.pushInstance(coreX, coreY, 34, 34, -sim.simTime * 0.85, 3.0, 0.055, p.hitFlash, 1.0, 0.98, 1.0, 0.78);
+      // Glowing crystal facet pips inside the 2 detached floating crystal wing-fins
+      const finX = -2.2 + bxPx;
+      const finY = 26.2 + breathPx;
+      this.pushInstance(p.x + finX * cosA - finY * sinA, p.y + finX * sinA + finY * cosA, 12.5, 6.2, p.angle, 5.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.98);
+      this.pushInstance(p.x + finX * cosA + finY * sinA, p.y + finX * sinA - finY * cosA, 12.5, 6.2, p.angle, 5.0, 0, p.hitFlash, omCoreCol[0], omCoreCol[1], omCoreCol[2], 0.98);
+      // Incandescent white-amethyst transcendental star-core!
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 1.12,
+        coreSz * 1.12,
+        p.angle + sim.simTime * 1.8,
+        9.0,
+        1.0,
+        Math.max(p.hitFlash, 0.35 + corePulse * 0.35),
+        1.0,
+        0.96,
+        1.0,
+        1.0,
+      );
+    } else {
+      // PRISM-01: Inner armored cockpit spine chevron + wingtip diamonds + pulsing diamond reactor core
+      const spineX = p.x + cosA * 6.0;
+      const spineY = p.y + sinA * 6.0;
+      this.pushInstance(spineX, spineY, 28, 15, p.angle, 7.0, 0.95, p.hitFlash, pc[0], pc[1], pc[2], 0.96);
 
-    // 4d. Contrasting wingtip accent nodes
-    const tipLocalX = -22.5;
-    const tipLocalY = 20.5;
-    this.pushInstance(
-      p.x + tipLocalX * cosA - tipLocalY * sinA,
-      p.y + tipLocalX * sinA + tipLocalY * cosA,
-      10.5,
-      7.2,
-      p.angle,
-      5.0,
-      0,
-      p.hitFlash,
-      pCore[0],
-      pCore[1],
-      pCore[2],
-      0.98,
-    );
-    this.pushInstance(
-      p.x + tipLocalX * cosA + tipLocalY * sinA,
-      p.y + tipLocalX * sinA - tipLocalY * cosA,
-      10.5,
-      7.2,
-      p.angle,
-      5.0,
-      0,
-      p.hitFlash,
-      pCore[0],
-      pCore[1],
-      pCore[2],
-      0.98,
-    );
+      const tipLocalX = -22.5;
+      const tipLocalY = 20.5;
+      this.pushInstance(
+        p.x + tipLocalX * cosA - tipLocalY * sinA,
+        p.y + tipLocalX * sinA + tipLocalY * cosA,
+        10.5,
+        7.2,
+        p.angle,
+        5.0,
+        0,
+        p.hitFlash,
+        pCore[0],
+        pCore[1],
+        pCore[2],
+        0.98,
+      );
+      this.pushInstance(
+        p.x + tipLocalX * cosA + tipLocalY * sinA,
+        p.y + tipLocalX * sinA - tipLocalY * cosA,
+        10.5,
+        7.2,
+        p.angle,
+        5.0,
+        0,
+        p.hitFlash,
+        pCore[0],
+        pCore[1],
+        pCore[2],
+        0.98,
+      );
 
-    // 4e. Luminous contrasting central energy core (pulses with chain combo & overdrive charge)
-    this.pushInstance(
-      coreX,
-      coreY,
-      coreSz,
-      coreSz,
-      p.angle + sim.simTime * (1.4 + chainNorm * 2.8),
-      9.0,
-      1.0,
-      Math.max(p.hitFlash, corePulse * 0.24 + odFrac * 0.16),
-      activeCoreCol[0],
-      activeCoreCol[1],
-      activeCoreCol[2],
-      1.0,
-    );
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz,
+        coreSz,
+        p.angle + sim.simTime * (1.4 + chainNorm * 2.8),
+        9.0,
+        1.0,
+        Math.max(p.hitFlash, corePulse * 0.24 + odFrac * 0.16),
+        activeCoreCol[0],
+        activeCoreCol[1],
+        activeCoreCol[2],
+        1.0,
+      );
+    }
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 

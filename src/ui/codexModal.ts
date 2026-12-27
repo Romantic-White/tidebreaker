@@ -890,7 +890,7 @@ export class CodexModal {
     const title = document.createElement('h2');
     title.id = 'codex-modal-title';
     title.className = 'modal-title codex-title';
-    title.textContent = '图鉴 · 棱镜档案';
+    title.textContent = '图鉴';
     titleWrap.append(eyebrow, title);
 
     const headerRight = document.createElement('div');

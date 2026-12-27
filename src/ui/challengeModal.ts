@@ -22,7 +22,7 @@ import {
 import type { MetaState } from '../storage/meta.ts';
 import { setRichText } from './richText.ts';
 
-type ModalSectionTab = 'all' | 'hulls' | 'protocols';
+type ModalSectionTab = 'hulls' | 'protocols';
 
 export interface ChallengeModalState {
   /** Current shard balance (falls back to `meta.shards` if provided). */
@@ -403,10 +403,10 @@ function ensureChallengeModalStyles(): void {
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.05em;
-  padding: 6px 12px;
+  padding: 7px 16px;
   border-radius: 7px;
   cursor: pointer;
   transition: background 0.14s, color 0.14s, border-color 0.14s;
@@ -968,12 +968,12 @@ function ensureChallengeModalStyles(): void {
   .ch-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ch-tab-btn {
-    min-height: 38px;
-    padding: 6px 6px;
-    font-size: 11.5px;
+    min-height: 40px;
+    padding: 7px 8px;
+    font-size: 12px;
     text-align: center;
   }
   .ch-body {
@@ -1079,7 +1079,7 @@ export class ChallengeModal {
   private unlockedHulls: HullId[] = loadUnlockedHulls();
   private selectedHull: HullId = loadSelectedHull();
   private activeChallenges: ChallengeId[] = loadActiveChallenges();
-  private activeTab: ModalSectionTab = 'all';
+  private activeTab: ModalSectionTab = 'hulls';
 
   constructor(callbacks?: ChallengeModalCallbacks, mountTarget?: HTMLElement) {
     ensureChallengeModalStyles();
@@ -1311,8 +1311,11 @@ export class ChallengeModal {
     if (callbacks) {
       this.callbacks = { ...this.callbacks, ...callbacks };
     }
+    this.activeTab = 'hulls';
     this.applyState(state, true);
     this.render();
+    const body = this.overlay.querySelector('.ch-body') as HTMLElement | null;
+    if (body) body.scrollTop = 0;
     this.overlay.classList.remove('hidden');
   }
 
@@ -1533,7 +1536,6 @@ export class ChallengeModal {
   private renderTabs(): void {
     this.tabsEl.textContent = '';
     const defs: readonly { key: ModalSectionTab; label: string }[] = [
-      { key: 'all', label: '全部配置' },
       { key: 'hulls', label: `战舰机体 (${this.unlockedHulls.length}/${INTERCEPTOR_HULLS.length})` },
       {
         key: 'protocols',

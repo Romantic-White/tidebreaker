@@ -5,6 +5,7 @@ import {
   VISUAL_PRESETS,
   VisualSettings,
 } from '../storage/visualSettings.ts';
+import { resolveElementalRippleColor } from './vfxRendererExt.ts';
 
 /**
  * AAA Multi-Pass WebGL2 HDR Optical Post-Processing Pipeline for 《棱镜狂潮 · Prism Surge》:
@@ -228,7 +229,7 @@ uniform vec3 u_waveColB;
 uniform vec3 u_waveColC;
 uniform int u_rippleCount;
 uniform vec4 u_ripplesA[10]; // uvX, uvY, radiusUv, thicknessUv
-uniform vec4 u_ripplesB[10]; // strengthFade, hue, 0, 0
+uniform vec4 u_ripplesB[10]; // r, g, b, strengthFade
 
 vec3 acesFilm(vec3 x) {
   const float a = 2.51;
@@ -247,17 +248,8 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
-// Theme-curated duotone/triad optical tint (ZERO generic RGB rainbow!)
-vec3 themeTriadTint(float h) {
-  float t = fract(h);
-  if (t < 0.5) {
-    return mix(u_waveColA, u_waveColB, t * 2.0);
-  }
-  return mix(u_waveColB, u_waveColC, (t - 0.5) * 2.0);
-}
-
 void main() {
-  // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + Iridescent Snell Caustics)
+  // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + Per-Element 2-Tone Fresnel Crest)
   vec2 glowWarp = vec2(0.0);
   vec2 sceneWarp = vec2(0.0);
   vec3 rippleCaustic = vec3(0.0);
@@ -269,6 +261,7 @@ void main() {
       if (i >= u_rippleCount) break;
       vec4 ra = u_ripplesA[i];
       vec4 rb = u_ripplesB[i];
+      float strengthFade = rb.w;
       vec2 delta = vec2((v_uv.x - ra.x) * u_aspect, v_uv.y - ra.y);
       float dist = length(delta);
       float r = ra.z;
@@ -278,7 +271,7 @@ void main() {
 
       float normD = diff / thick;
       float band = exp(-(normD * normD));
-      float wave = sin((diff / (thick * 0.42)) * 3.14159265) * band * rb.x * u_rippleScale;
+      float wave = sin((diff / (thick * 0.42)) * 3.14159265) * band * strengthFade * u_rippleScale;
 
       vec2 dir = dist > 0.0005 ? (delta / dist) : vec2(0.0);
       vec2 uvDir = vec2(dir.x / max(u_aspect, 0.5), dir.y);
@@ -286,20 +279,20 @@ void main() {
       sceneWarp += uvDir * wave * sceneFactor;
       rippleDispersion += abs(wave) * 0.0042;
 
-      // High-Fashion 2-Tone Optical Fresnel Wavefront + White-Hot Core (ZERO cheap RGB rainbow rings!)
+      // Per-Element 2-Tone Optical Fresnel Wavefront + White-Hot Core (each ripple shows its skill's true RGB tint!)
       float outerEdge = exp(-pow((diff - thick * 0.16) / (thick * 0.22), 2.0));
       float coreCrest = exp(-pow(diff / (thick * 0.16), 2.0));
       float innerEdge = exp(-pow((diff + thick * 0.18) / (thick * 0.22), 2.0));
-      float echoCrest = exp(-pow((diff + thick * 0.58) / (thick * 0.18), 2.0)) * 0.52;
+      float echoCrest = exp(-pow((diff + thick * 0.58) / (thick * 0.18), 2.0)) * 0.48;
       float ringAng = atan(delta.y, delta.x);
-      float glint = pow(0.5 + 0.5 * cos(ringAng * 8.0 + rb.y * 6.2831853), 6.0) * coreCrest * 0.68;
+      float glint = pow(0.5 + 0.5 * cos(ringAng * 8.0), 6.0) * coreCrest * 0.65;
 
-      vec3 primaryCol = themeTriadTint(rb.y);
-      vec3 secondaryCol = mix(u_waveColB, u_waveColC, 0.35);
-      vec3 duotoneCrest = primaryCol * (outerEdge * 1.15)
-                        + secondaryCol * (innerEdge * 0.95 + echoCrest)
-                        + vec3(1.0, 0.985, 0.95) * (coreCrest * 0.85 + glint);
-      rippleCaustic += duotoneCrest * rb.x * u_causticGain;
+      vec3 primaryCol = rb.rgb;
+      vec3 secondaryCol = mix(primaryCol, vec3(1.0, 0.99, 0.96), 0.48);
+      vec3 duotoneCrest = primaryCol * (outerEdge * 1.18 + echoCrest)
+                        + secondaryCol * (innerEdge * 0.92)
+                        + vec3(1.0, 0.99, 0.96) * (coreCrest * 0.85 + glint);
+      rippleCaustic += duotoneCrest * strengthFade * u_causticGain;
     }
 
     // Hard-cap scene warp <= 0.006 so enemy projectiles and hulls never jitter!
@@ -518,6 +511,9 @@ export class PostProcessPipeline {
   private readonly rippleAge = new Float32Array(MAX_SPACE_RIPPLES);
   private readonly rippleMaxAge = new Float32Array(MAX_SPACE_RIPPLES);
   private readonly rippleHue = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleR = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleG = new Float32Array(MAX_SPACE_RIPPLES);
+  private readonly rippleB = new Float32Array(MAX_SPACE_RIPPLES);
   private readonly rippleActive = new Uint8Array(MAX_SPACE_RIPPLES);
   private rippleCursor = 0;
   private activeRippleCount = 0;
@@ -816,6 +812,10 @@ export class PostProcessPipeline {
     this.rippleAge[idx] = 0;
     this.rippleMaxAge[idx] = Math.max(0.55, Math.min(1.3, 0.48 + clampedRadius / 780));
     this.rippleHue[idx] = ((hue % 1) + 1) % 1;
+    const rgb = resolveElementalRippleColor(hue);
+    this.rippleR[idx] = rgb[0];
+    this.rippleG[idx] = rgb[1];
+    this.rippleB[idx] = rgb[2];
     this.rippleActive[idx] = 1;
   }
 
@@ -860,10 +860,10 @@ export class PostProcessPipeline {
       outA[o + 1] = this.rippleWorldY[i];
       outA[o + 2] = this.rippleRadius[i];
       outA[o + 3] = this.rippleThickness[i];
-      outB[o] = this.rippleStrengthArr[i] * fade;
-      outB[o + 1] = this.rippleHue[i];
-      outB[o + 2] = prog;
-      outB[o + 3] = 0;
+      outB[o] = this.rippleR[i];
+      outB[o + 1] = this.rippleG[i];
+      outB[o + 2] = this.rippleB[i];
+      outB[o + 3] = this.rippleStrengthArr[i] * fade;
       count++;
     }
     return count;
@@ -926,10 +926,10 @@ export class PostProcessPipeline {
         this.ripplesUniformA[o + 1] = uvY;
         this.ripplesUniformA[o + 2] = radUv;
         this.ripplesUniformA[o + 3] = thickUv;
-        this.ripplesUniformB[o] = this.rippleStrengthArr[i] * fade;
-        this.ripplesUniformB[o + 1] = this.rippleHue[i];
-        this.ripplesUniformB[o + 2] = 0;
-        this.ripplesUniformB[o + 3] = 0;
+        this.ripplesUniformB[o] = this.rippleR[i];
+        this.ripplesUniformB[o + 1] = this.rippleG[i];
+        this.ripplesUniformB[o + 2] = this.rippleB[i];
+        this.ripplesUniformB[o + 3] = this.rippleStrengthArr[i] * fade;
         packed++;
       }
     } else {

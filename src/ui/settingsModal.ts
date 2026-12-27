@@ -78,15 +78,15 @@ const SLIDER_SPECS: readonly SliderSpec[] = [
   },
   {
     key: 'rippleStrength',
-    label: '空间涟漪强度',
-    hint: '控制冲击波与引力场引起的空间折射涟漪',
+    label: '冲击折射波强度',
+    hint: '控制冲刺、爆炸与范围技能触发的真实冲击波折射强度',
     minPct: 0,
     maxPct: 120,
   },
   {
     key: 'lightWaveStrength',
-    label: '光波动强度',
-    hint: '控制背景谐波光潮与棱镜光环氛围强度',
+    label: '范围光环强度',
+    hint: '控制共鸣环、冰环、时停环等功能性技能光环的视觉强度',
     minPct: 0,
     maxPct: 120,
   },
@@ -252,7 +252,11 @@ export class SettingsModal {
     this.muteQuickBtn.className = 'settings-quick-card';
     const muteHead = document.createElement('span');
     muteHead.className = 'settings-quick-k';
-    muteHead.textContent = '音效开关 · 按 M 切换';
+    muteHead.append(document.createTextNode('音效开关'));
+    const muteKbd = document.createElement('span');
+    muteKbd.className = 'kbd-hint';
+    muteKbd.textContent = ' · 按 M 切换';
+    muteHead.appendChild(muteKbd);
     const muteValRow = document.createElement('span');
     muteValRow.className = 'settings-quick-v-row';
     const muteTitle = document.createElement('strong');
@@ -271,7 +275,14 @@ export class SettingsModal {
     this.themeQuickBtn.className = 'settings-quick-card';
     const themeHead = document.createElement('span');
     themeHead.className = 'settings-quick-k';
-    themeHead.textContent = '视觉主题 · 点击 / 按 F 切换';
+    themeHead.append(document.createTextNode('视觉主题'));
+    const themeKbd = document.createElement('span');
+    themeKbd.className = 'kbd-hint';
+    themeKbd.textContent = ' · 点击 / 按 F 切换';
+    const themeTouch = document.createElement('span');
+    themeTouch.className = 'touch-hint';
+    themeTouch.textContent = ' · 点击切换';
+    themeHead.append(themeKbd, themeTouch);
     const themeValRow = document.createElement('span');
     themeValRow.className = 'settings-quick-v-row';
     this.themeQuickSwatchEl = document.createElement('span');
