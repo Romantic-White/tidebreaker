@@ -25,7 +25,7 @@ export type UpgradeId =
   | 'wingmanDrones'
   | 'supernovaSlash'
   | 'critStarburst'
-  // 8 Base Active Skills (4 v0.3 + 4 New Mega-Spectacle Skills)
+  // Active High-Energy Skills (v0.3 + v0.5 + 6 New Tactical Systems)
   | 'prismBoomerang'
   | 'prismMortar'
   | 'mirrorTurret'
@@ -34,7 +34,13 @@ export type UpgradeId =
   | 'resonanceRing'
   | 'spectrumCannon'
   | 'auroraRibbon'
-  // 12 Dual-Skill Synergy Fusion Evolutions
+  | 'railSpike'
+  | 'gravityWell'
+  | 'solarFlare'
+  | 'phaseTurret'
+  | 'voidScythe'
+  | 'aegisPulse'
+  // 16 Dual-Skill Synergy Fusion Evolutions
   | 'fusionPermafrostStorm'
   | 'fusionStellarCollapse'
   | 'fusionSwarmPrismBurst'
@@ -47,6 +53,10 @@ export type UpgradeId =
   | 'fusionHarmonicTide'
   | 'fusionSevenRaySever'
   | 'fusionAuroraCascade'
+  | 'fusionRailStorm'
+  | 'fusionCryoSingularity'
+  | 'fusionSolarReaper'
+  | 'fusionAegisCitadel'
   // 6 Infinite Overclock Protocols
   | 'infFirepower'
   | 'infHaste'
@@ -112,6 +122,12 @@ export interface ExtendedBuildLevels {
   resonanceRing: number;
   spectrumCannon: number;
   auroraRibbon: number;
+  railSpike: number;
+  gravityWell: number;
+  solarFlare: number;
+  phaseTurret: number;
+  voidScythe: number;
+  aegisPulse: number;
   fusionPermafrostStorm: number;
   fusionStellarCollapse: number;
   fusionSwarmPrismBurst: number;
@@ -124,6 +140,10 @@ export interface ExtendedBuildLevels {
   fusionHarmonicTide: number;
   fusionSevenRaySever: number;
   fusionAuroraCascade: number;
+  fusionRailStorm: number;
+  fusionCryoSingularity: number;
+  fusionSolarReaper: number;
+  fusionAegisCitadel: number;
   infFirepower: number;
   infHaste: number;
   infCrit: number;
@@ -166,6 +186,12 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     resonanceRing: 0,
     spectrumCannon: 0,
     auroraRibbon: 0,
+    railSpike: 0,
+    gravityWell: 0,
+    solarFlare: 0,
+    phaseTurret: 0,
+    voidScythe: 0,
+    aegisPulse: 0,
     fusionPermafrostStorm: 0,
     fusionStellarCollapse: 0,
     fusionSwarmPrismBurst: 0,
@@ -178,6 +204,10 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
     fusionHarmonicTide: 0,
     fusionSevenRaySever: 0,
     fusionAuroraCascade: 0,
+    fusionRailStorm: 0,
+    fusionCryoSingularity: 0,
+    fusionSolarReaper: 0,
+    fusionAegisCitadel: 0,
     infFirepower: 0,
     infHaste: 0,
     infCrit: 0,
@@ -220,6 +250,12 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.resonanceRing = 0;
   target.spectrumCannon = 0;
   target.auroraRibbon = 0;
+  target.railSpike = 0;
+  target.gravityWell = 0;
+  target.solarFlare = 0;
+  target.phaseTurret = 0;
+  target.voidScythe = 0;
+  target.aegisPulse = 0;
   target.fusionPermafrostStorm = 0;
   target.fusionStellarCollapse = 0;
   target.fusionSwarmPrismBurst = 0;
@@ -232,6 +268,10 @@ export function resetBuildLevels(target: ExtendedBuildLevels): void {
   target.fusionHarmonicTide = 0;
   target.fusionSevenRaySever = 0;
   target.fusionAuroraCascade = 0;
+  target.fusionRailStorm = 0;
+  target.fusionCryoSingularity = 0;
+  target.fusionSolarReaper = 0;
+  target.fusionAegisCitadel = 0;
   target.infFirepower = 0;
   target.infHaste = 0;
   target.infCrit = 0;
@@ -259,7 +299,7 @@ function makeUpgrade(
 }
 
 export const UPGRADE_DEFS: readonly UpgradeDef[] = [
-  // ==================== 基础构筑 ====================
+  // ==================== 核心构筑 (4) ====================
   makeUpgrade({
     id: 'contagion',
     name: '传染脉冲',
@@ -272,7 +312,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 8,
     getEffectLines: (lv) => [
       `[传染] 扩散 [范围] {+18%}`,
-      `击破触发 [殉爆]，最多传染 {${Math.min(6, 1 + lv)} 目标}`,
+      `击破引爆 [殉爆]，最多传染 {${Math.min(6, 1 + lv)}} 名邻近目标`,
     ],
   }),
   makeUpgrade({
@@ -302,7 +342,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 8,
     getEffectLines: (lv) => [
       `环绕 [旋刃] 增至 {${Math.min(10, lv + 1)} 枚}`,
-      `同步提升转速、切削 [范围] 与近身 [伤害]`,
+      `同步拉高转速、切削 [范围] 与近身 [伤害]`,
     ],
   }),
   makeUpgrade({
@@ -316,10 +356,12 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#ffd166',
     maxLevel: 6,
     getEffectLines: (lv) => [
-      `[连锁] 保持时间 {+0.7 秒}（共 {+${(lv * 0.7).toFixed(1)} 秒}）`,
-      `[连锁] 增伤倍率与 [过载] 充能大幅提升`,
+      `[连锁] 保持时间 {+0.7 秒}（累计 {+${(lv * 0.7).toFixed(1)} 秒}）`,
+      `拉高 [连锁] 增伤倍率与 [过载] 充能速度`,
     ],
   }),
+
+  // ==================== 战术辅助 (10) ====================
   makeUpgrade({
     id: 'multishot',
     name: '分束齐射',
@@ -331,8 +373,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#ff9f43',
     maxLevel: 5,
     getEffectLines: (lv) => [
-      `主炮 [齐射] 数量 {+2 束}`,
-      `累计额外增加 {+${lv * 2} 束} 扇面弹幕`,
+      `主炮 [齐射] 弹道 {+2 束}`,
+      `累计额外附加 {+${lv * 2} 束} 扇面火力`,
     ],
   }),
   makeUpgrade({
@@ -347,7 +389,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 6,
     getEffectLines: (lv) => [
       `主炮 [射速] {+20%}（累计 {+${lv * 20}%}）`,
-      `[弹速] {+12%}`,
+      `主炮 [弹速] {+12%}`,
     ],
   }),
   makeUpgrade({
@@ -362,7 +404,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 5,
     getEffectLines: () => [
       `[冲刺冷却] {-15%}`,
-      `[冲刺] 终点震爆并向周围扩散 [传染]`,
+      `[冲刺] 落点触发震爆并向周边扩散 [传染]`,
     ],
   }),
   makeUpgrade({
@@ -392,7 +434,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 6,
     getEffectLines: () => [
       `[生命上限] {+25}`,
-      `立即 [生命回复] {+35} · [移速] {+10}`,
+      `立即 [生命回复] {+35}，[移速] {+10}`,
     ],
   }),
   makeUpgrade({
@@ -407,7 +449,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 5,
     getEffectLines: (lv) => [
       `[过载] 充能速率 {+24%}`,
-      `[过载] 持续 {+1.8 秒}（共 {+${(lv * 1.8).toFixed(1)} 秒}）`,
+      `[过载] 持续 {+1.8 秒}（累计 {+${(lv * 1.8).toFixed(1)} 秒}）`,
     ],
   }),
   makeUpgrade({
@@ -421,7 +463,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#34d399',
     maxLevel: 5,
     getEffectLines: (lv) => [
-      `每击破 {28 目标} 触发 [生命回复] {+${3 + lv} 点}`,
+      `每击破 {28} 名目标触发 [生命回复] {+${3 + lv} 点}`,
       `修复晶球 [生命回复] 效果 {+${lv * 18}%}`,
     ],
   }),
@@ -452,11 +494,26 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 5,
     getEffectLines: (lv) => [
       `所受碰撞与弹幕伤害 {-${lv * 8}%}`,
-      `受击 [护盾] 持续 {+${(lv * 0.18).toFixed(2)} 秒} · 反震 [范围] {+${lv * 15}%}`,
+      `受击 [护盾] 延长 {+${(lv * 0.18).toFixed(2)} 秒}，反震 [范围] {+${lv * 15}%}`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'choiceExpand',
+    name: '多维协议槽',
+    shortName: '协议槽',
+    tag: '生存',
+    archetype: '生存',
+    glyph: '⊞',
+    track: 'support',
+    accentColor: '#38f6ff',
+    maxLevel: 2,
+    getEffectLines: (lv) => [
+      `本局后续升级可选 [协议] 数量 {+1}（累计 {+${lv}}）`,
+      `与星港扩容叠加，最高可扩至 {6} 选 1`,
     ],
   }),
 
-  // ==================== 进阶特技（10 原生 + 4 全新） ====================
+  // ==================== 高能特技 (24) ====================
   makeUpgrade({
     id: 'chainLightning',
     name: '弧光电网',
@@ -468,8 +525,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#38e8ff',
     maxLevel: 6,
     getEffectLines: (lv) => [
-      `命中触发 [电弧] [连锁] 跳跃 {${Math.min(8, 2 + lv)} 目标}`,
-      `跳跃距离 {${toMeters(150 + lv * 22)}} · 随等级提升 [伤害]`,
+      `命中触发 [电弧] [连锁] 跳跃 {${Math.min(8, 2 + lv)}} 名目标`,
+      `跳跃距 {${toMeters(150 + lv * 22)}}，电弧 [伤害] 随级增长`,
     ],
   }),
   makeUpgrade({
@@ -487,7 +544,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(2.6, 6.2 - lv * 0.58).toFixed(1);
       return [
         `每 {${cd} 秒} 发射 {${beams} 道} 旋转 [激光]`,
-        `射程 {${toMeters(520 + lv * 75)}} · 持续 [灼烧] 路径敌群`,
+        `射程 {${toMeters(520 + lv * 75)}}，沿扫射扇面持续 [灼烧]`,
       ];
     },
   }),
@@ -504,8 +561,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: (lv) => {
       const cd = Math.max(4.5, 9.5 - lv * 0.9).toFixed(1);
       return [
-        `每 {${cd} 秒} 投射 [黑洞] 卷吸四周敌群`,
-        `[引力] 半径 {${toMeters(185 + lv * 28)}} · 坍缩触发范围 [爆破]`,
+        `每 {${cd} 秒} 投射 [黑洞] 卷吸周边敌群`,
+        `[引力] 半径 {${toMeters(185 + lv * 28)}}，坍缩时触发范围 [爆破]`,
       ];
     },
   }),
@@ -524,7 +581,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(1.15, 2.8 - lv * 0.28).toFixed(1);
       return [
         `每 {${cd} 秒} 自动锁敌齐射 {${count} 枚} [导弹]`,
-        `命中造成范围 [溅射] 伤害`,
+        `命中目标即爆出范围 [溅射] 伤害`,
       ];
     },
   }),
@@ -541,8 +598,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: (lv) => {
       const cd = Math.max(2.4, 5.4 - lv * 0.55).toFixed(1);
       return [
-        `每 {${cd} 秒} 释放 [冰环]，半径 {${toMeters(210 + lv * 42)}}`,
-        `令范围内敌群 [减速] {${Math.min(72, 34 + lv * 8)}%}`,
+        `每 {${cd} 秒} 扩散 [冰环]，半径 {${toMeters(210 + lv * 42)}}`,
+        `冻结脆弱目标并令敌群 [减速] {${Math.min(72, 34 + lv * 8)}%}`,
       ];
     },
   }),
@@ -558,7 +615,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 5,
     getEffectLines: (lv) => [
       `移动与 [冲刺] 留下 {${(2.4 + lv * 0.55).toFixed(1)} 秒} 高温 [尾迹]`,
-      `宽度 {${toMeters(38 + lv * 7)}} · 持续 [灼烧] 追击敌人`,
+      `宽度 {${toMeters(38 + lv * 7)}}，持续 [灼烧] 尾随敌群`,
     ],
   }),
   makeUpgrade({
@@ -592,7 +649,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     maxLevel: 4,
     getEffectLines: (lv) => [
       `部署 {${Math.min(4, lv)} 架} 自主锁敌 [浮游机]`,
-      `点射间隔 {${Math.max(0.22, 0.52 - lv * 0.06).toFixed(2)} 秒}`,
+      `点射间隔缩短至 {${Math.max(0.22, 0.52 - lv * 0.06).toFixed(2)} 秒}`,
     ],
   }),
   makeUpgrade({
@@ -609,7 +666,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(1.4, 3.6 - lv * 0.36).toFixed(1);
       return [
         `每 {${cd} 秒} 及 [冲刺] 斩出 [月牙斩]`,
-        `斩击宽度 {${toMeters(120 + lv * 22)}} · [贯穿] 整排敌群`,
+        `斩宽 {${toMeters(120 + lv * 22)}}，[贯穿] 整排正面敌群`,
       ];
     },
   }),
@@ -624,12 +681,10 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#fde047',
     maxLevel: 6,
     getEffectLines: (lv) => [
-      `[暴击率] {+${lv * 8}%} · [暴击伤害] {+${lv * 28}%}`,
-      `暴击命中触发 [爆星] 范围 [溅射]`,
+      `[暴击率] {+${lv * 8}%}，[暴击伤害] {+${lv * 28}%}`,
+      `暴击命中引爆十字 [爆星] 范围 [溅射]`,
     ],
   }),
-
-  // ---- 4 Brand-New Base Skills ----
   makeUpgrade({
     id: 'prismBoomerang',
     name: '量子棱刃',
@@ -644,8 +699,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const count = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
       const cd = Math.max(1.2, 2.7 - lv * 0.24).toFixed(1);
       return [
-        `每 {${cd} 秒} 投出 {${count} 枚} 高速旋转 [棱刃]`,
-        `沿弧线 [贯穿] 折返，往返双段切割敌群`,
+        `每 {${cd} 秒} 投出 {${count} 枚} 旋转 [棱刃]`,
+        `沿弧线 [贯穿] 折返，往返两段切割路径`,
       ];
     },
   }),
@@ -663,7 +718,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const shells = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
       const cd = Math.max(1.85, 3.8 - lv * 0.32).toFixed(1);
       return [
-        `每 {${cd} 秒} 向最密集敌群轰击 {${shells} 发} [重炮]`,
+        `每 {${cd} 秒} 轰击敌群最密处 {${shells} 发} [重炮]`,
         `落地引爆 {${toMeters(125 + lv * 18)}} 双层 [爆破] 与 [灼烧] 残环`,
       ];
     },
@@ -681,8 +736,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: (lv) => {
       const turrets = Math.min(4, 1 + Math.floor((lv + 1) / 2));
       return [
-        `战场部署 {${turrets} 座} 悬浮 [折镜] 节点自动锁敌点射`,
-        `相邻 [折镜] 之间 [折射] 持续 [激光网] 灼烧穿越敌群`,
+        `场内部署 {${turrets} 座} 悬浮 [折镜] 节点自动点射`,
+        `相邻 [折镜] 之间架起持续 [激光网] 灼烧穿行敌群`,
       ];
     },
   }),
@@ -700,13 +755,11 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(3.2, 6.4 - lv * 0.6).toFixed(1);
       const vuln = 22 + lv * 6;
       return [
-        `每 {${cd} 秒} 绽放 {${toMeters(240 + lv * 36)}} [时停] 震荡环`,
-        `大幅 [减速] 敌群与敌弹，并附加 {+${vuln}%} [易伤]`,
+        `每 {${cd} 秒} 释放 {${toMeters(240 + lv * 36)}} [时停] 震荡环`,
+        `大幅 [减速] 敌群与敌弹，附加 {+${vuln}%} [易伤]`,
       ];
     },
   }),
-
-  // ---- +4 Brand-New High-Spectacle Active Skills ----
   makeUpgrade({
     id: 'prismMeteor',
     name: '棱镜光雨',
@@ -721,8 +774,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const count = Math.min(5, 1 + Math.ceil((lv + 1) * 0.7));
       const cd = Math.max(1.8, 3.9 - lv * 0.34).toFixed(1);
       return [
-        `每 {${cd} 秒} 召唤 {${count} 道} 轨道光柱轰击密集敌群`,
-        `落点引爆 {${toMeters(110 + lv * 16)}} 范围高额 [爆破] [伤害]`,
+        `每 {${cd} 秒} 呼唤 {${count} 道} 轨道光柱砸向密集区`,
+        `落点炸开 {${toMeters(110 + lv * 16)}} 范围高额 [爆破] [伤害]`,
       ];
     },
   }),
@@ -740,8 +793,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(2.3, 4.9 - lv * 0.5).toFixed(1);
       const vuln = 18 + lv * 6;
       return [
-        `每 {${cd} 秒} 释放 {${toMeters(250 + lv * 38)}} 共鸣波环，清除环内敌方光弹`,
-        `对波及敌群造成 [伤害] 并附加 {+${vuln}%} [易伤]`,
+        `每 {${cd} 秒} 展开 {${toMeters(250 + lv * 38)}} 共鸣波环，抹除环内敌弹`,
+        `对波及目标造成 [伤害] 并施加 {+${vuln}%} [易伤]`,
       ];
     },
   }),
@@ -759,8 +812,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       const cd = Math.max(2.1, 4.6 - lv * 0.42).toFixed(1);
       const splits = Math.min(5, 2 + Math.ceil(lv * 0.55));
       return [
-        `每 {${cd} 秒} 向首领或密集敌群发射全屏 [贯穿] [激光]`,
-        `命中目标后向四周 [折射] 出 {${splits} 道} 次级光束`,
+        `每 {${cd} 秒} 锁定首领或密集敌群射出全屏 [贯穿] [激光]`,
+        `命中瞬间向四周 [折射] 出 {${splits} 道} 次级光束`,
       ];
     },
   }),
@@ -775,12 +828,125 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     accentColor: '#4ade80',
     maxLevel: 5,
     getEffectLines: (lv) => [
-      `移动拖曳持续 {${(2.6 + lv * 0.5).toFixed(1)} 秒}、宽 {${toMeters(42 + lv * 8)}} 高能 [尾迹] 切割追敌`,
-      `每 {${Math.max(1.4, 3.0 - lv * 0.3).toFixed(1)} 秒} 从光带释放弧形 [月牙斩] 横扫`,
+      `航迹拖曳 {${(2.6 + lv * 0.5).toFixed(1)} 秒}、宽 {${toMeters(42 + lv * 8)}} 高能 [尾迹] 切割追敌`,
+      `每 {${Math.max(1.4, 3.0 - lv * 0.3).toFixed(1)} 秒} 从光带甩出弧形 [月牙斩] 横扫`,
     ],
   }),
 
-  // ==================== 8 大双技协同高阶融合 ====================
+  // ---- 6 Brand-New High-Energy Tactical Skills ----
+  makeUpgrade({
+    id: 'railSpike',
+    name: '磁轨穿刺针',
+    shortName: '磁轨针',
+    tag: '弹幕',
+    archetype: '弹幕',
+    glyph: '↣',
+    track: 'vfx',
+    accentColor: '#38f6ff',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const spikes = lv >= 5 ? 4 : lv >= 3 ? 3 : 2;
+      const cd = Math.max(1.15, 2.5 - lv * 0.22).toFixed(1);
+      return [
+        `每 {${cd} 秒} 高速齐射 {${spikes} 枚} 超音速 [贯穿] 磁轨针`,
+        `对重甲与精英额外附加 {+${20 + lv * 8}%} [破甲] 伤害`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'gravityWell',
+    name: '脉冲牵引雷',
+    shortName: '牵引雷',
+    tag: '极寒',
+    archetype: '极寒',
+    glyph: '⊗',
+    track: 'vfx',
+    accentColor: '#60a5fa',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const cd = Math.max(3.0, 5.8 - lv * 0.52).toFixed(1);
+      return [
+        `每 {${cd} 秒} 向密集敌阵布放低温 [引力] 牵引雷，半径 {${toMeters(170 + lv * 26)}}`,
+        `拉聚敌群 {1.4 秒} 后释放寒霜脉冲，[冻结] 并 [减速] {${38 + lv * 7}%}`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'solarFlare',
+    name: '耀斑日珥炮',
+    shortName: '日珥炮',
+    tag: '爆破',
+    archetype: '爆破',
+    glyph: '☀',
+    track: 'vfx',
+    accentColor: '#ff7b2e',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const cd = Math.max(1.9, 4.1 - lv * 0.35).toFixed(1);
+      return [
+        `每 {${cd} 秒} 朝瞄准方向喷吐 {${toMeters(240 + lv * 32)}} 扇形等离子日珥浪`,
+        `融毁正面护甲并留存 {${(2.2 + lv * 0.4).toFixed(1)} 秒} 高热 [灼烧] 焦土`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'phaseTurret',
+    name: '折光追踪塔',
+    shortName: '追踪塔',
+    tag: '雷弧',
+    archetype: '雷弧',
+    glyph: '◬',
+    track: 'vfx',
+    accentColor: '#a78bfa',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const count = lv >= 4 ? 3 : lv >= 2 ? 2 : 1;
+      const jumps = 2 + Math.floor(lv / 2);
+      return [
+        `在战区空投 {${count} 座} 悬浮哨塔，锁定高危目标连射折光 [电弧]`,
+        `哨塔光束每次命中自动弹跳 {${jumps}} 名目标并叠加 [连锁]`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'voidScythe',
+    name: '虚空回旋镰',
+    shortName: '回旋镰',
+    tag: '刃阵',
+    archetype: '刃阵',
+    glyph: '☤',
+    track: 'vfx',
+    accentColor: '#e879f9',
+    maxLevel: 6,
+    getEffectLines: (lv) => {
+      const count = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+      const cd = Math.max(1.7, 3.6 - lv * 0.3).toFixed(1);
+      return [
+        `每 {${cd} 秒} 放出 {${count} 把} 螺旋外扩的虚空巨镰，斩程 {${toMeters(220 + lv * 30)}}`,
+        `命中生命低于 {30%} 目标造成额外 {+${30 + lv * 10}%} 处决 [伤害]`,
+      ];
+    },
+  }),
+  makeUpgrade({
+    id: 'aegisPulse',
+    name: '相位反震环',
+    shortName: '反震环',
+    tag: '生存',
+    archetype: '生存',
+    glyph: '◉',
+    track: 'vfx',
+    accentColor: '#34d399',
+    maxLevel: 5,
+    getEffectLines: (lv) => {
+      const cd = Math.max(3.6, 7.0 - lv * 0.65).toFixed(1);
+      return [
+        `每 {${cd} 秒} 撑起 {${toMeters(195 + lv * 28)}} 反震能量环，弹开近敌并粉碎环内敌弹`,
+        `每粉碎 {4 枚} 敌弹即回复 {${2 + lv} 点} 临时 [护盾]`,
+      ];
+    },
+  }),
+
+  // ==================== 16 大双技协同高阶融合 ====================
   makeUpgrade({
     id: 'fusionPermafrostStorm',
     name: '永冻雷暴',
@@ -794,7 +960,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['chainLightning', 'frostNova'],
     getEffectLines: () => [
-      `[冰环] 扫过 [冻结] 目标瞬间引落满屏冰蓝连锁 [天雷]`,
+      `[冰环] 扫过 [冻结] 目标时瞬间引落满屏冰蓝连锁 [天雷]`,
       `对 [冻结] 敌人触发 {200%} 碎冰 [双倍爆伤]`,
     ],
   }),
@@ -811,7 +977,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['singularity', 'orbitalLaser'],
     getEffectLines: () => [
-      `[黑洞] 持续向四周扫射旋转双轨歼星 [激光]`,
+      `[黑洞] 持续向四周扫射双轨旋转歼星 [激光]`,
       `奇点坍缩瞬间引爆大范围恒星 [爆破]`,
     ],
   }),
@@ -828,8 +994,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['homingMissiles', 'splitPrism'],
     getEffectLines: () => [
-      `[导弹] 命中后裂变 {4 枚} [折射] 追踪棱弹继续索敌`,
-      `次级棱弹命中同样触发范围 [溅射] 伤害`,
+      `[导弹] 命中裂变 {4 枚} [折射] 追踪棱弹继续索敌`,
+      `次级棱弹命中同样引爆范围 [溅射] 伤害`,
     ],
   }),
   makeUpgrade({
@@ -845,7 +1011,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['supernovaSlash', 'plasmaWake'],
     getEffectLines: () => [
-      `[月牙斩] 进化为双层巨幅烈阳斩击，伤害与宽度大幅提升`,
+      `[月牙斩] 强化为双层巨幅烈阳斩击，斩宽与伤害大幅拉升`,
       `斩波掠过之处燃起持久 [灼烧] [火带]`,
     ],
   }),
@@ -862,8 +1028,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['wingmanDrones', 'blades'],
     getEffectLines: () => [
-      `[浮游机] 与 [旋刃] 之间连结持续高能 [激光网] 切线`,
-      `环绕战舰形成高速绞杀光幕，持续切割近身敌群`,
+      `[浮游机] 与 [旋刃] 之间拉起持续高能 [激光网] 切线`,
+      `环绕战舰形成高速绞杀光幕，持续切碎近身敌潮`,
     ],
   }),
   makeUpgrade({
@@ -880,7 +1046,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     fusionPair: ['critStarburst', 'contagion'],
     getEffectLines: () => [
       `暴击 [爆星] 自动向周边扩散 [传染] 标记`,
-      `[殉爆] 击破目标时再次引爆二次连锁超新星 [爆破]`,
+      `[殉爆] 击破目标时再触发一次连锁超新星 [爆破]`,
     ],
   }),
   makeUpgrade({
@@ -896,8 +1062,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['prismBoomerang', 'mirrorTurret'],
     getEffectLines: () => [
-      `[棱刃] 掠过 [折镜] 节点时 [折射] 分裂 {3 道} [贯穿] [激光]`,
-      `大幅扩大斩击覆盖面并提升棱刃折返伤害`,
+      `[棱刃] 穿过 [折镜] 节点时 [折射] 分裂出 {3 道} [贯穿] [激光]`,
+      `扩大斩击覆盖面并提升棱刃折返 [伤害]`,
     ],
   }),
   makeUpgrade({
@@ -914,10 +1080,9 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     fusionPair: ['prismMortar', 'chronoNova'],
     getEffectLines: () => [
       `[时停] 脉波扩散时向受困敌群连落 {3 发} 共振 [重炮]`,
-      `受 [易伤] 目标承受额外 {+40%} 重炮 [爆破] 伤害`,
+      `受 [易伤] 目标额外承受 {+40%} 重炮 [爆破] 伤害`,
     ],
   }),
-  // ---- +4 Brand-New Dual-Skill Synergy Fusions (12 Total!) ----
   makeUpgrade({
     id: 'fusionMeteorStorm',
     name: '星瀑雷狱',
@@ -931,8 +1096,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['prismMeteor', 'chainLightning'],
     getEffectLines: () => [
-      `每道光雨落点引爆大范围 [爆破] 并触发连锁 [天雷] 跳跃`,
-      `光雨轰击 [伤害] 与落点 [范围] 提升 {+35%}`,
+      `每道光雨落地引发范围 [爆破] 并向周边弹射连锁 [天雷]`,
+      `光雨轰击 [伤害] 与爆炸 [范围] 提升 {+35%}`,
     ],
   }),
   makeUpgrade({
@@ -948,8 +1113,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['resonanceRing', 'chronoNova'],
     getEffectLines: () => [
-      `共鸣波环兼具强力 [减速] 与 [易伤] 叠加，并清除范围内敌弹`,
-      `波环抵达最大半径时触发二次全环共鸣 [爆破]`,
+      `共鸣波环叠加重度 [减速] 与 [易伤]，同时抹除环内敌弹`,
+      `波环抵达最大半径时再引爆一轮全环共鸣 [爆破]`,
     ],
   }),
   makeUpgrade({
@@ -965,8 +1130,8 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['spectrumCannon', 'prismBoomerang'],
     getEffectLines: () => [
-      `光谱主炮沿途 [折射] 迸发 {3 枚} 自动追踪折返 [棱刃]`,
-      `主炮与折射次级 [激光] 暴击 [伤害] 提升 {+45%}`,
+      `光谱主炮沿路径 [折射] 甩出 {3 枚} 自动折返 [棱刃]`,
+      `主炮与次级 [激光] 的 [暴击伤害] 提高 {+45%}`,
     ],
   }),
   makeUpgrade({
@@ -982,12 +1147,81 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     isFusion: true,
     fusionPair: ['auroraRibbon', 'supernovaSlash'],
     getEffectLines: () => [
-      `极光带周期沿途迸发三连 [月牙斩] 与范围 [爆星] 冲击`,
+      `极光带周期沿途斩出三连 [月牙斩] 并带起范围 [爆星] 冲击`,
       `光带持续切割 [伤害] 提升 {+55%}`,
     ],
   }),
+  // ---- 4 Brand-New Dual-Skill Fusions ----
+  makeUpgrade({
+    id: 'fusionRailStorm',
+    name: '磁轨风暴',
+    shortName: '磁轨风暴',
+    tag: '融合',
+    archetype: '弹幕',
+    glyph: '↣',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['railSpike', 'splitPrism'],
+    getEffectLines: () => [
+      `磁轨穿刺针每次 [贯穿] 敌人都在目标身后 [折射] 出 {4 枚} 高速裂弹`,
+      `裂弹继承 {70%} 磁轨 [破甲] 伤害并触发连环穿透`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionCryoSingularity',
+    name: '永寂寒渊',
+    shortName: '永寂寒渊',
+    tag: '融合',
+    archetype: '极寒',
+    glyph: '⊗',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['gravityWell', 'frostNova'],
+    getEffectLines: () => [
+      `牵引雷聚拢敌群后直接触发双倍半径绝对零度 [冰环] [冻结]`,
+      `被 [冻结] 目标额外承受 {+45%} [易伤]，击破时碎冰炸裂`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionSolarReaper',
+    name: '日珥死神',
+    shortName: '日珥死神',
+    tag: '融合',
+    archetype: '刃阵',
+    glyph: '☤',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['solarFlare', 'voidScythe'],
+    getEffectLines: () => [
+      `虚空回旋镰缠绕日珥烈焰，斩过路径引爆连串融甲 [爆破] 与 [灼烧]`,
+      `残血处决阈值提升至 {38%}，触发处决返还 {20%} 巨镰冷却`,
+    ],
+  }),
+  makeUpgrade({
+    id: 'fusionAegisCitadel',
+    name: '折光堡垒',
+    shortName: '折光堡垒',
+    tag: '融合',
+    archetype: '生存',
+    glyph: '◬',
+    track: 'fusion',
+    accentColor: '#ffd166',
+    maxLevel: 1,
+    isFusion: true,
+    fusionPair: ['aegisPulse', 'phaseTurret'],
+    getEffectLines: () => [
+      `折光追踪塔同步释放小型反震 [护盾] 环，形成移动清弹防线`,
+      `每清扫敌弹或护盾受击时，所有哨塔立刻齐射高伤反击 [激光]`,
+    ],
+  }),
 
-  // ==================== 无限超频协议（永不封顶） ====================
+  // ==================== 无限超频协议 (6，永不封顶) ====================
   makeUpgrade({
     id: 'infFirepower',
     name: '无尽火力超频',
@@ -1065,7 +1299,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     infinite: true,
     getEffectLines: (lv) => [
       `全技能 [范围] {+8%}（当前累计 {+${lv * 8}%}）`,
-      `[潮晶] 收获 {+15%}（当前累计 {+${lv * 15}%}）`,
+      `[潮晶] 收益 {+15%}（当前累计 {+${lv * 15}%}）`,
     ],
   }),
   makeUpgrade({
@@ -1082,21 +1316,6 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     getEffectLines: (lv) => [
       `[过载] 充能效率 {+18%}（当前累计 {+${lv * 18}%}）`,
       `[全伤害] {+10%}（当前累计 {+${lv * 10}%}）`,
-    ],
-  }),
-  makeUpgrade({
-    id: 'choiceExpand',
-    name: '多维协议槽',
-    shortName: '协议槽',
-    tag: '生存',
-    archetype: '生存',
-    glyph: '⊞',
-    track: 'support',
-    accentColor: '#38f6ff',
-    maxLevel: 2,
-    getEffectLines: (lv) => [
-      `本局后续升级可选 [协议] 数量 {+1}（累计 {+${lv}}）`,
-      `与星港扩容叠加，最高扩充至 {6} 选 1`,
     ],
   }),
 ];

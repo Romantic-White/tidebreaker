@@ -73,6 +73,12 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
+// Fast Interleaved Gradient Noise to eliminate 8-bit dark-space banding
+float ignDither(vec2 fragCoord) {
+  vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+  return fract(magic.z * fract(dot(fragCoord, magic.xy))) - 0.5;
+}
+
 void main() {
   vec3 sceneCol = safeRgb(texture(u_scene, v_uv).rgb);
   vec3 emisCol = safeRgb(texture(u_emissive, v_uv).rgb);
@@ -248,6 +254,12 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
+// Fast Interleaved Gradient Noise to eliminate 8-bit dark-space banding
+float ignDither(vec2 fragCoord) {
+  vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+  return fract(magic.z * fract(dot(fragCoord, magic.xy))) - 0.5;
+}
+
 void main() {
   // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + Per-Element 2-Tone Fresnel Crest)
   vec2 glowWarp = vec2(0.0);
@@ -280,18 +292,22 @@ void main() {
       rippleDispersion += abs(wave) * 0.0042;
 
       // Per-Element 2-Tone Optical Fresnel Wavefront + White-Hot Core (each ripple shows its skill's true RGB tint!)
-      float outerEdge = exp(-pow((diff - thick * 0.16) / (thick * 0.22), 2.0));
-      float coreCrest = exp(-pow(diff / (thick * 0.16), 2.0));
-      float innerEdge = exp(-pow((diff + thick * 0.18) / (thick * 0.22), 2.0));
-      float echoCrest = exp(-pow((diff + thick * 0.58) / (thick * 0.18), 2.0)) * 0.48;
+      float oX = (diff - thick * 0.16) / (thick * 0.22);
+      float cX = diff / (thick * 0.16);
+      float iX = (diff + thick * 0.18) / (thick * 0.22);
+      float eX = (diff + thick * 0.58) / (thick * 0.18);
+      float outerEdge = exp(-(oX * oX));
+      float coreCrest = exp(-(cX * cX));
+      float innerEdge = exp(-(iX * iX));
+      float echoCrest = exp(-(eX * eX)) * 0.48;
       float ringAng = atan(delta.y, delta.x);
-      float glint = pow(0.5 + 0.5 * cos(ringAng * 8.0), 6.0) * coreCrest * 0.65;
+      float glint = pow(max(0.0001, 0.5 + 0.5 * cos(ringAng * 8.0)), 6.0) * coreCrest * 0.65;
 
       vec3 primaryCol = rb.rgb;
-      vec3 secondaryCol = mix(primaryCol, vec3(1.0, 0.99, 0.96), 0.48);
+      vec3 secondaryCol = mix(primaryCol, mix(u_waveColB, vec3(1.0, 0.99, 0.96), 0.72), 0.48);
       vec3 duotoneCrest = primaryCol * (outerEdge * 1.18 + echoCrest)
                         + secondaryCol * (innerEdge * 0.92)
-                        + vec3(1.0, 0.99, 0.96) * (coreCrest * 0.85 + glint);
+                        + mix(u_waveColC, vec3(1.0, 0.99, 0.96), 0.78) * (coreCrest * 0.85 + glint);
       rippleCaustic += duotoneCrest * strengthFade * u_causticGain;
     }
 
@@ -348,8 +364,14 @@ void main() {
     hdr = mix(hdr, vec3(maxChan), whiteMix);
   }
 
+  // Subtle optical lens sanctuary vignette (preserves center clarity, deepens corners)
+  float vig = 1.0 - smoothstep(0.46, 0.96, distC) * 0.16;
+  hdr *= vig;
+
   vec3 mapped = acesFilm(hdr * u_exposure);
-  mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.08);
+  mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.06);
+  // Subtle +/- 0.5 LSB dither removes dark nebula 8-bit color banding cleanly
+  mapped = clamp(mapped + ignDither(gl_FragCoord.xy) * (1.0 / 255.0), 0.0, 1.0);
   fragColor = vec4(mapped, 1.0);
 }
 `;

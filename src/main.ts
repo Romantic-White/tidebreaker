@@ -1,35 +1,68 @@
 import './styles.css';
 import { SoundSynth } from './audio/synth.ts';
+import { ACHIEVEMENT_DEFS, type AchievementStatsSnapshot } from './config/achievements.ts';
 import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
 import {
-  ChallengeId,
+  type ChallengeId,
   computeChallengeModifiers,
   getHullDef,
-  HullId,
+  getWeaponModDef,
+  type HullId,
   loadActiveChallenges,
   loadSelectedHull,
+  loadUnlockedHulls,
   syncMilestoneUnlockedHulls,
+  type WeaponModId,
 } from './config/challenges.ts';
-import { MetaUpgradeId } from './config/metaUpgrades.ts';
+import type { MetaUpgradeId } from './config/metaUpgrades.ts';
+import {
+  buildDailyConfig,
+  type GameModeId,
+  getDailyDateKey,
+  getGameModeDef,
+} from './config/modes.ts';
+import {
+  ALL_SYNERGY_IDS,
+  type CurseId,
+  type ForgeActionId,
+  RELIC_MAP,
+  type RelicId,
+  type ShopItemId,
+  SYNERGY_MAP,
+} from './config/relics.ts';
 import { applyThemeCss, THEMES } from './config/themes.ts';
 import {
+  FUSION_UPGRADE_DEFS,
   getFusionHintForCandidate,
+  isFusionUnlocked,
   UPGRADE_DEFS,
   UPGRADE_MAP,
-  UpgradeId,
+  type UpgradeId,
 } from './config/upgrades.ts';
 import { APP_VERSION } from './config/version.ts';
 import { createRenderer } from './render/renderer.ts';
 import { renderSharePoster } from './render/sharePoster.ts';
-import { GameSimulation, InputState } from './sim/simulation.ts';
+import { GameSimulation, type InputState } from './sim/simulation.ts';
+import {
+  type AchievementStoreState,
+  claimCodexMilestones,
+  loadAchievementState,
+  mergeRunStatsAndEvaluate,
+  recordDailyRunResult,
+} from './storage/achievements.ts';
 import {
   flushCodex,
   getCodexEntryLabel,
   getCodexProgress,
+  loadCodex,
+  recordAnomalySeen,
   recordBossEncounter,
   recordBossKill,
+  recordCurseAccepted,
   recordEnemyEncounter,
   recordEnemyKill,
+  recordHullUsed,
+  recordRelicPicked,
   recordUpgradePicked,
   recordUpgradeSeen,
   seedCodexFromLeaderboard,
@@ -37,13 +70,20 @@ import {
 import {
   createRunId,
   getLeaderboardRank,
-  LeaderboardRunEntry,
+  type LeaderboardRunEntry,
   loadLeaderboard,
   recordLeaderboardRun,
 } from './storage/leaderboard.ts';
 import {
+  loadLoadoutPrefs,
+  setSelectedMode,
+  setSelectedWeaponMod,
+} from './storage/loadouts.ts';
+import {
   commitRunToMeta,
   computeMetaBonuses,
+  getMetaTotalProgress,
+  grantMetaShards,
   loadMeta,
   purchaseMetaUpgrade,
   saveMeta,
@@ -52,31 +92,40 @@ import {
   commitRunStats,
   loadRecords,
   saveRecords,
-  VISUAL_INTENSITY_ORDER,
-  VisualIntensity,
+  type VisualIntensity,
 } from './storage/records.ts';
-import { SavePayloadData } from './storage/saveTransfer.ts';
+import type { SavePayloadData } from './storage/saveTransfer.ts';
 import {
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_MIN,
   computeEffectiveCameraZoom,
   loadVisualSettings,
   saveVisualSettings,
-  VISUAL_PRESETS,
-  VisualSettings,
+  type VisualSettings,
 } from './storage/visualSettings.ts';
-import { ChallengeLoadoutSnapshot, ChallengeModal } from './ui/challengeModal.ts';
+import { ArchiveModal, type ArchiveModalSnapshot } from './ui/archiveModal.ts';
+import {
+  buildHullEmblemSvg,
+  type ChallengeLoadoutSnapshot,
+  ChallengeModal,
+  type ChallengeModalState,
+} from './ui/challengeModal.ts';
 import { CodexModal } from './ui/codexModal.ts';
 import {
   formatNumber,
   formatTime,
   HudController,
+  hydrateStaticIcons,
   MetaHubController,
-  syncTitleThemeIndicator,
+  renderThemeMatrix,
+  syncThemeMatrixActive,
 } from './ui/hud.ts';
+import { ARCHETYPE_ICON_MAP, createIconElement } from './ui/icons.ts';
 import { LeaderboardModalController } from './ui/leaderboardModal.ts';
+import { RelicModal } from './ui/relicModal.ts';
 import { setRichText } from './ui/richText.ts';
-import { SettingsModal, SettingsTabId } from './ui/settingsModal.ts';
+import { SettingsModal, type SettingsTabId } from './ui/settingsModal.ts';
+import { ShopModal, type ShopModalSnapshot, type ShopOfferView } from './ui/shopModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 import {
   isFullscreenActive,
@@ -86,17 +135,22 @@ import {
 } from './utils/fullscreen.ts';
 
 function main(): void {
+  hydrateStaticIcons();
+
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const renderer = createRenderer(canvas);
 
   let records = loadRecords();
   let metaState = loadMeta();
   let visualSettings: VisualSettings = loadVisualSettings();
+  let achievementState: AchievementStoreState = loadAchievementState();
+  let loadoutPrefs = loadLoadoutPrefs();
+
   let themeIndex = records.themeIndex;
-  let currentTheme = THEMES[themeIndex];
+  let currentTheme = THEMES[themeIndex] ?? THEMES[0];
   applyThemeCss(currentTheme);
 
-  // Seed Codex gently from saved Top-50 runs & sync milestone hulls
+  // Seed Codex from saved Top-50 runs & sync milestone hulls
   seedCodexFromLeaderboard(loadLeaderboard());
   syncMilestoneUnlockedHulls({
     totalKills: records.totalKills,
@@ -104,14 +158,21 @@ function main(): void {
     bestWave: metaState.bestWave,
     bestBosses: metaState.bestBosses,
   });
+
   let selectedHull: HullId = loadSelectedHull();
+  let selectedWeaponMod: WeaponModId = loadoutPrefs.selectedWeaponMod;
+  let selectedMode: GameModeId = loadoutPrefs.selectedMode;
   let activeChallenges: ChallengeId[] = loadActiveChallenges();
 
   const audio = new SoundSynth(records.muted);
+  audio.setBgmVolume(visualSettings.bgmVolume);
+  audio.setSfxVolume(visualSettings.sfxVolume);
+
   const sim = new GameSimulation(audio, currentTheme);
   sim.setWalletShards(metaState.shards);
   sim.setScreenShakeScale(visualSettings.screenShake);
-  sim.setRunLoadout(selectedHull, activeChallenges);
+  sim.setRunLoadout(selectedHull, activeChallenges, selectedWeaponMod);
+  sim.setGameMode(selectedMode);
   renderer.setVisualSettings(visualSettings);
 
   const hud = new HudController();
@@ -129,6 +190,17 @@ function main(): void {
       syncOverlaysRef();
     },
   });
+
+  const archiveModal = new ArchiveModal({
+    onClose: () => {
+      if (autoPausedByModal && sim.mode === 'paused') {
+        autoPausedByModal = false;
+        sim.mode = 'playing';
+      }
+      syncOverlaysRef();
+    },
+  });
+
   const settingsModal = new SettingsModal({
     onChange: (nextSettings, nextIntensity) => {
       applyLiveVisualSettings(nextSettings, nextIntensity);
@@ -139,6 +211,10 @@ function main(): void {
     onCycleTheme: () => {
       audio.unlock();
       setThemeByIndex(themeIndex + 1);
+    },
+    onSelectTheme: (idx) => {
+      audio.unlock();
+      setThemeByIndex(idx);
     },
     onSaveApplied: (applied) => {
       handleSaveApplied(applied);
@@ -157,44 +233,177 @@ function main(): void {
       syncOverlaysRef();
     },
   });
+
   const challengeModal = new ChallengeModal();
+
+  // Intermission Relic Pick & Astral Shop / Forge Modals
+  let currentShopCurseOffers: CurseId[] = [];
+
+  function buildShopSnapshot(): ShopModalSnapshot {
+    const relicOffers: ShopOfferView[] = sim.shopRelicOffers.map((r) => ({
+      kind: 'relic',
+      id: `relic_${r.relicId}`,
+      relicId: r.relicId,
+      price: r.price,
+      sold: r.sold || sim.ownedRelics.includes(r.relicId),
+    }));
+    const itemOffers: ShopOfferView[] = sim.shopOffers.map((o) => ({
+      kind: 'item',
+      id: o.itemId,
+      itemId: o.itemId,
+      price: o.price,
+      sold: o.remaining <= 0,
+    }));
+    const offers: ShopOfferView[] = [...relicOffers, ...itemOffers];
+    return {
+      wave: sim.wave,
+      hp: sim.player.hp,
+      maxHp: sim.player.maxHp,
+      dust: sim.aetherDust,
+      forgeDiscountPct: sim.metaBonuses.forgeDiscountPct,
+      ownedRelics: [...sim.ownedRelics],
+      activeCurses: [...sim.activeCurses],
+      build: sim.exportBuildSnapshot(),
+      offers,
+      curseOffers: currentShopCurseOffers,
+      shopPurchaseCounts: { ...sim.shopPurchaseCounts },
+      forgeUseCounts: { ...sim.forgeUseCounts },
+    };
+  }
+
+  function pickBestForgeTarget(actionId: ForgeActionId): string | undefined {
+    if (actionId === 'starUp') {
+      const candidates = UPGRADE_DEFS.filter(
+        (u) => !u.isFusion && sim.build[u.id] > 0 && sim.build[u.id] < u.maxLevel,
+      ).sort((a, b) => sim.build[b.id] - sim.build[a.id]);
+      return candidates[0]?.id;
+    }
+    if (actionId === 'targetedFusion') {
+      const readyFusion = FUSION_UPGRADE_DEFS.find((f) => isFusionUnlocked(f.id, sim.build));
+      return readyFusion?.id;
+    }
+    return undefined;
+  }
+
+  const relicModal = new RelicModal({
+    onPick: (id) => {
+      audio.unlock();
+      sim.pickRelic(id);
+      syncOverlaysRef();
+    },
+    onSkip: () => {
+      audio.unlock();
+      sim.skipRelicPick();
+      syncOverlaysRef();
+    },
+    onHover: () => audio.playCardHover(),
+  });
+
+  const shopModal = new ShopModal({
+    onBuyRelic: (relicId) => {
+      audio.unlock();
+      const ok = sim.buyShopRelic(relicId);
+      if (ok) {
+        handleRelicDiscovered(relicId);
+        shopModal.update(buildShopSnapshot());
+        evaluateProgressRewards(false, false);
+      }
+      return ok;
+    },
+    onBuyItem: (itemId: ShopItemId) => {
+      audio.unlock();
+      const res = sim.buyShopItem(itemId);
+      if (res.ok) {
+        if (res.acquiredRelicId) {
+          handleRelicDiscovered(res.acquiredRelicId);
+        }
+        shopModal.update(buildShopSnapshot());
+        evaluateProgressRewards(false, false);
+      }
+      return res.ok;
+    },
+    onUseForge: (actionId: ForgeActionId) => {
+      audio.unlock();
+      const targetId = pickBestForgeTarget(actionId);
+      const res = sim.useForgeAction(actionId, targetId);
+      if (res.ok) {
+        if (res.upgradedId) {
+          if (recordUpgradePicked(res.upgradedId)) {
+            const label = getCodexEntryLabel(
+              UPGRADE_MAP[res.upgradedId].isFusion ? 'fusion' : 'upgrade',
+              res.upgradedId,
+            );
+            if (label) showDiscoveryToast(label);
+            syncCodexTitleBadge();
+          }
+        }
+        if (res.acquiredRelicId) {
+          handleRelicDiscovered(res.acquiredRelicId);
+        }
+        showToast(res.message);
+        shopModal.update(buildShopSnapshot());
+        evaluateProgressRewards(false, false);
+      }
+      return res.ok;
+    },
+    onAcceptCurse: (curseId: CurseId) => {
+      audio.unlock();
+      const ok = sim.acceptShopCurse(curseId);
+      if (ok) {
+        shopModal.update(buildShopSnapshot());
+        evaluateProgressRewards(false, false);
+      }
+      return ok;
+    },
+    onDepart: () => {
+      audio.unlock();
+      currentShopCurseOffers = [];
+      sim.closeIntermissionShop();
+      syncOverlaysRef();
+    },
+    onHover: () => audio.playCardHover(),
+  });
+
   initGameTooltips();
 
+  // ==================== Toast & Discovery Notifications ====================
   const codexToastStack = document.getElementById('codex-toast-stack')!;
+
   function showDiscoveryToast(label: string, accent = '✦'): void {
     const item = document.createElement('div');
     item.className = 'codex-toast';
     item.textContent = `${accent} 图鉴点亮：${label}`;
     codexToastStack.appendChild(item);
-    while (codexToastStack.children.length > 3) {
+    while (codexToastStack.children.length > 4) {
+      codexToastStack.firstElementChild?.remove();
+    }
+    window.setTimeout(() => {
+      item.classList.add('fading');
+      window.setTimeout(() => item.remove(), 240);
+    }, 2700);
+  }
+
+  function showAchievementToast(title: string, shardReward: number): void {
+    const item = document.createElement('div');
+    item.className = 'codex-toast achievement-toast';
+    item.appendChild(createIconElement('medal'));
+    const txt = document.createElement('span');
+    txt.textContent = `勋章达成：${title}`;
+    item.appendChild(txt);
+    if (shardReward > 0) {
+      const rw = document.createElement('span');
+      rw.className = 'codex-toast-reward';
+      rw.textContent = `+${formatNumber(shardReward)} 潮晶`;
+      item.appendChild(rw);
+    }
+    codexToastStack.appendChild(item);
+    while (codexToastStack.children.length > 4) {
       codexToastStack.firstElementChild?.remove();
     }
     window.setTimeout(() => {
       item.classList.add('fading');
       window.setTimeout(() => item.remove(), 260);
-    }, 2700);
-  }
-
-  const btnCodexBadge = document.getElementById('btn-codex-badge')!;
-  const btnChallengeLabel = document.getElementById('btn-challenge-label')!;
-  const btnChallengeBadge = document.getElementById('btn-challenge-badge')!;
-
-  function syncCodexTitleBadge(): void {
-    const prog = getCodexProgress();
-    btnCodexBadge.textContent = `${prog.discovered}/${prog.total}`;
-  }
-
-  function syncChallengeTitleBadge(): void {
-    const hull = getHullDef(selectedHull);
-    const mods = computeChallengeModifiers(activeChallenges);
-    btnChallengeLabel.textContent =
-      selectedHull === 'prism01' ? '出击配置' : `配置 · ${hull.name}`;
-    if (mods.activeCount > 0) {
-      btnChallengeBadge.textContent = `×${mods.shardBonusMult.toFixed(2)}`;
-      btnChallengeBadge.classList.remove('hidden');
-    } else {
-      btnChallengeBadge.classList.add('hidden');
-    }
+    }, 3600);
   }
 
   const toastNotice = document.getElementById('toast-notice')!;
@@ -210,13 +419,155 @@ function main(): void {
     }, 3200);
   }
 
+  // ==================== Title Hub DOM Refs & Synchronizers ====================
+  const versionBadge = document.getElementById('version-badge')!;
+  const btnCodexBadge = document.getElementById('btn-codex-badge')!;
+  const btnArchiveBadge = document.getElementById('btn-archive-badge')!;
+  const btnChallengeLabel = document.getElementById('btn-challenge-label')!;
+  const btnChallengeBadge = document.getElementById('btn-challenge-badge')!;
+  const btnStartLabel = document.getElementById('btn-start-label')!;
+
+  const titleLoadoutPlate = document.getElementById('title-loadout-plate')!;
+  const titleHullEmblem = document.getElementById('title-hull-emblem')!;
+  const titleHullName = document.getElementById('title-hull-name')!;
+  const titleWeaponModEl = document.getElementById('title-weapon-mod')!;
+  const titleChallengeTag = document.getElementById('title-challenge-tag')!;
+  const titleChallengeSummary = document.getElementById('title-challenge-summary')!;
+  const titleModeSwitcher = document.getElementById('title-mode-switcher')!;
+  const titleModeDesc = document.getElementById('title-mode-desc')!;
+  const titleModeMult = document.getElementById('title-mode-mult')!;
+  const titleDailyCard = document.getElementById('title-daily-card')!;
+  const titleDailyCode = document.getElementById('title-daily-code')!;
+  const titleDailyStatus = document.getElementById('title-daily-status')!;
+  const titleDailyLoadout = document.getElementById('title-daily-loadout')!;
+  const themeMatrixEl = document.getElementById('title-theme-matrix')!;
+
+  versionBadge.textContent = `[v${APP_VERSION}]`;
+
+  function buildArchiveSnapshot(): ArchiveModalSnapshot {
+    let totalShards = 0;
+    for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+      const def = ACHIEVEMENT_DEFS[i];
+      if (achievementState.unlocked[def.id]) {
+        totalShards += def.shardReward;
+      }
+    }
+    return {
+      unlockedAchievements: achievementState.unlocked,
+      stats: achievementState.stats,
+      totalShardsFromAchievements: totalShards,
+    };
+  }
+
+  function syncCodexTitleBadge(): void {
+    const prog = getCodexProgress();
+    btnCodexBadge.textContent = `${prog.discovered}/${prog.total}`;
+  }
+
+  function syncArchiveTitleBadge(): void {
+    const unlockedCount = Object.keys(achievementState.unlocked).length;
+    btnArchiveBadge.textContent = `${unlockedCount}/${ACHIEVEMENT_DEFS.length}`;
+  }
+
+  function syncChallengeAndLoadoutUi(): void {
+    const isDaily = selectedMode === 'daily';
+    const modeDef = getGameModeDef(selectedMode);
+    const daily = isDaily ? buildDailyConfig(getDailyDateKey()) : null;
+
+    const displayHullId: HullId = daily ? daily.hullId : selectedHull;
+    const displayWeaponModId: WeaponModId = daily ? daily.weaponModId : selectedWeaponMod;
+    const displayChallenges: readonly ChallengeId[] = daily ? daily.challengeIds : activeChallenges;
+
+    const hull = getHullDef(displayHullId);
+    const wMod = getWeaponModDef(displayWeaponModId);
+    const mods = computeChallengeModifiers(displayChallenges);
+    const totalMult = Number((mods.shardBonusMult * modeDef.rules.shardRewardMult).toFixed(2));
+
+    // Current Sortie Nameplate
+    titleHullEmblem.textContent = '';
+    titleHullEmblem.appendChild(buildHullEmblemSvg(hull));
+    titleHullName.textContent = isDaily ? `${hull.name} [每日指定]` : hull.name;
+    titleWeaponModEl.textContent = `主炮：${wMod.name}`;
+    titleChallengeTag.textContent = `×${totalMult.toFixed(2)}`;
+    titleChallengeSummary.textContent =
+      mods.activeCount > 0 ? `${mods.difficultyTierLabel} · ${mods.activeCount} 协议` : '标准协议';
+
+    // Secondary Challenge button label & badge
+    btnChallengeLabel.textContent =
+      selectedHull === 'prism01' ? '出击配置' : `配置 · ${getHullDef(selectedHull).name}`;
+    const userMods = computeChallengeModifiers(activeChallenges);
+    if (userMods.activeCount > 0) {
+      btnChallengeBadge.textContent = `×${userMods.shardBonusMult.toFixed(2)}`;
+      btnChallengeBadge.classList.remove('hidden');
+    } else {
+      btnChallengeBadge.classList.add('hidden');
+    }
+
+    // 4-Mode Switcher & Brief
+    const modeBtns = titleModeSwitcher.querySelectorAll<HTMLButtonElement>('.mode-seg-btn');
+    modeBtns.forEach((btn) => {
+      const m = btn.dataset.mode as GameModeId | undefined;
+      const active = m === selectedMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    titleModeDesc.textContent = modeDef.subtitle;
+    titleModeMult.textContent = `潮晶 ×${modeDef.rules.shardRewardMult.toFixed(2)}`;
+
+    const startLabels: Record<GameModeId, string> = {
+      campaign: '开始突围',
+      endless: '潜入无尽深渊',
+      bossRush: '开启首领连战',
+      daily: '执行每日协议',
+    };
+    btnStartLabel.textContent = startLabels[selectedMode];
+
+    if (daily) {
+      const rec = achievementState.dailyHistory[daily.dateKey];
+      const starterRelicName = RELIC_MAP[daily.starterRelicId]?.name ?? '未知奇物';
+      titleDailyCode.textContent = `${daily.code} // UTC`;
+      if (rec?.cleared) {
+        titleDailyStatus.textContent = `今日已通关 · 最高击破 ${formatNumber(rec.bestKills)}`;
+        titleDailyStatus.classList.add('cleared');
+      } else if (rec) {
+        titleDailyStatus.textContent = `今日最佳 W.${rec.bestWave} · 击破 ${formatNumber(rec.bestKills)}`;
+        titleDailyStatus.classList.remove('cleared');
+      } else {
+        titleDailyStatus.textContent = '今日未出击 · 全球同卷';
+        titleDailyStatus.classList.remove('cleared');
+      }
+      titleDailyLoadout.textContent = `机体 ${hull.name} · 模组 ${wMod.name} · 起始奇物「${starterRelicName}」· 2 项固定协议`;
+      titleDailyCard.classList.remove('hidden');
+    } else {
+      titleDailyCard.classList.add('hidden');
+    }
+  }
+
+  function selectGameMode(mode: GameModeId): void {
+    if (selectedMode === mode) return;
+    audio.unlock();
+    selectedMode = mode;
+    loadoutPrefs = setSelectedMode(mode);
+    sim.setGameMode(mode);
+    syncChallengeAndLoadoutUi();
+    audio.playCardHover();
+  }
+
+  titleModeSwitcher.querySelectorAll<HTMLButtonElement>('.mode-seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.mode as GameModeId | undefined;
+      if (m) selectGameMode(m);
+    });
+  });
+
   function exportPosterWithToast(entry: LeaderboardRunEntry, rank: number | null): void {
     audio.unlock();
     const res = renderSharePoster(entry, rank, true);
-    showToast(`◈ 已生成并下载战报海报 · ${res.filename}`);
+    showToast(`已生成并下载战报海报 · ${res.filename}`);
   }
 
-  // Overlays & Controls
+  // ==================== Overlays & Confirmation Modal ====================
   const overlayTitle = document.getElementById('overlay-title')!;
   const overlayLevelUp = document.getElementById('overlay-levelup')!;
   const overlayPause = document.getElementById('overlay-pause')!;
@@ -235,6 +586,7 @@ function main(): void {
   function closeConfirmModal(): void {
     overlayConfirm.classList.add('hidden');
     confirmAction = null;
+    syncAudioMuffle();
   }
 
   function openConfirmModal(opts: {
@@ -250,28 +602,37 @@ function main(): void {
     btnConfirmCancel.textContent = opts.cancelLabel ?? '继续战斗';
     confirmAction = opts.onConfirm;
     overlayConfirm.classList.remove('hidden');
+    syncAudioMuffle();
   }
-  const btnTitleTheme = document.getElementById('btn-title-theme')!;
-  const titleThemeSwatch = document.getElementById('title-theme-swatch')!;
-  const titleThemeLabel = document.getElementById('title-theme-label')!;
+
+  // Level-up Draft DOM Refs
   const draftPanel = document.getElementById('draft-panel')!;
   const draftEyebrow = document.getElementById('draft-eyebrow')!;
   const draftTitle = document.getElementById('draft-title')!;
+  const draftSynergyBar = document.getElementById('draft-synergy-bar')!;
+  const draftBanishBanner = document.getElementById('draft-banish-banner')!;
   const draftCards = document.getElementById('draft-cards')!;
+  const btnDraftReroll = document.getElementById('btn-draft-reroll') as HTMLButtonElement;
+  const draftRerollCountEl = document.getElementById('draft-reroll-count')!;
+  const btnDraftBanish = document.getElementById('btn-draft-banish') as HTMLButtonElement;
+  const draftBanishLabelEl = document.getElementById('draft-banish-label')!;
+  const draftBanishCountEl = document.getElementById('draft-banish-count')!;
+  const btnDraftSkip = document.getElementById('btn-draft-skip') as HTMLButtonElement;
+  const draftSkipLabelEl = document.getElementById('draft-skip-label')!;
+
   const endEyebrow = document.getElementById('end-eyebrow')!;
   const endTitle = document.getElementById('end-title')!;
   const endDesc = document.getElementById('end-desc')!;
   const endStats = document.getElementById('end-stats')!;
   const btnEndless = document.getElementById('btn-endless')!;
   const btnPauseAutoAim = document.getElementById('btn-pause-autoaim')!;
-  const versionBadge = document.getElementById('version-badge')!;
-
-  versionBadge.textContent = `v${APP_VERSION}`;
 
   let activeDraftChoices: UpgradeId[] = [];
+  let banishModeActive = false;
   let autoAim = records.autoAim;
   let visualIntensity: VisualIntensity = records.visualIntensity;
   let userToggledAutoAim = false;
+
   const hasSavedAimPref = (() => {
     try {
       const raw = window.localStorage.getItem('tidebreaker_v01_records');
@@ -283,7 +644,7 @@ function main(): void {
     }
   })();
 
-  // Input state (single reused object, zero per-frame allocations)
+  // Single reused input state (zero per-frame allocations)
   const keys = new Set<string>();
   const input: InputState = {
     moveX: 0,
@@ -296,12 +657,32 @@ function main(): void {
     autoAim,
     dashPressed: false,
     overdrivePressed: false,
+    primaryActionPressed: false,
+    mouseDown: false,
   };
   let touchMoveX = 0;
   let touchMoveY = 0;
 
+  function syncAudioMuffle(): void {
+    const anyModalOpen =
+      sim.mode === 'paused' ||
+      sim.mode === 'levelup' ||
+      sim.mode === 'relicPick' ||
+      sim.mode === 'shop' ||
+      metaHub.isMetaModalOpen() ||
+      leaderboardModal.isOpen() ||
+      codexModal.isOpen() ||
+      archiveModal.isOpen() ||
+      settingsModal.isOpen() ||
+      challengeModal.isOpen() ||
+      relicModal.isOpen() ||
+      shopModal.isOpen() ||
+      isConfirmOpen();
+    audio.setMusicMuffled(anyModalOpen);
+  }
+
   function syncThemeIndicators(): void {
-    syncTitleThemeIndicator(titleThemeSwatch, titleThemeLabel, currentTheme);
+    syncThemeMatrixActive(themeMatrixEl, themeIndex);
     hud.syncThemeAndMute(currentTheme, audio.isMuted);
     settingsModal.syncThemeAndMute(currentTheme, audio.isMuted);
   }
@@ -320,6 +701,12 @@ function main(): void {
     saveRecords(records);
     syncThemeIndicators();
   }
+
+  renderThemeMatrix(themeMatrixEl, THEMES, themeIndex, (idx) => {
+    audio.unlock();
+    setThemeByIndex(idx);
+    audio.playCardHover();
+  });
 
   function toggleMute(): void {
     audio.unlock();
@@ -342,31 +729,18 @@ function main(): void {
     saveRecords(records);
     renderer.setVisualSettings(visualSettings);
     sim.setScreenShakeScale(visualSettings.screenShake);
+    audio.setBgmVolume(visualSettings.bgmVolume);
+    audio.setSfxVolume(visualSettings.sfxVolume);
     hud.syncVisualIntensity(visualIntensity);
   }
 
   function syncVisualIntensityLabels(): void {
     renderer.setVisualSettings(visualSettings);
     sim.setScreenShakeScale(visualSettings.screenShake);
+    audio.setBgmVolume(visualSettings.bgmVolume);
+    audio.setSfxVolume(visualSettings.sfxVolume);
     hud.syncVisualIntensity(visualIntensity);
     settingsModal.sync(visualSettings, visualIntensity);
-  }
-
-  function cycleVisualIntensity(): void {
-    audio.unlock();
-    const curIdx = VISUAL_INTENSITY_ORDER.indexOf(visualIntensity);
-    visualIntensity = VISUAL_INTENSITY_ORDER[(curIdx + 1) % VISUAL_INTENSITY_ORDER.length];
-    const preset =
-      visualIntensity === 'surge'
-        ? VISUAL_PRESETS.spectacle
-        : visualIntensity === 'radiant'
-          ? VISUAL_PRESETS.balanced
-          : VISUAL_PRESETS.clarity;
-    visualSettings = saveVisualSettings({ ...preset.settings, cameraZoom: visualSettings.cameraZoom });
-    records = { ...records, visualIntensity };
-    saveRecords(records);
-    syncVisualIntensityLabels();
-    audio.playCardHover();
   }
 
   function toggleAutoAim(): void {
@@ -382,16 +756,234 @@ function main(): void {
 
   function syncOverlays(): void {
     const m = sim.mode;
-    const hidePauseForSubModal = settingsModal.isOpen() || codexModal.isOpen();
+    const hidePauseForSubModal =
+      settingsModal.isOpen() || codexModal.isOpen() || archiveModal.isOpen();
     overlayTitle.classList.toggle('hidden', m !== 'title');
     overlayLevelUp.classList.toggle('hidden', m !== 'levelup');
     overlayPause.classList.toggle('hidden', m !== 'paused' || hidePauseForSubModal);
     overlayEnd.classList.toggle('hidden', m !== 'victory' && m !== 'gameover');
+    if (m !== 'relicPick' && relicModal.isOpen()) relicModal.close();
+    if (m !== 'shop' && shopModal.isOpen()) shopModal.close();
     hud.setVisible(m !== 'title');
     syncTouchLayerVisibility();
+    syncAudioMuffle();
   }
   syncOverlaysRef = syncOverlays;
 
+  // ==================== Achievements & Codex Milestones Evaluation ====================
+  let runSubmittedAdd = {
+    totalRuns: 0,
+    kills: 0,
+    grazes: 0,
+    beaconsCaptured: 0,
+    fusionsUnlocked: 0,
+    shopPurchases: 0,
+    bossesDefeated: 0,
+    flawlessBossKills: 0,
+    overdriveActivations: 0,
+    reviveBossComeback: 0,
+    campaignClears: 0,
+    bossRushClears: 0,
+    dailyClears: 0,
+    curseClearCount: 0,
+    abyssBossHighRiskKills: 0,
+  };
+
+  function resetSubmittedRunAdd(): void {
+    runSubmittedAdd = {
+      totalRuns: 0,
+      kills: 0,
+      grazes: 0,
+      beaconsCaptured: 0,
+      fusionsUnlocked: 0,
+      shopPurchases: 0,
+      bossesDefeated: 0,
+      flawlessBossKills: 0,
+      overdriveActivations: 0,
+      reviveBossComeback: 0,
+      campaignClears: 0,
+      bossRushClears: 0,
+      dailyClears: 0,
+      curseClearCount: 0,
+      abyssBossHighRiskKills: 0,
+    };
+  }
+
+  function applyEarnedMetaShards(amount: number): void {
+    if (amount <= 0) return;
+    metaState = grantMetaShards(metaState, amount);
+    sim.setWalletShards(metaState.shards);
+    metaHub.syncTitleHub(metaState);
+    if (metaHub.isMetaModalOpen()) {
+      metaHub.refreshMetaModal(metaState);
+    }
+  }
+
+  function evaluateProgressRewards(isRunEnd: boolean, won: boolean): void {
+    // 1. Codex Milestones (25% / 50% / 75% / 100%)
+    const codexProg = getCodexProgress();
+    const milestoneRes = claimCodexMilestones(codexProg.discovered);
+    if (milestoneRes.newlyClaimed.length > 0) {
+      achievementState = milestoneRes.state;
+      applyEarnedMetaShards(milestoneRes.rewardShards);
+      audio.playAchievement();
+      for (const m of milestoneRes.newlyClaimed) {
+        showAchievementToast(`图鉴收集 ${m.pct}% · ${m.title}`, m.shardReward);
+      }
+    }
+
+    // 2. Build non-duplicated Achievement Stats Delta & High-Water Snapshot
+    const codexSnapshot = loadCodex();
+    const uniqueBossesDefeated = Object.values(codexSnapshot.bosses).filter((b) => b.kills > 0).length;
+    const uniqueRelicsDiscovered = Object.values(codexSnapshot.relics).filter((r) => r.discovered).length;
+    const codexPct = Math.floor((codexProg.discovered / Math.max(1, codexProg.total)) * 100);
+    const unlockedHullsCount = loadUnlockedHulls().length;
+    const metaTotalLv = getMetaTotalProgress(metaState).current;
+
+    const ext = sim.getExtendedHudState();
+    const rs = ext.runStats;
+    const inActiveOrSettlingRun = sim.mode !== 'title' || isRunEnd;
+
+    const dKills = inActiveOrSettlingRun ? Math.max(0, rs.kills - runSubmittedAdd.kills) : 0;
+    const dGrazes = inActiveOrSettlingRun ? Math.max(0, rs.grazes - runSubmittedAdd.grazes) : 0;
+    const dBeacons = inActiveOrSettlingRun
+      ? Math.max(0, rs.beaconsCaptured - runSubmittedAdd.beaconsCaptured)
+      : 0;
+    const dFusions = inActiveOrSettlingRun
+      ? Math.max(0, rs.fusionsUnlocked - runSubmittedAdd.fusionsUnlocked)
+      : 0;
+    const dShop = inActiveOrSettlingRun
+      ? Math.max(0, rs.shopPurchases - runSubmittedAdd.shopPurchases)
+      : 0;
+    const dBosses = inActiveOrSettlingRun
+      ? Math.max(0, rs.bossesDefeated - runSubmittedAdd.bossesDefeated)
+      : 0;
+    const dFlawless = inActiveOrSettlingRun
+      ? Math.max(0, rs.bossNoHitStreak - runSubmittedAdd.flawlessBossKills)
+      : 0;
+    const dOd = inActiveOrSettlingRun
+      ? Math.max(0, rs.overdriveActivations - runSubmittedAdd.overdriveActivations)
+      : 0;
+    const dRevive = inActiveOrSettlingRun
+      ? Math.max(0, rs.reviveBossComeback - runSubmittedAdd.reviveBossComeback)
+      : 0;
+
+    let dRuns = 0;
+    let dCampaignClears = 0;
+    let dBossRushClears = 0;
+    let dDailyClears = 0;
+    let dCurseClears = 0;
+    let dAbyssHighRisk = 0;
+
+    if (isRunEnd && runSubmittedAdd.totalRuns === 0) {
+      dRuns = 1;
+      runSubmittedAdd.totalRuns = 1;
+      if (won) {
+        if (sim.activeMode === 'campaign' && runSubmittedAdd.campaignClears === 0) {
+          dCampaignClears = 1;
+          runSubmittedAdd.campaignClears = 1;
+        }
+        if (sim.activeMode === 'bossRush' && runSubmittedAdd.bossRushClears === 0) {
+          dBossRushClears = 1;
+          runSubmittedAdd.bossRushClears = 1;
+        }
+        if (sim.activeMode === 'daily' && runSubmittedAdd.dailyClears === 0) {
+          dDailyClears = 1;
+          runSubmittedAdd.dailyClears = 1;
+        }
+        if (
+          rs.curseCount >= 1 &&
+          (sim.activeMode === 'campaign' || sim.activeMode === 'bossRush') &&
+          runSubmittedAdd.curseClearCount === 0
+        ) {
+          dCurseClears = 1;
+          runSubmittedAdd.curseClearCount = 1;
+        }
+        if (
+          sim.wave >= CAMPAIGN_FINAL_WAVE &&
+          rs.challengeCount >= 2 &&
+          runSubmittedAdd.abyssBossHighRiskKills === 0
+        ) {
+          dAbyssHighRisk = 1;
+          runSubmittedAdd.abyssBossHighRiskKills = 1;
+        }
+      }
+    }
+
+    runSubmittedAdd.kills += dKills;
+    runSubmittedAdd.grazes += dGrazes;
+    runSubmittedAdd.beaconsCaptured += dBeacons;
+    runSubmittedAdd.fusionsUnlocked += dFusions;
+    runSubmittedAdd.shopPurchases += dShop;
+    runSubmittedAdd.bossesDefeated += dBosses;
+    runSubmittedAdd.flawlessBossKills += dFlawless;
+    runSubmittedAdd.overdriveActivations += dOd;
+    runSubmittedAdd.reviveBossComeback += dRevive;
+
+    const delta: AchievementStatsSnapshot = {
+      totalRuns: dRuns,
+      totalKills: dKills,
+      bestKills: inActiveOrSettlingRun ? rs.kills : metaState.bestKills,
+      bestChain: inActiveOrSettlingRun ? rs.maxChain : 0,
+      totalGrazes: dGrazes,
+      bestGrazesInRun: inActiveOrSettlingRun ? rs.grazes : 0,
+      beaconsCaptured: dBeacons,
+      totalFusions: dFusions,
+      bestFusionsInRun: inActiveOrSettlingRun ? rs.fusionsUnlocked : 0,
+      maxSynergyTierReached: inActiveOrSettlingRun ? rs.maxSynergyTierReached : 0,
+      shopPurchasesTotal: dShop,
+      bestRelicsInRun: inActiveOrSettlingRun ? rs.relicCount : 0,
+      abyssalRelicsInRun: inActiveOrSettlingRun ? rs.abyssalRelicCount : 0,
+      skipsInWinningRun: isRunEnd && won ? rs.skippedDraftCount : 0,
+      totalBosses: dBosses,
+      uniqueBossesDefeated,
+      flawlessBossKills: dFlawless,
+      bestBossesInRun: inActiveOrSettlingRun ? rs.bossesDefeated : metaState.bestBosses,
+      abyssBossHighRiskKills: dAbyssHighRisk,
+      codexPct,
+      unlockedHullsCount,
+      campaignClears: dCampaignClears,
+      endlessBestWave:
+        inActiveOrSettlingRun && (sim.endless || sim.activeMode === 'endless') ? sim.wave : 0,
+      bossRushClears: dBossRushClears,
+      dailyClears: dDailyClears,
+      metaUpgradesTotalLevel: metaTotalLv,
+      curseClearCount: dCurseClears,
+      maxCursesWave12: inActiveOrSettlingRun && sim.wave >= 12 ? rs.curseCount : 0,
+      maxChallengesCleared: isRunEnd && won ? rs.challengeCount : 0,
+      manualAimBestWave: inActiveOrSettlingRun && rs.manualAimOnly ? sim.wave : 0,
+      reviveBossComeback: dRevive,
+      uniqueRelicsDiscovered,
+      overdriveActivations: dOd,
+      bestWave: inActiveOrSettlingRun ? sim.wave : metaState.bestWave,
+    };
+
+    const evalRes = mergeRunStatsAndEvaluate(delta);
+    achievementState = evalRes.state;
+
+    if (evalRes.newlyUnlocked.length > 0) {
+      applyEarnedMetaShards(evalRes.rewardShards);
+      audio.playAchievement();
+      for (const def of evalRes.newlyUnlocked) {
+        showAchievementToast(def.name, def.shardReward);
+      }
+    }
+
+    syncArchiveTitleBadge();
+    if (archiveModal.isOpen()) {
+      archiveModal.update(buildArchiveSnapshot());
+    }
+  }
+
+  function handleRelicDiscovered(relicId: RelicId): void {
+    if (recordRelicPicked(relicId)) {
+      const label = getCodexEntryLabel('relic', relicId);
+      if (label) showDiscoveryToast(label, '⬡');
+      syncCodexTitleBadge();
+    }
+  }
+
+  // ==================== Active Run Settlement & Start ====================
   let activeRunClaimedShards = 0;
   let activeRunClaimedBonusShards = 0;
   let activeRunId = createRunId();
@@ -408,7 +1000,7 @@ function main(): void {
       maxChain: sim.maxChain,
       level: sim.level,
       won: won || sim.endless,
-      endless: sim.endless,
+      endless: sim.endless || sim.activeMode === 'endless',
       themeName: currentTheme.zhName,
       themeId: currentTheme.id,
       finalStats: {
@@ -419,6 +1011,13 @@ function main(): void {
         maxHp: Math.round(sim.player.maxHp),
       },
       build: sim.exportBuildSnapshot(),
+      hullId: sim.selectedHullId,
+      weaponModId: sim.activeWeaponMod,
+      mode: sim.activeMode,
+      challenges: [...sim.activeChallengeIds],
+      relicIds: [...sim.ownedRelics],
+      curseIds: [...sim.activeCurses],
+      dailyDateKey: sim.dailyDateKey ?? undefined,
     };
   }
 
@@ -456,12 +1055,7 @@ function main(): void {
     const newBonus = Math.max(0, totalBonus - activeRunClaimedBonusShards);
     if (newBonus > 0) {
       activeRunClaimedBonusShards = totalBonus;
-      metaState = {
-        ...metaState,
-        shards: metaState.shards + newBonus,
-        totalShardsEarned: metaState.totalShardsEarned + newBonus,
-      };
-      saveMeta(metaState);
+      metaState = grantMetaShards(metaState, newBonus);
     }
 
     const syncedHulls = syncMilestoneUnlockedHulls({
@@ -472,13 +1066,19 @@ function main(): void {
     });
     if (syncedHulls.newlyUnlocked.length > 0) {
       const names = syncedHulls.newlyUnlocked.map((id) => getHullDef(id).name).join('、');
-      showToast(`◈ 里程碑达成 · 解锁新战舰：${names}`);
+      showToast(`里程碑达成 · 解锁新战舰：${names}`);
     }
 
+    if (sim.activeMode === 'daily' && sim.dailyDateKey) {
+      const dailyRes = recordDailyRunResult(sim.dailyDateKey, sim.wave, sim.kills, won);
+      achievementState = dailyRes.state;
+    }
+
+    evaluateProgressRewards(true, won);
     flushCodex();
     metaHub.syncTitleHub(metaState);
     syncCodexTitleBadge();
-    syncChallengeTitleBadge();
+    syncChallengeAndLoadoutUi();
 
     const entry = buildCurrentRunEntry(won);
     recordLeaderboardRun(entry);
@@ -491,24 +1091,59 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    archiveModal.close();
     settingsModal.close();
     challengeModal.close();
+    relicModal.close();
+    shopModal.close();
+    currentShopCurseOffers = [];
+    banishModeActive = false;
     autoPausedByModal = false;
     activeRunClaimedShards = 0;
     activeRunClaimedBonusShards = 0;
+    resetSubmittedRunAdd();
     activeRunId = createRunId();
     lastSettledEntry = null;
     hud.reset();
-    sim.setRunLoadout(selectedHull, activeChallenges);
+
     const bonuses = computeMetaBonuses(metaState);
-    sim.startNewRun(bonuses, metaState.shards);
+    if (selectedMode === 'daily') {
+      const daily = buildDailyConfig(getDailyDateKey());
+      sim.startNewRun({
+        mode: 'daily',
+        dailyDateKey: daily.dateKey,
+        metaBonuses: bonuses,
+        walletShards: metaState.shards,
+      });
+    } else {
+      sim.startNewRun({
+        mode: selectedMode,
+        weaponModId: selectedWeaponMod,
+        metaBonuses: bonuses,
+        walletShards: metaState.shards,
+        hullId: selectedHull,
+        challengeIds: activeChallenges,
+      });
+    }
+
+    if (recordHullUsed(sim.selectedHullId)) {
+      const label = getCodexEntryLabel('hull', sim.selectedHullId);
+      if (label) showDiscoveryToast(label);
+      syncCodexTitleBadge();
+    }
+    for (const rid of sim.ownedRelics) {
+      handleRelicDiscovered(rid);
+    }
+
     syncOverlays();
   }
 
+  // ==================== Modal Openers ====================
   function openCodexModal(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
+    archiveModal.close();
     settingsModal.close();
     challengeModal.close();
     if (sim.mode === 'playing') {
@@ -519,11 +1154,24 @@ function main(): void {
     syncOverlays();
   }
 
+  function openArchiveModal(): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    codexModal.close();
+    settingsModal.close();
+    challengeModal.close();
+    achievementState = loadAchievementState();
+    archiveModal.open(buildArchiveSnapshot());
+    syncAudioMuffle();
+  }
+
   function openSettingsModal(tab: SettingsTabId = 'visual'): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    archiveModal.close();
     challengeModal.close();
     if (sim.mode === 'playing') {
       autoPausedByModal = true;
@@ -542,9 +1190,11 @@ function main(): void {
 
   function applyLoadoutSnapshot(snap: ChallengeLoadoutSnapshot): void {
     selectedHull = snap.selectedHull;
+    selectedWeaponMod = snap.selectedWeaponMod ?? loadLoadoutPrefs().selectedWeaponMod;
+    loadoutPrefs = setSelectedWeaponMod(selectedWeaponMod);
     activeChallenges = [...snap.activeChallenges];
-    sim.setRunLoadout(selectedHull, activeChallenges);
-    syncChallengeTitleBadge();
+    sim.setRunLoadout(selectedHull, activeChallenges, selectedWeaponMod);
+    syncChallengeAndLoadoutUi();
   }
 
   function openChallengeModal(): void {
@@ -552,47 +1202,59 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    archiveModal.close();
     settingsModal.close();
-    challengeModal.open(
-      {
-        meta: metaState,
-        progress: {
-          totalKills: records.totalKills,
-          bestKills: metaState.bestKills,
-          bestWave: metaState.bestWave,
-          bestBosses: metaState.bestBosses,
-        },
+
+    const modalState: ChallengeModalState = {
+      meta: metaState,
+      progress: {
+        totalKills: records.totalKills,
+        bestKills: metaState.bestKills,
+        bestWave: metaState.bestWave,
+        bestBosses: metaState.bestBosses,
       },
-      {
-        onUnlockHull: (_hullId, cost) => {
-          if (cost > 0) {
-            if (metaState.shards < cost) return false;
-            metaState = {
-              ...metaState,
-              shards: metaState.shards - cost,
-            };
-            saveMeta(metaState);
-            sim.setWalletShards(metaState.shards);
-            metaHub.syncTitleHub(metaState);
-          }
-          audio.playLevelUp();
-          return true;
-        },
-        onChange: applyLoadoutSnapshot,
-        onConfirm: (snap) => {
-          applyLoadoutSnapshot(snap);
-          audio.playCardSelect();
-        },
-        onToast: showToast,
+      selectedHull,
+      selectedWeaponMod,
+      activeChallenges,
+    };
+
+    challengeModal.open(modalState, {
+      onUnlockHull: (_hullId, cost) => {
+        if (cost > 0) {
+          if (metaState.shards < cost) return false;
+          metaState = {
+            ...metaState,
+            shards: metaState.shards - cost,
+          };
+          saveMeta(metaState);
+          sim.setWalletShards(metaState.shards);
+          metaHub.syncTitleHub(metaState);
+        }
+        audio.playLevelUp();
+        evaluateProgressRewards(false, false);
+        return true;
       },
-    );
+      onChange: applyLoadoutSnapshot,
+      onConfirm: (snap) => {
+        applyLoadoutSnapshot(snap);
+        audio.playCardSelect();
+        syncAudioMuffle();
+      },
+      onClose: () => {
+        syncAudioMuffle();
+      },
+      onToast: showToast,
+    });
+    syncAudioMuffle();
   }
 
   function openLeaderboardModal(focusId?: string | null): void {
     audio.unlock();
     metaHub.closeMetaModal();
+    archiveModal.close();
     settingsModal.close();
     leaderboardModal.open(exportPosterWithToast, focusId);
+    syncAudioMuffle();
   }
 
   function handleSaveApplied(applied: SavePayloadData): void {
@@ -600,11 +1262,11 @@ function main(): void {
     records = applied.records;
     autoAim = records.autoAim;
     visualIntensity = records.visualIntensity;
-    if (applied.visualSettings) {
-      visualSettings = applied.visualSettings;
-    } else {
-      visualSettings = loadVisualSettings();
-    }
+    visualSettings = applied.visualSettings ?? loadVisualSettings();
+    achievementState = loadAchievementState();
+    loadoutPrefs = loadLoadoutPrefs();
+    selectedMode = loadoutPrefs.selectedMode;
+    selectedWeaponMod = loadoutPrefs.selectedWeaponMod;
     selectedHull = loadSelectedHull();
     activeChallenges = loadActiveChallenges();
     themeIndex = ((records.themeIndex % THEMES.length) + THEMES.length) % THEMES.length;
@@ -613,8 +1275,11 @@ function main(): void {
     applyThemeCss(currentTheme);
     sim.setTheme(currentTheme);
     audio.setMuted(records.muted);
+    audio.setBgmVolume(visualSettings.bgmVolume);
+    audio.setSfxVolume(visualSettings.sfxVolume);
     sim.setWalletShards(metaState.shards);
-    sim.setRunLoadout(selectedHull, activeChallenges);
+    sim.setRunLoadout(selectedHull, activeChallenges, selectedWeaponMod);
+    sim.setGameMode(selectedMode);
 
     syncThemeIndicators();
     syncMuteLabels();
@@ -623,12 +1288,13 @@ function main(): void {
     metaHub.syncTitleHub(metaState);
     metaHub.refreshMetaModal(metaState);
     syncCodexTitleBadge();
-    syncChallengeTitleBadge();
+    syncArchiveTitleBadge();
+    syncChallengeAndLoadoutUi();
 
-    // Safely return to synced Title Hub if imported/reset while paused mid-run
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
       activeRunClaimedBonusShards = 0;
+      resetSubmittedRunAdd();
       lastSettledEntry = null;
       autoPausedByModal = false;
       hud.reset();
@@ -646,28 +1312,134 @@ function main(): void {
     sim.setWalletShards(metaState.shards);
     audio.playLevelUp();
     metaHub.refreshMetaModal(metaState);
+    evaluateProgressRewards(false, false);
   }
 
   function openMetaModal(): void {
     audio.unlock();
     metaHub.openMetaModal(metaState, handleMetaPurchase);
+    syncAudioMuffle();
+  }
+
+  // ==================== Balatro-Grade Level-Up Draft Modal ====================
+  function renderDraftSynergyBar(choices: readonly UpgradeId[]): void {
+    draftSynergyBar.textContent = '';
+    const candidateArchetypes = new Set<string>(choices.map((id) => UPGRADE_MAP[id].archetype));
+    const reduce = sim.relicAgg.synergyThresholdReduce;
+    let shown = 0;
+
+    for (let i = 0; i < ALL_SYNERGY_IDS.length; i++) {
+      const synId = ALL_SYNERGY_IDS[i];
+      const def = SYNERGY_MAP[synId];
+      const pts = sim.synergyPoints[synId];
+      const tier = sim.synergyBonuses.tiers[synId];
+      if (pts <= 0 && !candidateArchetypes.has(def.archetype)) continue;
+
+      const nextTierDef =
+        tier === 0
+          ? def.tiers[0]
+          : tier === 1
+            ? def.tiers[1]
+            : tier === 2
+              ? def.tiers[2]
+              : null;
+      const nextReq = nextTierDef ? Math.max(1, nextTierDef.threshold - reduce) : null;
+      const isNearNext =
+        nextReq !== null && pts === nextReq - 1 && candidateArchetypes.has(def.archetype);
+
+      const chip = document.createElement('span');
+      chip.className = `draft-syn-chip${tier > 0 ? ' active' : ''}${isNearNext ? ' near-tier' : ''}`;
+      chip.style.setProperty('--syn-c', def.accentColor);
+      chip.appendChild(createIconElement(ARCHETYPE_ICON_MAP[def.archetype]));
+
+      const label = document.createElement('span');
+      label.textContent = def.archetype;
+
+      const ptsEl = document.createElement('span');
+      ptsEl.className = 'draft-syn-pts';
+      ptsEl.textContent =
+        nextTierDef !== null && nextReq !== null
+          ? isNearNext
+            ? `${pts}/${nextReq} · 再选1项激活${nextTierDef.threshold}阶`
+            : `${pts}/${nextReq}`
+          : `${pts} · MAX`;
+
+      chip.append(label, ptsEl);
+      const tipLines = def.tiers.map(
+        (t, idx) =>
+          `${idx < tier ? '✓' : '○'} ${Math.max(1, t.threshold - reduce)}阶【${t.title}】：${t.summary}`,
+      );
+      chip.setAttribute('data-tip', `${def.name}流派羁绊\n${tipLines.join('\n')}`);
+      draftSynergyBar.appendChild(chip);
+      shown++;
+    }
+
+    draftSynergyBar.classList.toggle('hidden', shown === 0);
+  }
+
+  function syncDraftTacticalBar(): void {
+    const rerolls = sim.rerollsLeft;
+    const banishes = sim.banishesLeft;
+    const baseDust = 25 + sim.wave * 3;
+    const hasSkipRelic = sim.relicAgg.skipUpgradeDamageBonus > 0;
+
+    draftRerollCountEl.textContent = String(rerolls);
+    btnDraftReroll.disabled = rerolls <= 0;
+
+    draftBanishCountEl.textContent = String(banishes);
+    btnDraftBanish.disabled = banishes <= 0;
+    if (banishes <= 0) banishModeActive = false;
+    btnDraftBanish.classList.toggle('active', banishModeActive);
+    draftPanel.classList.toggle('banish-mode', banishModeActive);
+    draftBanishBanner.classList.toggle('hidden', !banishModeActive);
+    draftBanishLabelEl.textContent = banishModeActive ? '取消禁用' : '禁用模式';
+
+    draftSkipLabelEl.textContent = hasSkipRelic
+      ? `跳过换取 +${baseDust} 星尘 · +${Math.round(sim.relicAgg.skipUpgradeDamageBonus * 100)}% 全伤害`
+      : `跳过换取 +${baseDust} 星尘碎屑`;
+  }
+
+  function attachCardTiltEffect(card: HTMLElement): void {
+    card.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const rect = card.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const px = (e.clientX - rect.left) / rect.width;
+      const py = (e.clientY - rect.top) / rect.height;
+      const rx = (0.5 - py) * 9;
+      const ry = (px - 0.5) * 10;
+      card.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+      card.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+      card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+    });
+    card.addEventListener('pointerleave', () => {
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+    });
   }
 
   function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
+    banishModeActive = false;
+
     draftEyebrow.textContent = '';
     const kbdHintEl = document.createElement('span');
     kbdHintEl.className = 'kbd-hint';
-    kbdHintEl.textContent = `构筑升级 · 按 1 ~ ${choices.length} 或点击选择`;
+    kbdHintEl.textContent = `PRISM PROTOCOL // 按 1 ~ ${choices.length} 选择 · R 重随`;
     const touchHintEl = document.createElement('span');
     touchHintEl.className = 'touch-hint';
-    touchHintEl.textContent = '构筑升级 · 点击选择强化';
+    touchHintEl.textContent = 'PRISM PROTOCOL // 点击选择强化';
     draftEyebrow.append(kbdHintEl, touchHintEl);
+
     draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 棱镜协议`;
     draftCards.dataset.count = String(choices.length);
     draftPanel.classList.toggle('draft-panel-4', choices.length === 4);
     draftPanel.classList.toggle('draft-panel-wide', choices.length >= 5);
     draftCards.textContent = '';
+
+    renderDraftSynergyBar(choices);
+    syncDraftTacticalBar();
 
     choices.forEach((id, i) => {
       if (recordUpgradeSeen(id)) {
@@ -678,7 +1450,8 @@ function main(): void {
       const def = UPGRADE_MAP[id];
       const curLv = sim.build[id];
       const nextLv = curLv + 1;
-      const fusionHint = !def.isFusion && !def.infinite ? getFusionHintForCandidate(id, sim.build) : null;
+      const fusionHint =
+        !def.isFusion && !def.infinite ? getFusionHintForCandidate(id, sim.build) : null;
 
       const card = document.createElement('button');
       card.type = 'button';
@@ -690,6 +1463,7 @@ function main(): void {
             ? 'draft-card draft-card-synergy-ready'
             : 'draft-card';
       card.style.setProperty('--card-accent', def.accentColor);
+      card.style.setProperty('--card-index', String(i));
 
       const top = document.createElement('div');
       top.className = 'draft-card-top';
@@ -697,24 +1471,29 @@ function main(): void {
       const tagGroup = document.createElement('span');
       tagGroup.className = 'draft-tag-group';
 
+      const iconBox = document.createElement('span');
+      iconBox.className = 'draft-icon-box';
+      const iconName = def.isFusion
+        ? 'fusion'
+        : def.infinite
+          ? 'overclock'
+          : ARCHETYPE_ICON_MAP[def.archetype];
+      iconBox.appendChild(createIconElement(iconName));
+
       const tagPill = document.createElement('span');
       tagPill.className = def.isFusion ? 'draft-tag-pill draft-tag-fusion' : 'draft-tag-pill';
       tagPill.textContent = def.isFusion
-        ? '✦ 高阶融合'
+        ? '高阶融合'
         : def.infinite
           ? `∞ ${def.tag}`
           : def.archetype;
-      tagGroup.appendChild(tagPill);
+      tagGroup.append(iconBox, tagPill);
 
       const keyEl = document.createElement('span');
       keyEl.className = 'draft-key';
-      keyEl.textContent = String(i + 1);
+      keyEl.textContent = `0${i + 1}`;
 
       top.append(tagGroup, keyEl);
-
-      const glyphEl = document.createElement('div');
-      glyphEl.className = 'draft-glyph';
-      glyphEl.textContent = def.glyph;
 
       const nameEl = document.createElement('div');
       nameEl.className = 'draft-name';
@@ -724,12 +1503,12 @@ function main(): void {
       lvEl.className = 'draft-lv';
       lvEl.textContent = def.isFusion
         ? def.fusionPair
-          ? `双技融合 · 「${UPGRADE_MAP[def.fusionPair[0]].name}」×「${UPGRADE_MAP[def.fusionPair[1]].name}」`
+          ? `双技融合 · ${UPGRADE_MAP[def.fusionPair[0]].name} × ${UPGRADE_MAP[def.fusionPair[1]].name}`
           : '双技高阶融合'
         : def.infinite
           ? `无限超频 · LV ${curLv} → LV ${nextLv}`
           : curLv === 0
-            ? `新解锁 · LV 1`
+            ? 'NEW // LV 01'
             : `LV ${curLv} → LV ${nextLv}`;
 
       const descList = document.createElement('ul');
@@ -741,27 +1520,38 @@ function main(): void {
         descList.appendChild(li);
       }
 
-      card.append(top, glyphEl, nameEl, lvEl, descList);
+      card.append(top, nameEl, lvEl, descList);
 
       if (fusionHint) {
         const callout = document.createElement('div');
         callout.className = 'draft-fusion-callout';
-        callout.textContent = `✦ 可与「${fusionHint.partnerName}」融合 → ${fusionHint.fusionName}`;
+        callout.textContent = `可与「${fusionHint.partnerName}」融合 → ${fusionHint.fusionName}`;
         card.appendChild(callout);
       }
 
+      attachCardTiltEffect(card);
       card.addEventListener('mouseenter', () => audio.playCardHover());
-      card.addEventListener('click', () => pickUpgrade(i));
+      card.addEventListener('click', () => handleDraftCardAction(i));
       draftCards.appendChild(card);
     });
 
     syncOverlays();
   }
 
-  function pickUpgrade(index: number): void {
+  function handleDraftCardAction(index: number): void {
     if (sim.mode !== 'levelup') return;
     const id = activeDraftChoices[index];
     if (!id) return;
+
+    if (banishModeActive) {
+      const def = UPGRADE_MAP[id];
+      banishModeActive = false;
+      if (sim.banishDraftOption(id)) {
+        showToast(`已永久禁用「${def.name}」（本局不再出现）`);
+      }
+      return;
+    }
+
     if (recordUpgradePicked(id)) {
       const label = getCodexEntryLabel(UPGRADE_MAP[id].isFusion ? 'fusion' : 'upgrade', id);
       if (label) showDiscoveryToast(label);
@@ -769,51 +1559,134 @@ function main(): void {
     }
     activeDraftChoices = [];
     sim.applyUpgrade(id);
+    evaluateProgressRewards(false, false);
     syncOverlays();
   }
 
+  btnDraftReroll.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode !== 'levelup') return;
+    if (!sim.rerollDraft()) {
+      showToast('本局协议重随次数已用尽');
+    }
+  });
+
+  btnDraftBanish.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode !== 'levelup' || sim.banishesLeft <= 0) return;
+    banishModeActive = !banishModeActive;
+    syncDraftTacticalBar();
+    audio.playCardHover();
+  });
+
+  btnDraftSkip.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode !== 'levelup') return;
+    const gained = sim.skipDraftForDust();
+    activeDraftChoices = [];
+    banishModeActive = false;
+    if (gained > 0) {
+      showToast(`已跳过协议 · 转化为 +${gained} 星尘碎屑`);
+    }
+    syncOverlays();
+  });
+
+  // ==================== End-of-Run Settlement Modal ====================
   function showEndModal(won: boolean): void {
     const shardsEarned = settleActiveRun(won);
     metaHub.syncEndSettlement(metaState, shardsEarned);
 
-    const hullSummary = `${sim.activeHullDef.name}${
+    const modeDef = getGameModeDef(sim.activeMode);
+    const hullSummary = `${sim.activeHullDef.name} · ${modeDef.shortName}${
       sim.challengeMods.activeCount > 0
-        ? ` · ${sim.challengeMods.difficultyTierLabel} ×${sim.challengeMods.shardBonusMult.toFixed(2)}`
+        ? ` · ${sim.challengeMods.difficultyTierLabel} ×${sim.getRunShardMultiplier().toFixed(2)}`
         : ''
     }`;
+
     if (won) {
-      endEyebrow.textContent = `狂潮突破 · ${hullSummary}`;
-      endTitle.textContent = '圣渊破晓';
-      endDesc.textContent = `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核 · 棱镜圣渊。你可以进入星港强化，或继续潜入无尽狂潮。`;
-      btnEndless.classList.remove('hidden');
+      endEyebrow.textContent = `SORTIE COMPLETE // ${hullSummary}`;
+      endTitle.textContent = sim.activeMode === 'bossRush' ? '十二核制霸' : '圣渊破晓';
+      endDesc.textContent =
+        sim.activeMode === 'bossRush'
+          ? '已连续击破全部 12 位巨核领主，战区全面肃清。'
+          : `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核 · 棱镜圣渊。可返回星港升级科技树，或继续潜入无尽深渊。`;
+      btnEndless.classList.toggle('hidden', !modeDef.rules.allowContinueAfterVictory);
     } else {
-      endEyebrow.textContent = `${sim.endless ? '无尽狂潮终结' : '舰体失压'} · ${hullSummary}`;
+      endEyebrow.textContent = `${sim.endless ? 'ENDLESS TERMINATED' : 'HULL BREACH'} // ${hullSummary}`;
       endTitle.textContent = '突围终止';
-      endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领。`;
+      endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领，携带 ${sim.ownedRelics.length} 件奇物。`;
       btnEndless.classList.add('hidden');
     }
 
     const maxMult = Math.max(1, 1 + Math.floor(sim.maxChain / 12));
-    endStats.innerHTML = `
-      <div class="end-stat-box"><span class="end-stat-label">抵达波次</span><span class="end-stat-value">第 ${sim.wave} 波</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">击破首领</span><span class="end-stat-value">${sim.bossesDefeated} 位</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">击破敌群</span><span class="end-stat-value">${formatNumber(sim.kills)}</span></div>
-      <div class="end-stat-box"><span class="end-stat-label">最高连锁 / 时长</span><span class="end-stat-value">x${maxMult} · ${formatTime(sim.runTime)}</span></div>
-    `;
+    endStats.textContent = '';
+    const statItems: readonly { label: string; value: string }[] = [
+      { label: '抵达波次', value: `第 ${sim.wave} 波` },
+      { label: '击破首领', value: `${sim.bossesDefeated} 位` },
+      { label: '击破敌群', value: formatNumber(sim.kills) },
+      { label: '最高连锁 / 时长', value: `x${maxMult} · ${formatTime(sim.runTime)}` },
+    ];
+    for (const s of statItems) {
+      const box = document.createElement('div');
+      box.className = 'end-stat-box';
+      const lbl = document.createElement('span');
+      lbl.className = 'end-stat-label';
+      lbl.textContent = s.label;
+      const val = document.createElement('span');
+      val.className = 'end-stat-value';
+      val.textContent = s.value;
+      box.append(lbl, val);
+      endStats.appendChild(box);
+    }
+
     syncOverlays();
   }
 
+  // ==================== Wire Simulation Event Callbacks ====================
   sim.onLevelUpChoices = openDraftModal;
+  sim.onDraftRerolled = () => {
+    // openDraftModal is already triggered by onLevelUpChoices immediately after reroll/banish
+    banishModeActive = false;
+  };
+  sim.onRelicChoices = (choices) => {
+    relicModal.open(choices, `第 ${sim.wave} 波首领战利 · 棱镜奇物抉择`, 35 + sim.wave * 4);
+    syncOverlays();
+  };
+  sim.onRelicAcquired = (relicId) => {
+    handleRelicDiscovered(relicId);
+    evaluateProgressRewards(false, false);
+  };
+  sim.onShopOpened = (_offers, curseOffer) => {
+    currentShopCurseOffers = curseOffer ? [curseOffer] : [];
+    shopModal.open(buildShopSnapshot());
+    syncOverlays();
+  };
+  sim.onCurseAccepted = (curseId) => {
+    if (recordCurseAccepted(curseId)) {
+      const label = getCodexEntryLabel('curse', curseId);
+      if (label) showDiscoveryToast(label, '⊘');
+      syncCodexTitleBadge();
+    }
+    evaluateProgressRewards(false, false);
+  };
+  sim.onSynergyTierUp = () => {
+    evaluateProgressRewards(false, false);
+  };
   sim.onRunEnded = showEndModal;
   sim.onBanner = (title, sub, variant) => hud.showBanner(title, sub, variant);
   sim.onDistortion = (x, y, r, s) => renderer.triggerDistortion(x, y, r, s);
   sim.onSpaceRipple = (wx, wy, maxR, str, hue) => renderer.triggerSpaceRipple(wx, wy, maxR, str, hue);
   sim.onChroma = (amt) => renderer.triggerChroma(amt);
   sim.onAnomalyStart = (anomaly) => {
+    if (recordAnomalySeen(anomaly.id)) {
+      const label = getCodexEntryLabel('anomaly', anomaly.id);
+      if (label) showDiscoveryToast(label, '◎');
+      syncCodexTitleBadge();
+    }
     hud.showBanner(anomaly.bannerTitle, anomaly.plainSummary, 'anomaly');
   };
   sim.onTreasureCrystalBroken = (bonusShards) => {
-    showToast(`❖ 秘宝巨晶击破 · 额外获得 +${formatNumber(bonusShards)} 潮晶！`);
+    showToast(`秘宝巨晶击破 · 额外获得 +${formatNumber(bonusShards)} 潮晶`);
   };
   sim.onEnemyEncounter = (kind) => {
     if (recordEnemyEncounter(kind, sim.wave)) {
@@ -842,35 +1715,46 @@ function main(): void {
       if (label) showDiscoveryToast(label, '♛');
       syncCodexTitleBadge();
     }
+    evaluateProgressRewards(false, false);
   };
 
-  // Wire buttons
+  // ==================== Button Wiring ====================
   document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);
-  btnTitleTheme.addEventListener('click', () => {
+  titleLoadoutPlate.addEventListener('click', openChallengeModal);
+  document.getElementById('btn-open-challenge')!.addEventListener('click', openChallengeModal);
+  document.getElementById('btn-open-codex')!.addEventListener('click', openCodexModal);
+  document.getElementById('btn-open-archive')!.addEventListener('click', openArchiveModal);
+  document.getElementById('btn-open-settings')!.addEventListener('click', () => openSettingsModal('visual'));
+  document.getElementById('btn-pause-settings')!.addEventListener('click', () => openSettingsModal('visual'));
+  document.getElementById('btn-pause-codex')!.addEventListener('click', openCodexModal);
+  document.getElementById('btn-pause-theme')?.addEventListener('click', () => {
     audio.unlock();
     setThemeByIndex(themeIndex + 1);
   });
-  document.getElementById('btn-open-challenge')!.addEventListener('click', openChallengeModal);
-  document.getElementById('btn-open-codex')!.addEventListener('click', openCodexModal);
-  document.getElementById('btn-open-settings')!.addEventListener('click', () => openSettingsModal('visual'));
-  document.getElementById('btn-hud-settings')!.addEventListener('click', () => openSettingsModal('visual'));
-  document.getElementById('btn-pause-settings')!.addEventListener('click', () => openSettingsModal('visual'));
-  document.getElementById('btn-pause-codex')!.addEventListener('click', openCodexModal);
   document.getElementById('btn-open-meta')!.addEventListener('click', openMetaModal);
   document.getElementById('btn-end-meta')!.addEventListener('click', openMetaModal);
-  document.getElementById('btn-close-meta')!.addEventListener('click', () => metaHub.closeMetaModal());
-  document.getElementById('btn-meta-back')!.addEventListener('click', () => metaHub.closeMetaModal());
+  document.getElementById('btn-close-meta')!.addEventListener('click', () => {
+    metaHub.closeMetaModal();
+    syncAudioMuffle();
+  });
+  document.getElementById('btn-meta-back')!.addEventListener('click', () => {
+    metaHub.closeMetaModal();
+    syncAudioMuffle();
+  });
   document.getElementById('btn-meta-start')!.addEventListener('click', startRunWithMeta);
 
   document.getElementById('btn-open-leaderboard')!.addEventListener('click', () => openLeaderboardModal());
   document.getElementById('btn-end-leaderboard')!.addEventListener('click', () =>
     openLeaderboardModal(lastSettledEntry?.id ?? null),
   );
-  document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => leaderboardModal.close());
+  document.getElementById('btn-close-leaderboard')!.addEventListener('click', () => {
+    leaderboardModal.close();
+    syncAudioMuffle();
+  });
 
   document.getElementById('btn-mute')!.addEventListener('click', toggleMute);
 
-  // One-Tap Fullscreen buttons (auto-hidden on browsers without Fullscreen API)
+  // Fullscreen buttons
   const fsButtons = [
     document.getElementById('btn-title-fullscreen'),
     document.getElementById('btn-hud-fullscreen'),
@@ -910,15 +1794,7 @@ function main(): void {
 
   document.getElementById('btn-autoaim')!.addEventListener('click', toggleAutoAim);
   btnPauseAutoAim.addEventListener('click', toggleAutoAim);
-  document.getElementById('btn-theme')!.addEventListener('click', () => {
-    audio.unlock();
-    setThemeByIndex(themeIndex + 1);
-  });
-  document.getElementById('btn-vfx-intensity')!.addEventListener('click', cycleVisualIntensity);
-  document.getElementById('btn-overdrive')!.addEventListener('click', () => {
-    audio.unlock();
-    input.overdrivePressed = true;
-  });
+
   document.getElementById('btn-pause')!.addEventListener('click', () => {
     if (sim.mode === 'playing') {
       sim.mode = 'paused';
@@ -934,6 +1810,7 @@ function main(): void {
       syncOverlays();
     }
   });
+
   btnConfirmCancel.addEventListener('click', () => {
     audio.unlock();
     closeConfirmModal();
@@ -945,32 +1822,31 @@ function main(): void {
     fn?.();
   });
   overlayConfirm.addEventListener('click', (e) => {
-    if (e.target === overlayConfirm) {
-      closeConfirmModal();
-    }
+    if (e.target === overlayConfirm) closeConfirmModal();
   });
 
   document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
     audio.unlock();
     openConfirmModal({
       title: '重新开启本局',
-      body: '确认重新开启本局？本局已获得的 潮晶 将自动结算保存，但当前波次进度将清空并从第 1 波重新开始。',
+      body: '确认重新开启本局？本局已获得的 潮晶 将自动结算保存，当前波次进度将清空并从第 1 波重新开始。',
       okLabel: '确认重开',
       cancelLabel: '继续战斗',
       onConfirm: () => {
         const banked = settleActiveRun(false);
         startRunWithMeta();
         if (banked > 0) {
-          showToast(`◈ 已自动结算保存 +${formatNumber(banked)} 潮晶 · 从第 1 波重新出击`);
+          showToast(`已自动结算保存 +${formatNumber(banked)} 潮晶 · 从第 1 波重新出击`);
         }
       },
     });
   });
+
   document.getElementById('btn-pause-title')!.addEventListener('click', () => {
     audio.unlock();
     openConfirmModal({
       title: '返回首页',
-      body: '确认返回首页？本局已获得的 潮晶 将自动结算保存，但当前波次进度不会保留，下次进入将重新开始。',
+      body: '确认返回首页？本局已获得的 潮晶 将自动结算保存，当前波次进度不会保留。',
       okLabel: '确认返回首页',
       cancelLabel: '继续战斗',
       onConfirm: () => {
@@ -979,30 +1855,35 @@ function main(): void {
         hud.reset();
         sim.startTitleDemo();
         metaHub.syncTitleHub(metaState);
+        syncChallengeAndLoadoutUi();
         syncOverlays();
         if (banked > 0) {
-          showToast(`◈ 本局已自动结算保存 +${formatNumber(banked)} 潮晶`);
+          showToast(`本局已自动结算保存 +${formatNumber(banked)} 潮晶`);
         }
       },
     });
   });
+
   window.addEventListener('beforeunload', () => {
     settleActiveRun(false);
   });
+
   btnEndless.addEventListener('click', () => {
     audio.unlock();
     sim.continueEndless();
     syncOverlays();
   });
+
   document.getElementById('btn-restart')!.addEventListener('click', startRunWithMeta);
   document.getElementById('btn-end-title')!.addEventListener('click', () => {
     hud.reset();
     sim.startTitleDemo();
     metaHub.syncTitleHub(metaState);
+    syncChallengeAndLoadoutUi();
     syncOverlays();
   });
 
-  // Keyboard Listeners
+  // ==================== Keyboard Controls ====================
   window.addEventListener('keydown', (e) => {
     audio.unlock();
     const code = e.code;
@@ -1019,9 +1900,7 @@ function main(): void {
       const target = e.target as HTMLElement | null;
       const inEditable =
         target !== null &&
-        (target.tagName === 'TEXTAREA' ||
-          target.tagName === 'INPUT' ||
-          target.isContentEditable);
+        (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable);
       if (!inEditable) {
         if (code === 'KeyF') {
           e.preventDefault();
@@ -1034,7 +1913,14 @@ function main(): void {
       return;
     }
 
-    if (codexModal.isOpen() || challengeModal.isOpen()) {
+    if (codexModal.isOpen() || challengeModal.isOpen() || archiveModal.isOpen() || shopModal.isOpen()) {
+      return;
+    }
+
+    if (relicModal.isOpen()) {
+      if (relicModal.handleKey(code)) {
+        e.preventDefault();
+      }
       return;
     }
 
@@ -1042,6 +1928,7 @@ function main(): void {
       if (code === 'Escape') {
         e.preventDefault();
         leaderboardModal.close();
+        syncAudioMuffle();
       }
       return;
     }
@@ -1050,6 +1937,7 @@ function main(): void {
       if (code === 'Escape') {
         e.preventDefault();
         metaHub.closeMetaModal();
+        syncAudioMuffle();
       }
       return;
     }
@@ -1064,19 +1952,27 @@ function main(): void {
       toggleMute();
       return;
     }
-    if (code === 'KeyR') {
-      e.preventDefault();
-      toggleAutoAim();
+
+    if (sim.mode === 'levelup') {
+      if (code === 'KeyR') {
+        e.preventDefault();
+        if (!sim.rerollDraft()) {
+          showToast('本局协议重随次数已用尽');
+        }
+        return;
+      }
+      if (code === 'Digit1' || code === 'Numpad1') handleDraftCardAction(0);
+      else if (code === 'Digit2' || code === 'Numpad2') handleDraftCardAction(1);
+      else if (code === 'Digit3' || code === 'Numpad3') handleDraftCardAction(2);
+      else if (code === 'Digit4' || code === 'Numpad4') handleDraftCardAction(3);
+      else if (code === 'Digit5' || code === 'Numpad5') handleDraftCardAction(4);
+      else if (code === 'Digit6' || code === 'Numpad6') handleDraftCardAction(5);
       return;
     }
 
-    if (sim.mode === 'levelup') {
-      if (code === 'Digit1' || code === 'Numpad1') pickUpgrade(0);
-      else if (code === 'Digit2' || code === 'Numpad2') pickUpgrade(1);
-      else if (code === 'Digit3' || code === 'Numpad3') pickUpgrade(2);
-      else if (code === 'Digit4' || code === 'Numpad4') pickUpgrade(3);
-      else if (code === 'Digit5' || code === 'Numpad5') pickUpgrade(4);
-      else if (code === 'Digit6' || code === 'Numpad6') pickUpgrade(5);
+    if (code === 'KeyR') {
+      e.preventDefault();
+      toggleAutoAim();
       return;
     }
 
@@ -1104,6 +2000,9 @@ function main(): void {
       } else if (code === 'KeyT') {
         e.preventDefault();
         input.overdrivePressed = true;
+      } else if (code === 'KeyE') {
+        e.preventDefault();
+        input.primaryActionPressed = true;
       }
     }
 
@@ -1116,13 +2015,14 @@ function main(): void {
 
   window.addEventListener('blur', () => {
     keys.clear();
+    input.mouseDown = false;
     if (sim.mode === 'playing') {
       sim.mode = 'paused';
       syncOverlays();
     }
   });
 
-  // Mouse aiming & Right-click dash
+  // ==================== Mouse Aiming, Left-Click Tactical Pulse & Right-Click Dash ====================
   canvas.addEventListener('mousemove', (e) => {
     input.mouseScreenX = e.clientX;
     input.mouseScreenY = e.clientY;
@@ -1131,8 +2031,18 @@ function main(): void {
 
   canvas.addEventListener('mousedown', (e) => {
     audio.unlock();
-    if (e.button === 2 && sim.mode === 'playing') {
+    if (sim.mode !== 'playing') return;
+    if (e.button === 0) {
+      input.mouseDown = true;
+      input.primaryActionPressed = true;
+    } else if (e.button === 2) {
       input.dashPressed = true;
+    }
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) {
+      input.mouseDown = false;
     }
   });
 
@@ -1140,20 +2050,19 @@ function main(): void {
     e.preventDefault();
   });
 
-  // Mobile-Only Floating Virtual Joystick & Right-Bottom Action Pad
-  // Completely hidden on desktop (display: none in CSS) and strictly filtered to touch pointers.
+  // ==================== Mobile Touch Controls & Pinch/Wheel Zoom ====================
   const touchLayer = document.getElementById('touch-layer')!;
   const stickZone = document.getElementById('touch-stick-zone')!;
   const stickBase = document.getElementById('touch-stick-base')!;
   const stickKnob = document.getElementById('touch-stick-knob')!;
   const touchDashBtn = document.getElementById('touch-dash')!;
+  const touchPulseBtn = document.getElementById('touch-pulse');
   const touchOdBtn = document.getElementById('touch-od')!;
 
   let stickPointerId: number | null = null;
   let stickOriginX = 0;
   let stickOriginY = 0;
 
-  // True 2-Finger Pinch-to-Zoom & Desktop Wheel Zoom state
   let isPinching = false;
   let pinchStartDist = 0;
   let pinchStartZoom = 1.0;
@@ -1164,15 +2073,17 @@ function main(): void {
       isConfirmOpen() ||
       settingsModal.isOpen() ||
       codexModal.isOpen() ||
+      archiveModal.isOpen() ||
       challengeModal.isOpen() ||
       leaderboardModal.isOpen() ||
-      metaHub.isMetaModalOpen()
+      metaHub.isMetaModalOpen() ||
+      relicModal.isOpen() ||
+      shopModal.isOpen()
     );
   }
 
   function isStagePinchEligibleTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return true;
-    // Never hijack taps on Dash/Overdrive touch buttons, HUD buttons, or modal overlays
     if (
       target.closest(
         '.touch-btn, .hud-btn, .landscape-stats-wrap, .overlay-modal, .modal-panel, button, input, textarea',
@@ -1190,15 +2101,11 @@ function main(): void {
     );
     if (Math.abs(clamped - visualSettings.cameraZoom) < 0.001) {
       hud.showZoomIndicator(clamped);
-      if (persistNow) {
-        visualSettings = saveVisualSettings(visualSettings);
-      }
+      if (persistNow) visualSettings = saveVisualSettings(visualSettings);
       return;
     }
     visualSettings = { ...visualSettings, cameraZoom: clamped };
-    if (persistNow) {
-      visualSettings = saveVisualSettings(visualSettings);
-    }
+    if (persistNow) visualSettings = saveVisualSettings(visualSettings);
     renderer.setVisualSettings(visualSettings);
     settingsModal.sync(visualSettings, visualIntensity);
     const effZoom = computeEffectiveCameraZoom(viewportW, viewportH, visualSettings.cameraZoom);
@@ -1235,7 +2142,6 @@ function main(): void {
       touchModeActive = true;
       document.body.classList.add('touch-active');
     }
-    // Mobile-friendly default: enable auto-aim on first touch unless user explicitly toggled it
     if (!userToggledAutoAim && !hasSavedAimPref && !autoAim) {
       autoAim = true;
       syncAutoAimLabels();
@@ -1246,19 +2152,11 @@ function main(): void {
   window.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.pointerType === 'touch') {
-        activateTouchMode();
-      }
+      if (e.pointerType === 'touch') activateTouchMode();
     },
     { passive: true },
   );
-  window.addEventListener(
-    'touchstart',
-    () => {
-      activateTouchMode();
-    },
-    { passive: true },
-  );
+  window.addEventListener('touchstart', () => activateTouchMode(), { passive: true });
   window.addEventListener('keydown', () => {
     if (!isCoarsePointer && touchModeActive) {
       touchModeActive = false;
@@ -1275,7 +2173,7 @@ function main(): void {
     try {
       stickZone.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore capture errors on synthetic pointers
+      // Ignore synthetic capture errors
     }
     const zoneRect = stickZone.getBoundingClientRect();
     const localX = Math.max(58, Math.min(zoneRect.width - 58, e.clientX - zoneRect.left));
@@ -1326,20 +2224,23 @@ function main(): void {
     audio.unlock();
     e.preventDefault();
     e.stopPropagation();
-    if (sim.mode === 'playing') {
-      input.dashPressed = true;
-    }
+    if (sim.mode === 'playing') input.dashPressed = true;
   });
+
+  touchPulseBtn?.addEventListener('pointerdown', (e) => {
+    audio.unlock();
+    e.preventDefault();
+    e.stopPropagation();
+    if (sim.mode === 'playing') input.primaryActionPressed = true;
+  });
+
   touchOdBtn.addEventListener('pointerdown', (e) => {
     audio.unlock();
     e.preventDefault();
     e.stopPropagation();
-    if (sim.mode === 'playing') {
-      input.overdrivePressed = true;
-    }
+    if (sim.mode === 'playing') input.overdrivePressed = true;
   });
 
-  // True 2-Finger Touch Pinch-to-Zoom on the game stage (cancels joystick cleanly, never triggers browser page zoom)
   const stageRoot = document.getElementById('app') ?? canvas;
   stageRoot.addEventListener(
     'touchstart',
@@ -1348,9 +2249,7 @@ function main(): void {
       if (e.touches.length === 2) {
         const t0 = e.touches[0];
         const t1 = e.touches[1];
-        if (!isStagePinchEligibleTarget(t0.target) || !isStagePinchEligibleTarget(t1.target)) {
-          return;
-        }
+        if (!isStagePinchEligibleTarget(t0.target) || !isStagePinchEligibleTarget(t1.target)) return;
         isPinching = true;
         resetFloatingStick();
         pinchStartDist = Math.max(24, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
@@ -1374,9 +2273,7 @@ function main(): void {
       const t0 = e.touches[0];
       const t1 = e.touches[1];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      const ratio = dist / Math.max(24, pinchStartDist);
-      const targetZoom = pinchStartZoom * ratio;
-      // Smooth exponential follow for silky pinch feel
+      const targetZoom = pinchStartZoom * (dist / Math.max(24, pinchStartDist));
       const smoothed = visualSettings.cameraZoom + (targetZoom - visualSettings.cameraZoom) * 0.45;
       applyLiveCameraZoom(smoothed, false);
       e.preventDefault();
@@ -1394,7 +2291,6 @@ function main(): void {
   stageRoot.addEventListener('touchend', endPinchGesture, { passive: true });
   stageRoot.addEventListener('touchcancel', endPinchGesture, { passive: true });
 
-  // Desktop Ctrl+Wheel or Gentle Canvas Wheel Zoom during active combat
   window.addEventListener(
     'wheel',
     (e) => {
@@ -1415,7 +2311,7 @@ function main(): void {
     { passive: false },
   );
 
-  // Resize, Orientation & Mobile VisualViewport DPR sync
+  // ==================== Viewport & DPR Resize Sync ====================
   let viewportW = window.innerWidth || 1280;
   let viewportH = window.innerHeight || 720;
   function handleResize(): void {
@@ -1434,28 +2330,38 @@ function main(): void {
   window.visualViewport?.addEventListener('resize', handleResize);
   handleResize();
 
-  // Initial UI render
+  // Initial UI hydration
   syncThemeIndicators();
   metaHub.syncTitleHub(metaState);
   syncCodexTitleBadge();
-  syncChallengeTitleBadge();
+  syncArchiveTitleBadge();
+  syncChallengeAndLoadoutUi();
   syncMuteLabels();
   syncAutoAimLabels();
   syncVisualIntensityLabels();
   syncOverlays();
 
-  // Dev-only QA hooks (tree-shaken out of production build)
+  // ==================== Dev-Only QA Hooks ====================
   if (import.meta.env.DEV) {
     (window as unknown as Record<string, unknown>).__PRISM_QA__ = {
       maxRegularAndTriggerLevelUp: (): void => {
         if (sim.mode !== 'playing') startRunWithMeta();
         for (const def of UPGRADE_DEFS) {
-          if (!def.infinite) {
-            sim.build[def.id] = def.maxLevel;
-          }
+          if (!def.infinite) sim.build[def.id] = def.maxLevel;
         }
         sim.level = Math.max(sim.level, 35);
         sim.grantXp(sim.xpToNext + 10);
+      },
+      openShopPreview: (): void => {
+        if (sim.mode !== 'playing') startRunWithMeta();
+        sim.aetherDust = Math.max(sim.aetherDust, 260);
+        sim.openIntermissionShop();
+      },
+      openRelicPreview: (): void => {
+        if (sim.mode !== 'playing') startRunWithMeta();
+        sim.pendingRelicChoices = ['grazeCapacitor', 'twinBladeBlueprint', 'finalPrismCore'];
+        sim.mode = 'relicPick';
+        sim.onRelicChoices?.(sim.pendingRelicChoices);
       },
       seedSampleLeaderboard: (): LeaderboardRunEntry[] => {
         const now = Date.now();
@@ -1473,6 +2379,9 @@ function main(): void {
             endless: true,
             themeName: '弦面',
             themeId: 'fibre',
+            hullId: 'hyperOmega',
+            weaponModId: 'rail',
+            mode: 'endless',
             finalStats: { damage: 286.4, fireRate: 16.4, critPct: 68, speed: 412, maxHp: 340 },
             build: {
               infFirepower: 4,
@@ -1502,8 +2411,11 @@ function main(): void {
             level: 32,
             won: true,
             endless: false,
-            themeName: '光晕',
+            themeName: '点阵',
             themeId: 'bloom',
+            hullId: 'auroraX',
+            weaponModId: 'scatter',
+            mode: 'campaign',
             finalStats: { damage: 194.2, fireRate: 13.8, critPct: 52, speed: 374, maxHp: 250 },
             build: {
               infFirepower: 1,
@@ -1527,8 +2439,11 @@ function main(): void {
             level: 19,
             won: false,
             endless: false,
-            themeName: '日冕',
+            themeName: '星冕',
             themeId: 'corona',
+            hullId: 'heliosV',
+            weaponModId: 'calibrated',
+            mode: 'campaign',
             finalStats: { damage: 112.5, fireRate: 9.6, critPct: 31, speed: 335, maxHp: 175 },
             build: {
               chainLightning: 4,
@@ -1552,22 +2467,29 @@ function main(): void {
       },
       getSimSnapshot: () => ({
         mode: sim.mode,
+        gameMode: sim.activeMode,
         level: sim.level,
         damage: Math.round(sim.getPrimaryDamage() * 10) / 10,
         fireRate: Math.round((1 / sim.getFireInterval()) * 10) / 10,
         critPct: Math.round(sim.getCritChance() * 100),
         speed: Math.round(sim.getMoveSpeed()),
         maxHp: sim.player.maxHp,
+        dust: sim.aetherDust,
+        relics: [...sim.ownedRelics],
+        curses: [...sim.activeCurses],
         build: sim.exportBuildSnapshot(),
       }),
     };
 
     const qaMode = new URLSearchParams(window.location.search).get('qa');
     if (qaMode === 'leaderboard' || qaMode === 'poster') {
-      const qaApi = (window as unknown as Record<string, {
-        seedSampleLeaderboard: () => LeaderboardRunEntry[];
-        renderPosterDataUrl: (id?: string) => { dataUrl: string; filename: string } | null;
-      }>).__PRISM_QA__;
+      const qaApi = (window as unknown as Record<
+        string,
+        {
+          seedSampleLeaderboard: () => LeaderboardRunEntry[];
+          renderPosterDataUrl: (id?: string) => { dataUrl: string; filename: string } | null;
+        }
+      >).__PRISM_QA__;
       qaApi.seedSampleLeaderboard();
       if (qaMode === 'leaderboard') {
         openLeaderboardModal('qa_run_endless_18');
@@ -1584,14 +2506,13 @@ function main(): void {
         }
       }
     } else if (qaMode === 'infinite') {
-      const qaApi = (window as unknown as Record<string, {
-        maxRegularAndTriggerLevelUp: () => void;
-      }>).__PRISM_QA__;
+      const qaApi = (window as unknown as Record<string, { maxRegularAndTriggerLevelUp: () => void }>)
+        .__PRISM_QA__;
       window.setTimeout(() => qaApi.maxRegularAndTriggerLevelUp(), 180);
     }
   }
 
-  // Main Animation Loop (zero allocations per frame)
+  // ==================== Main Animation Loop (Zero Per-Frame Allocations) ====================
   let lastTime = performance.now();
   function frame(now: number): void {
     const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) * 0.001));
@@ -1614,12 +2535,16 @@ function main(): void {
       input.mouseWorldY = sim.camY + (input.mouseScreenY - viewportH * 0.5) / effZoom;
     }
 
+    // Sync audio beat phase into simulation & renderer
+    sim.musicBeatPhase = audio.getBeatPhase();
+
     sim.step(dt, input);
     input.dashPressed = false;
     input.overdrivePressed = false;
+    input.primaryActionPressed = false;
 
     renderer.render(sim, currentTheme, input);
-    hud.update(sim.getHudSnapshot(), dt);
+    hud.update(sim.getHudSnapshot(), dt, sim.getExtendedHudState());
 
     requestAnimationFrame(frame);
   }

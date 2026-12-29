@@ -1,6 +1,6 @@
 /**
- * Challenge Protocols (极限挑战协议), Wave Anomalies (战场异象事件),
- * and Unlockable Interceptor Hulls (4 款战舰机体) for 《棱镜狂潮 · Prism Surge》.
+ * Challenge Protocols (10 项极限挑战协议), Wave Anomalies (8 种战场异象事件),
+ * Primary Weapon Mods (3 套出击前主炮核心模组), and Unlockable Interceptor Hulls (7 架差异化战舰).
  *
  * Pure data + deterministic helpers + localStorage persistence.
  */
@@ -11,7 +11,11 @@ export type ChallengeId =
   | 'bulletStorm'
   | 'bossRush'
   | 'anomalySurge'
-  | 'hyperTempo';
+  | 'hyperTempo'
+  | 'eliteSwarm'
+  | 'fragileHull'
+  | 'riftSurge'
+  | 'ironDraft';
 
 export type DifficultyTierKey = 'normal' | 'high' | 'extreme' | 'inferno';
 export type DifficultyTierLabel = '常规' | '高危' | '绝境' | '超维炼狱';
@@ -47,6 +51,16 @@ export interface ChallengeModifiers {
   readonly tempoMult: number;
   readonly alwaysAnomaly: boolean;
   readonly anomalyRewardMult: number;
+  // New protocol modifiers (v0.6)
+  readonly eliteSpawnMult: number;
+  readonly incomingDamageMult: number;
+  readonly hitInvulnMult: number;
+  readonly overdriveDamageReduceBonus: number;
+  readonly riftPortalCount: number;
+  readonly upgradeChoiceDelta: number;
+  readonly levelUpHealRatio: number;
+  readonly xpBonusMult: number;
+  // Aggregates
   readonly shardBonusMult: number;
   readonly activeCount: number;
   readonly difficultyTierKey: DifficultyTierKey;
@@ -64,10 +78,10 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     badgeText: '潮晶 +20%',
     summary: '敌群密度 {+55%}，刷新加速 {+30%}，[潮晶] 收益 {+20%}',
     effectLines: [
-      '战区敌群目标密度提升 {+55%}，刷怪速率提升 {+30%}',
-      '高密度敌潮更易触发 [连锁] 与范围清场，[潮晶] 结算 {+20%}',
+      '战区敌群密度提高 {+55%}，出怪速率提高 {+30%}',
+      '更密集的阵型利于触发 [传染] 与连环清场，结算 [潮晶] {+20%}',
     ],
-    flavor: '全频警报拉满，几何敌潮如海啸般涌入视界。',
+    flavor: '边界闸门全开，敌群按满编压进视界。',
   },
   {
     id: 'glassCannon',
@@ -79,10 +93,10 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     badgeText: '潮晶 +25%',
     summary: '[生命上限] {-40%}，[全伤害] 与 [暴击伤害] {+45%}，[潮晶] 收益 {+25%}',
     effectLines: [
-      '卸载冗余护板：[生命上限] 降至 {60%}',
-      '极限武器解限：[全伤害] 与 [暴击伤害] 同步 {+45%}，[潮晶] {+25%}',
+      '拆除附加装甲：[生命上限] 降至 {60%}',
+      '解除武器功率限制：[全伤害] 与 [暴击伤害] 同步 {+45%}，[潮晶] {+25%}',
     ],
-    flavor: '以刀尖起舞换取毁灭级火力，容错压缩到极致。',
+    flavor: '卸掉厚甲换主炮过载，失误一次就会拉响船体警报。',
   },
   {
     id: 'bulletStorm',
@@ -92,12 +106,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     accentColor: '#c85bff',
     shardBonus: 0.25,
     badgeText: '潮晶 +25%',
-    summary: '敌弹速度 {+22%}、密度 {+35%}，擦弹与击破弹幕充能 {×1.8}，[潮晶] 收益 {+25%}',
+    summary: '敌弹速度 {+22%}、密度 {+35%}，擦弹与清弹充能 {×1.8}，[潮晶] 收益 {+25%}',
     effectLines: [
-      '敌方弹幕飞行速度 {+22%}、齐射密度 {+35%}',
-      '贴身擦弹与击破弹幕获得 {×1.8} [过载] 充能，[潮晶] {+25%}',
+      '敌方弹幕弹速提高 {+22%}，齐射密度提高 {+35%}',
+      '贴身擦弹与击毁敌弹获得 {×1.8} [过载] 充能，[潮晶] {+25%}',
     ],
-    flavor: '弹雨织成光网，唯有精准走位与高频过载方能破局。',
+    flavor: '密集弹墙几乎封死直航线，反手靠擦弹能把过载槽拉满。',
   },
   {
     id: 'bossRush',
@@ -109,10 +123,10 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     badgeText: '潮晶 +35%',
     summary: '每 {2} 波降临首领且 [护盾] {+1} 段，首领 [潮晶] 掉落 {×1.5}，总收益 {+35%}',
     effectLines: [
-      '首领降临周期缩短至每 {2} 波一次，额外附加 {+1} 段 [护盾]',
+      '首领间隔压缩至每 {2} 波一次，出场附加 {+1} 段 [护盾]',
       '击破首领掉落 [潮晶] 提升 {×1.5}，整局 [潮晶] 结算 {+35%}',
     ],
-    flavor: '巨核领主接踵而至，专为猎杀巨构而设的巅峰协议。',
+    flavor: '清理杂兵的空窗被砍掉一半，巨核领主轮番进场。',
   },
   {
     id: 'anomalySurge',
@@ -122,12 +136,12 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     accentColor: '#38e8ff',
     shardBonus: 0.2,
     badgeText: '潮晶 +20%',
-    summary: '每波必触发随机战场异象，异象奖励 {+30%}，[潮晶] 收益 {+20%}',
+    summary: '每波必激活随机战场异象，异象奖励 {+30%}，[潮晶] 收益 {+20%}',
     effectLines: [
-      '每波开场必定激活 1 项随机战场异象，战局瞬息万变',
-      '异象额外掉落与增益奖励 {+30%}，[潮晶] 结算 {+20%}',
+      '每波开场强制触发 1 项空间异象，打法需要随波次临场切换',
+      '异象掉落与增益倍率提高 {+30%}，[潮晶] 结算 {+20%}',
     ],
-    flavor: '空间折射率失控，磁暴、引力与秘宝巨晶轮番降临。',
+    flavor: '本星域折射场彻底失稳，没有哪一波按常规剧本推进。',
   },
   {
     id: 'hyperTempo',
@@ -137,12 +151,72 @@ export const CHALLENGE_PROTOCOLS: readonly ChallengeProtocolDef[] = [
     accentColor: '#36f2b4',
     shardBonus: 0.2,
     badgeText: '潮晶 +20%',
-    summary: '敌我 [移速] 与攻速同步 {+25%}，超高速节奏，[潮晶] 收益 {+20%}',
+    summary: '敌我 [移速] 与攻速同步 {+25%}，快节奏交火，[潮晶] 收益 {+20%}',
     effectLines: [
-      '全域时间流速加速：敌我 [移速] 与 [射速] 同步 {+25%}',
-      '肾上腺素狂飙的超频节奏，[潮晶] 结算 {+20%}',
+      '全场时间流速上调：敌我 [移速] 与 [射速] 同时提高 {+25%}',
+      '交火窗口大幅缩短，[潮晶] 结算 {+20%}',
     ],
-    flavor: '时空压缩至临界点，一切交火在电光火石间决出胜负。',
+    flavor: '时钟校准偏移，所有突刺、射击与闪避都在加倍运转。',
+  },
+  {
+    id: 'eliteSwarm',
+    name: '精英高压',
+    enName: 'ELITE PRESSURE',
+    glyph: '⬡',
+    accentColor: '#fb7185',
+    shardBonus: 0.25,
+    badgeText: '潮晶 +25%',
+    summary: '高危几何体与精英刷出比例 {+65%}，[经验] 获取 {+15%}，[潮晶] 收益 {+25%}',
+    effectLines: [
+      '狙击、圣盾、布雷与跃迁等高危单位刷新率提升 {+65%}',
+      '击破精英获得更多星尘与 {+15%} [经验]，[潮晶] 结算 {+25%}',
+    ],
+    flavor: '先锋方阵退居二线，特种几何构体直接接管前排。',
+  },
+  {
+    id: 'fragileHull',
+    name: '脆甲协议',
+    enName: 'FRAGILE HULL',
+    glyph: '◈',
+    accentColor: '#f43f5e',
+    shardBonus: 0.25,
+    badgeText: '潮晶 +25%',
+    summary: '所受伤害 {+40%} 且受击无敌缩短 {25%}，[过载] 期间减伤 {+20%}，[潮晶] 收益 {+25%}',
+    effectLines: [
+      '船体承受全部碰撞与弹幕伤害提升 {+40%}，受击无敌窗口 {-25%}',
+      '激活 [过载] 期间获得额外 {+20%} 减伤，[潮晶] 结算 {+25%}',
+    ],
+    flavor: '外装甲微裂未修，挨擦伤就会触发连锁破损。',
+  },
+  {
+    id: 'riftSurge',
+    name: '裂隙涌动',
+    enName: 'RIFT SURGE',
+    glyph: '◉',
+    accentColor: '#a855f7',
+    shardBonus: 0.3,
+    badgeText: '潮晶 +30%',
+    summary: '每波开启 {2 处} 空间裂隙持续涌怪并喷射弹环，摧毁裂隙掉 [潮晶]，总收益 {+30%}',
+    effectLines: [
+      '每波战场外环生成 {2 座} 空间裂隙，定时释放快攻潮与环形弹幕',
+      '主动转火拆毁裂隙可截断增援并额外收获 [潮晶]，总结算 {+30%}',
+    ],
+    flavor: '空间撕口不肯闭合，拖得越久，侧面涌出的敌机就越厚。',
+  },
+  {
+    id: 'ironDraft',
+    name: '精简构筑',
+    enName: 'IRON DRAFT',
+    glyph: '⊟',
+    accentColor: '#60a5fa',
+    shardBonus: 0.25,
+    badgeText: '潮晶 +25%',
+    summary: '升级可选 [协议] {-1}（最低 {2} 选 1），升级附加 {10%} [生命回复]，[潮晶] 收益 {+25%}',
+    effectLines: [
+      '补给链路受限，每次升级候选 [协议] 数量减少 {1 项}',
+      '作为补偿，每次升级额外回复 {10%} 最大生命并提高 [潮晶] 结算 {+25%}',
+    ],
+    flavor: '战地仓位紧缩，手里抓到什么配件就得靠什么打穿。',
   },
 ];
 
@@ -184,6 +258,14 @@ export function computeChallengeModifiers(
   let tempoMult = 1;
   let alwaysAnomaly = false;
   let anomalyRewardMult = 1;
+  let eliteSpawnMult = 1;
+  let incomingDamageMult = 1;
+  let hitInvulnMult = 1;
+  let overdriveDamageReduceBonus = 0;
+  let riftPortalCount = 0;
+  let upgradeChoiceDelta = 0;
+  let levelUpHealRatio = 0;
+  let xpBonusMult = 1;
   let shardBonusSum = 0;
 
   if (unique.has('doubleSwarm')) {
@@ -218,6 +300,26 @@ export function computeChallengeModifiers(
     tempoMult = 1.25;
     shardBonusSum += CHALLENGE_PROTOCOL_MAP.hyperTempo.shardBonus;
   }
+  if (unique.has('eliteSwarm')) {
+    eliteSpawnMult = 1.65;
+    xpBonusMult = Number((xpBonusMult * 1.15).toFixed(4));
+    shardBonusSum += CHALLENGE_PROTOCOL_MAP.eliteSwarm.shardBonus;
+  }
+  if (unique.has('fragileHull')) {
+    incomingDamageMult = 1.4;
+    hitInvulnMult = 0.75;
+    overdriveDamageReduceBonus = 0.2;
+    shardBonusSum += CHALLENGE_PROTOCOL_MAP.fragileHull.shardBonus;
+  }
+  if (unique.has('riftSurge')) {
+    riftPortalCount = 2;
+    shardBonusSum += CHALLENGE_PROTOCOL_MAP.riftSurge.shardBonus;
+  }
+  if (unique.has('ironDraft')) {
+    upgradeChoiceDelta = -1;
+    levelUpHealRatio = 0.1;
+    shardBonusSum += CHALLENGE_PROTOCOL_MAP.ironDraft.shardBonus;
+  }
 
   const activeCount = unique.size;
   let difficultyTierKey: DifficultyTierKey = 'normal';
@@ -249,6 +351,14 @@ export function computeChallengeModifiers(
     tempoMult,
     alwaysAnomaly,
     anomalyRewardMult,
+    eliteSpawnMult,
+    incomingDamageMult,
+    hitInvulnMult,
+    overdriveDamageReduceBonus,
+    riftPortalCount,
+    upgradeChoiceDelta,
+    levelUpHealRatio,
+    xpBonusMult,
     shardBonusMult: Number((1 + shardBonusSum).toFixed(2)),
     activeCount,
     difficultyTierKey,
@@ -256,14 +366,20 @@ export function computeChallengeModifiers(
   };
 }
 
-/* ==================== Wave Anomalies (战场异象事件) ==================== */
+/* ==================== Wave Anomalies (8 种战场异象事件) ==================== */
 
 export type AnomalyId =
   | 'magStorm'
   | 'gravWarp'
   | 'prismRefract'
   | 'treasureCrystal'
-  | 'hyperRush';
+  | 'hyperRush'
+  | 'prismMaze'
+  | 'crimsonFrenzy'
+  | 'orbitalDrop';
+
+/** Alias kept for ergonomics in downstream modules. */
+export type WaveAnomalyId = AnomalyId;
 
 export interface WaveAnomalyEffects {
   readonly overdriveChargeMult: number;
@@ -278,6 +394,17 @@ export interface WaveAnomalyEffects {
   readonly crystalXpBurstMult: number;
   readonly waveTempoMult: number;
   readonly playerTempoMult: number;
+  // New anomaly mechanics (v0.6)
+  readonly spawnPrismPillars: boolean;
+  readonly prismPillarCount: number;
+  readonly prismWallRefractDmgBonus: number;
+  readonly enemyFrenzySpeedMult: number;
+  readonly enemyFrenzySpawnMult: number;
+  readonly playerDamageMult: number;
+  readonly bonusCritChance: number;
+  readonly xpAndDustMult: number;
+  readonly orbitalDropIntervalSec: number;
+  readonly extraBeacons: number;
 }
 
 export interface WaveAnomalyDef {
@@ -292,6 +419,7 @@ export interface WaveAnomalyDef {
   readonly summary: string;
   /** Plain-text description suitable for in-game HUD banners. */
   readonly plainSummary: string;
+  readonly counterTip: string;
   readonly effects: WaveAnomalyEffects;
 }
 
@@ -308,6 +436,16 @@ const DEFAULT_ANOMALY_EFFECTS: WaveAnomalyEffects = {
   crystalXpBurstMult: 1,
   waveTempoMult: 1,
   playerTempoMult: 1,
+  spawnPrismPillars: false,
+  prismPillarCount: 0,
+  prismWallRefractDmgBonus: 0,
+  enemyFrenzySpeedMult: 1,
+  enemyFrenzySpawnMult: 1,
+  playerDamageMult: 1,
+  bonusCritChance: 0,
+  xpAndDustMult: 1,
+  orbitalDropIntervalSec: 0,
+  extraBeacons: 0,
 };
 
 export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
@@ -318,9 +456,10 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     glyph: '⚡',
     accentColor: '#38e8ff',
     accentRgba: [0.22, 0.91, 1.0, 1.0],
-    bannerTitle: '战场异象 · 磁暴过载',
+    bannerTitle: '战场异象：磁暴过载',
     summary: '[过载] 充能速率 {×1.8}，[电弧] [连锁] 弹跳额外 {+2}',
-    plainSummary: '过载充能速率 ×1.8 · 电弧链跳额外 +2',
+    plainSummary: '过载充能 ×1.8，电弧弹跳 +2',
+    counterTip: '大胆贴身擦弹与连击，过载能量会比常规波次快近一倍蓄满。',
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       overdriveChargeMult: 1.8,
@@ -334,9 +473,10 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     glyph: '◎',
     accentColor: '#b96bff',
     accentRgba: [0.73, 0.42, 1.0, 1.0],
-    bannerTitle: '战场异象 · 引力畸变',
-    summary: '空间涟漪频发，[引力] 聚怪牵引与 [爆破] [范围] {+30%}',
-    plainSummary: '空间涟漪频发 · 聚怪牵引与范围爆炸半径 +30%',
+    bannerTitle: '战场异象：引力畸变',
+    summary: '空间涟漪频发，[引力] 牵引半径与 [爆破] [范围] {+30%}',
+    plainSummary: '空间涟漪频发，聚怪牵引与爆破范围 +30%',
+    counterTip: '拉扯成团后集中引爆黑洞、重炮或牵引雷，清场效率极高。',
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       rippleFreqMult: 1.85,
@@ -351,9 +491,10 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     glyph: '◈',
     accentColor: '#ff52c8',
     accentRgba: [1.0, 0.32, 0.78, 1.0],
-    bannerTitle: '战场异象 · 棱镜折光',
-    summary: '玩家弹道额外分裂 [折射]，[暴击率] [爆星] 触发率 {+25%}',
-    plainSummary: '主炮弹道额外分裂折射 · 暴击星爆触发率 +25%',
+    bannerTitle: '战场异象：棱镜折光',
+    summary: '主炮弹道额外分裂 [折射]，[暴击率] [爆星] 触发率 {+25%}',
+    plainSummary: '主炮额外折射分裂，暴击爆星触发率 +25%',
+    counterTip: '瞄准前排大型目标打出折射散片，可以顺带刮死后排狙击手。',
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       splitProjectileBonus: 1,
@@ -367,9 +508,10 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     glyph: '❖',
     accentColor: '#ffd166',
     accentRgba: [1.0, 0.82, 0.4, 1.0],
-    bannerTitle: '战场异象 · 秘宝巨晶降临',
-    summary: '降临金色「棱镜秘宝巨晶」，限时击破掉落大量 [潮晶] 与 [经验] 爆发',
-    plainSummary: '击破金色棱镜秘宝巨晶 · 赢取大量潮晶与额外经验爆发',
+    bannerTitle: '战场异象：秘宝巨晶',
+    summary: '战区降临金色秘宝巨晶，限时击破收获大量 [潮晶] 与 {×1.6} [经验] 爆发',
+    plainSummary: '击破金色秘宝巨晶，赢取额外潮晶与 ×1.6 经验爆发',
+    counterTip: '发现金色标靶立刻转火压血，留一次过载可在它逃逸前收掉。',
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       spawnTreasureCrystal: true,
@@ -384,16 +526,76 @@ export const WAVE_ANOMALIES: readonly WaveAnomalyDef[] = [
     glyph: '»',
     accentColor: '#36f2b4',
     accentRgba: [0.21, 0.95, 0.71, 1.0],
-    bannerTitle: '战场异象 · 时间跃迁',
-    summary: '波次推进与 [移速] / [射速] 同步大幅提速，极限光潮割草',
-    plainSummary: '波次推进与移动/攻速双倍提速 · 体验极限光潮割草',
+    bannerTitle: '战场异象：时间跃迁',
+    summary: '波次推进速度 {×1.65}，战舰 [移速] 与 [射速] 同步提高 {+45%}',
+    plainSummary: '波次推进 ×1.65，战舰移速与射速 +45%',
+    counterTip: '利用机动红利绕外圈拉满连击，快速滚起本波经验雪球。',
     effects: {
       ...DEFAULT_ANOMALY_EFFECTS,
       waveTempoMult: 1.65,
       playerTempoMult: 1.45,
     },
   },
+  {
+    id: 'prismMaze',
+    name: '棱柱迷阵',
+    enName: 'PRISM LABYRINTH',
+    glyph: '⬨',
+    accentColor: '#7dd3fc',
+    accentRgba: [0.49, 0.83, 0.99, 1.0],
+    bannerTitle: '战场异象：棱柱迷阵',
+    summary: '场内升起 {4 座} 折光棱柱，遮挡敌方直线弹幕并令我方穿柱弹道 [折射] 增伤 {+25%}',
+    plainSummary: '场内升起 4 座折光棱柱，遮挡敌弹并折射增伤我方主炮 +25%',
+    counterTip: '卡在棱柱斜后方对射，既能挡掉狙击线，又能白嫖折射分裂伤害。',
+    effects: {
+      ...DEFAULT_ANOMALY_EFFECTS,
+      spawnPrismPillars: true,
+      prismPillarCount: 4,
+      prismWallRefractDmgBonus: 0.25,
+      splitProjectileBonus: 1,
+    },
+  },
+  {
+    id: 'crimsonFrenzy',
+    name: '赤潮狂热',
+    enName: 'CRIMSON FRENZY',
+    glyph: '✹',
+    accentColor: '#ff4757',
+    accentRgba: [1.0, 0.28, 0.34, 1.0],
+    bannerTitle: '战场异象：赤潮狂热',
+    summary: '敌群移速与刷怪 {+28%}，战舰获 [全伤害] {+35%}、[暴击率] {+15%} 与 {+40%} [经验] 碎屑',
+    plainSummary: '敌潮移速与刷新 +28%，我方全伤 +35%、暴击 +15%、经验碎屑 +40%',
+    counterTip: '高风险高回报波次，切忌站桩对换，保持外圈风筝把伤害红利吃满。',
+    effects: {
+      ...DEFAULT_ANOMALY_EFFECTS,
+      enemyFrenzySpeedMult: 1.28,
+      enemyFrenzySpawnMult: 1.28,
+      playerDamageMult: 1.35,
+      bonusCritChance: 0.15,
+      xpAndDustMult: 1.4,
+    },
+  },
+  {
+    id: 'orbitalDrop',
+    name: '轨道空投雨',
+    enName: 'ORBITAL SUPPLY RAIN',
+    glyph: '▼',
+    accentColor: '#4ade80',
+    accentRgba: [0.29, 0.87, 0.5, 1.0],
+    bannerTitle: '战场异象：轨道空投雨',
+    summary: '星港每 {9 秒} 空投补给舱与战术信标，额外提供 {+2 座} 战区信标与 {+25%} 碎屑收益',
+    plainSummary: '每 9 秒空投补给舱，额外刷出 2 座战术信标与 +25% 星尘碎屑',
+    counterTip: '顺着绿色落点指引抢占信标与拆补给舱，是残血翻盘和屯星尘的绝佳波次。',
+    effects: {
+      ...DEFAULT_ANOMALY_EFFECTS,
+      orbitalDropIntervalSec: 9,
+      extraBeacons: 2,
+      xpAndDustMult: 1.25,
+    },
+  },
 ];
+
+export const ALL_ANOMALY_IDS: readonly AnomalyId[] = WAVE_ANOMALIES.map((a) => a.id);
 
 export const WAVE_ANOMALY_MAP: Record<AnomalyId, WaveAnomalyDef> = Object.fromEntries(
   WAVE_ANOMALIES.map((a) => [a.id, a]),
@@ -428,9 +630,132 @@ export function pickWaveAnomaly(wave: number, seed: number): WaveAnomalyDef {
   return WAVE_ANOMALIES[idx];
 }
 
-/* ==================== Unlockable Interceptor Hulls (4 款战舰机体) ==================== */
+/* ==================== Primary Weapon Core Mods (3 套出击前主炮模组) ==================== */
 
-export type HullId = 'prism01' | 'auroraX' | 'heliosV' | 'hyperOmega';
+export type WeaponModId = 'calibrated' | 'scatter' | 'rail';
+
+export interface WeaponModStats {
+  readonly damageMult: number;
+  readonly fireRateMult: number;
+  readonly bulletSpeedMult: number;
+  readonly extraProjectiles: number;
+  readonly spreadRadBonus: number;
+  readonly pierceBonus: number;
+  readonly critChanceBonus: number;
+}
+
+export interface WeaponModDef {
+  readonly id: WeaponModId;
+  readonly name: string;
+  readonly code: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly summary: string;
+  readonly effectLines: readonly string[];
+  readonly stats: WeaponModStats;
+}
+
+export const WEAPON_MODS: readonly WeaponModDef[] = [
+  {
+    id: 'calibrated',
+    name: '标准校准',
+    code: 'MOD-STD',
+    glyph: '◈',
+    accentColor: '#38e8ff',
+    summary: '[射速] {+5%}，[弹速] {+8%}，[暴击率] {+5%}，无任何惩罚',
+    effectLines: [
+      '军规稳压输出：[射速] {+5%}、[弹速] {+8%}、[暴击率] {+5%}',
+      '弹道收束干净，适配所有机体与长短程构筑',
+    ],
+    stats: {
+      damageMult: 1,
+      fireRateMult: 1.05,
+      bulletSpeedMult: 1.08,
+      extraProjectiles: 0,
+      spreadRadBonus: 0,
+      pierceBonus: 0,
+      critChanceBonus: 0.05,
+    },
+  },
+  {
+    id: 'scatter',
+    name: '棱镜散射阵列',
+    code: 'MOD-SCT',
+    glyph: '⫸',
+    accentColor: '#ff9f43',
+    summary: '主炮 [齐射] {+2 束}、[射速] {+8%}，单发 [伤害] {-22%} 且扇面更广',
+    effectLines: [
+      '膛口加装分束棱镜：主炮齐射 {+2 束}，[射速] {+8%}',
+      '单发 [伤害] 调整为 {78%}，近中距清潮与触发命中特效极快',
+    ],
+    stats: {
+      damageMult: 0.78,
+      fireRateMult: 1.08,
+      bulletSpeedMult: 0.95,
+      extraProjectiles: 2,
+      spreadRadBonus: 0.24,
+      pierceBonus: 0,
+      critChanceBonus: 0,
+    },
+  },
+  {
+    id: 'rail',
+    name: '穿透超载膛线',
+    code: 'MOD-RAIL',
+    glyph: '↣',
+    accentColor: '#c084fc',
+    summary: '[贯穿] {+3}、单发 [伤害] {+38%}、[弹速] {+45%}，[射速] {-24%}',
+    effectLines: [
+      '超导加速轨改装：主炮 [贯穿] {+3}、[伤害] {+38%}、[弹速] {+45%}、[暴击率] {+8%}',
+      '充能循环拉长导致 [射速] {-24%}，专克重甲纵列与首领盾层',
+    ],
+    stats: {
+      damageMult: 1.38,
+      fireRateMult: 0.76,
+      bulletSpeedMult: 1.45,
+      extraProjectiles: 0,
+      spreadRadBonus: -0.06,
+      pierceBonus: 3,
+      critChanceBonus: 0.08,
+    },
+  },
+];
+
+export const ALL_WEAPON_MOD_IDS: readonly WeaponModId[] = WEAPON_MODS.map((m) => m.id);
+
+export const WEAPON_MOD_MAP: Record<WeaponModId, WeaponModDef> = Object.fromEntries(
+  WEAPON_MODS.map((m) => [m.id, m]),
+) as Record<WeaponModId, WeaponModDef>;
+
+const VALID_WEAPON_MOD_SET = new Set<string>(ALL_WEAPON_MOD_IDS);
+
+export function isWeaponModId(value: unknown): value is WeaponModId {
+  return typeof value === 'string' && VALID_WEAPON_MOD_SET.has(value);
+}
+
+export function getWeaponModDef(id: WeaponModId): WeaponModDef {
+  return WEAPON_MOD_MAP[id] ?? WEAPON_MOD_MAP.calibrated;
+}
+
+/* ==================== Unlockable Interceptor Hulls (7 款战舰机体) ==================== */
+
+export type HullId =
+  | 'prism01'
+  | 'auroraX'
+  | 'heliosV'
+  | 'hyperOmega'
+  | 'valkyrieS'
+  | 'chronosK'
+  | 'reaperV';
+
+export type PrimaryWeaponKind =
+  | 'needle'
+  | 'shotgun'
+  | 'cannon'
+  | 'beam'
+  | 'carrier'
+  | 'chakram'
+  | 'scythe';
 
 export type HullMilestoneKind = 'kills' | 'wave' | 'bosses';
 
@@ -452,6 +777,16 @@ export interface HullCombatStats {
   readonly splitProjectileBonus: number;
   readonly dashAuroraRipple: boolean;
   readonly innatePrismWave: boolean;
+  // Extended differentiation stats (v0.6)
+  readonly fireRateMult: number;
+  readonly critChanceBonus: number;
+  readonly baseDroneCount: number;
+  readonly droneDamageMult: number;
+  readonly chakramReturnDamageMult: number;
+  readonly dashReflectBullets: boolean;
+  readonly lowHpBerserkMaxBonus: number;
+  readonly executeShieldGain: number;
+  readonly weaponRangeMult: number;
 }
 
 export interface HullRatingBars {
@@ -467,6 +802,9 @@ export interface InterceptorHullDef {
   readonly code: string;
   readonly displayName: string;
   readonly roleTag: string;
+  readonly weaponArchetype: PrimaryWeaponKind;
+  readonly weaponName: string;
+  readonly signatureTag: string;
   readonly glyph: string;
   readonly accentColor: string;
   readonly secondaryColor: string;
@@ -503,28 +841,46 @@ const BASE_HULL_STATS: HullCombatStats = {
   splitProjectileBonus: 0,
   dashAuroraRipple: false,
   innatePrismWave: false,
+  fireRateMult: 1,
+  critChanceBonus: 0,
+  baseDroneCount: 0,
+  droneDamageMult: 1,
+  chakramReturnDamageMult: 1,
+  dashReflectBullets: false,
+  lowHpBerserkMaxBonus: 0,
+  executeShieldGain: 0,
+  weaponRangeMult: 1,
 };
+
+function buildUnlockHint(milestone: HullMilestoneSpec | null, shardCost: number): string {
+  if (!milestone && shardCost <= 0) return '初始默认解锁';
+  if (!milestone) return `消耗 ${shardCost} 潮晶解锁`;
+  return `${milestone.label}，或消耗 ${shardCost} 潮晶`;
+}
 
 export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
   {
     id: 'prism01',
     name: '棱镜截击艇',
     code: 'PRISM-01',
-    displayName: '棱镜截击艇 · PRISM-01',
+    displayName: '棱镜截击艇 PRISM-01',
     roleTag: '全能均衡',
+    weaponArchetype: 'needle',
+    weaponName: '双联折光针炮',
+    signatureTag: '稳定直航与均衡泛用',
     glyph: '◈',
     accentColor: '#20e3d0',
     secondaryColor: '#d8ff3c',
     defaultUnlocked: true,
     shardCost: 0,
     milestone: null,
-    unlockHint: '初始默认解锁',
-    summary: '全属性均衡（主炮 / 机动 / 护盾均衡），适配任意构筑流派',
+    unlockHint: buildUnlockHint(null, 0),
+    summary: '搭载双联折光针炮，火力、机动与护甲均衡无短板，适配任意构筑路线',
     traitLines: [
-      '标准折光主炮与均衡机动推进，零短板稳定突围',
-      '适配全部 [协议] 构筑路线，新手与冲榜皆宜',
+      '标准折光针炮点射稳定，[射速] 与弹道收束表现均衡',
+      '可无缝切入全部 7 大流派，适合熟悉波次与冲刺节奏',
     ],
-    flavor: '星港量产型主力棱镜截击艇，响应敏捷、泛用性极佳。',
+    flavor: '星港主力制式艇，零件在任何前哨船坞都能现场拼装。',
     stats: { ...BASE_HULL_STATS },
     ratings: {
       firepower: 72,
@@ -537,8 +893,11 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     id: 'auroraX',
     name: '极光幽影',
     code: 'AURORA-X',
-    displayName: '极光幽影 · AURORA-X',
-    roleTag: '极速残影',
+    displayName: '极光幽影 AURORA-X',
+    roleTag: '高速霰射',
+    weaponArchetype: 'shotgun',
+    weaponName: '棱镜霰射光针',
+    signatureTag: '冲刺残影与近距爆发',
     glyph: '»',
     accentColor: '#38e8ff',
     secondaryColor: '#b96bff',
@@ -547,25 +906,28 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     milestone: {
       kind: 'kills',
       target: 300,
-      label: '累计击破 ≥ 300 敌机',
+      label: '累计击破 300 敌机',
     },
-    unlockHint: '累计击破 ≥ 300 敌机 或 消耗 80 潮晶',
-    summary: '[移速] {+18%}，[冲刺冷却] {-30%}，[冲刺] 释放极光残影与空间涟漪',
+    unlockHint: buildUnlockHint({ kind: 'kills', target: 300, label: '累计击破 300 敌机' }, 120),
+    summary: '装备近距扇形霰射针炮，[移速] {+18%}，[冲刺冷却] {-30%}，[冲刺] 释放极光残影震波',
     traitLines: [
-      '[移速] {+18%} · [冲刺冷却] {-30%}，穿梭弹雨如履平地',
-      '每次 [冲刺] 留下极光残影并扩散空间涟漪，击碎沿途敌群',
+      '主炮改配高频棱镜霰射阵列，贴脸一轮即可扫穿脆皮前排',
+      '[移速] {+18%}、[冲刺冷却] {-30%}，每次 [冲刺] 留下极光残影震碎路径敌群',
     ],
-    flavor: '双翼折光刃切裂空间，在敌潮缝隙间织出幽蓝航迹。',
+    flavor: '侦察中队的拆甲特化改型，靠冲刺窗卡进敌群盲区贴脸开火。',
     stats: {
       ...BASE_HULL_STATS,
       moveSpeedMult: 1.18,
       dashCooldownMult: 0.7,
+      fireRateMult: 1.08,
+      critChanceBonus: 0.06,
+      weaponRangeMult: 0.86,
       dashAuroraRipple: true,
     },
     ratings: {
-      firepower: 74,
+      firepower: 78,
       mobility: 98,
-      armor: 64,
+      armor: 62,
       resonance: 82,
     },
   },
@@ -573,8 +935,11 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     id: 'heliosV',
     name: '炽阳重炮',
     code: 'HELIOS-V',
-    displayName: '炽阳重炮 · HELIOS-V',
-    roleTag: '重甲轰击',
+    displayName: '炽阳重炮 HELIOS-V',
+    roleTag: '重甲炮击',
+    weaponArchetype: 'cannon',
+    weaponName: '恒星重脉冲炮',
+    signatureTag: '高伤贯穿与范围扩张',
     glyph: '✹',
     accentColor: '#ff8a3d',
     secondaryColor: '#ffd166',
@@ -585,23 +950,26 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       target: 6,
       label: '抵达第 6 波',
     },
-    unlockHint: '抵达第 6 波 或 消耗 140 潮晶',
-    summary: '[生命上限] {+35}，主炮 [伤害] {+25%}、[贯穿] {+1}，光束与 [爆破] [范围] {+20%}',
+    unlockHint: buildUnlockHint({ kind: 'wave', target: 6, label: '抵达第 6 波' }, 240),
+    summary: '搭载重型脉冲主炮，[生命上限] {+35}，[伤害] {+25%}、[贯穿] {+1}，[爆破] 与光束 [范围] {+20%}',
     traitLines: [
-      '[生命上限] {+35} · [重炮] 强化主炮 [伤害] {+25%} 与 [贯穿] {+1}',
-      '全 [激光] 光束与 [爆破] 爆炸 [范围] 扩大 {+20%}',
+      '主炮改为慢速高伤恒星炮弹，命中附带小型震爆并 [贯穿] {+1} 名目标',
+      '[生命上限] {+35}，全 [激光] 与 [爆破] [范围] 扩大 {+20%}',
     ],
-    flavor: '搭载恒星熔核炮台的突击舰，以绝对火力正面碾碎潮壁。',
+    flavor: '把护卫舰主炮硬塞进突击艇龙骨，牺牲转向换正面碾压。',
     stats: {
       ...BASE_HULL_STATS,
       maxHpBonus: 35,
+      moveSpeedMult: 0.94,
       damageMult: 1.25,
+      fireRateMult: 0.88,
       pierceBonus: 1,
       aoeRadiusMult: 1.2,
+      weaponRangeMult: 1.15,
     },
     ratings: {
       firepower: 96,
-      mobility: 62,
+      mobility: 60,
       armor: 96,
       resonance: 78,
     },
@@ -610,8 +978,11 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     id: 'hyperOmega',
     name: '超维星核',
     code: 'HYPER-Ω',
-    displayName: '超维星核 · HYPER-Ω',
-    roleTag: '高频共振',
+    displayName: '超维星核 HYPER-Ω',
+    roleTag: '聚焦射线',
+    weaponArchetype: 'beam',
+    weaponName: '共振聚焦射线',
+    signatureTag: '高频触发与折射波场',
     glyph: '✦',
     accentColor: '#ff52c8',
     secondaryColor: '#38e8ff',
@@ -622,13 +993,13 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       target: 3,
       label: '击败 3 位首领',
     },
-    unlockHint: '击败 3 位首领 或 消耗 220 潮晶',
-    summary: '[技能威力] 触发频率 {+22%}，[过载] 持续 {+35%}，自带高频光波动与棱镜 [折射]',
+    unlockHint: buildUnlockHint({ kind: 'bosses', target: 3, label: '击败 3 位首领' }, 380),
+    summary: '主炮发射瞬发共振射线，[技能威力] 触发频率 {+22%}，[过载] 持续 {+35%}，自带折射与光波动',
     traitLines: [
-      '全技能触发频率 {+22%} · [过载] 持续时间延长 {+35%}',
-      '内置高频光波动与额外棱镜 [折射]，满屏特技持续引爆',
+      '零弹道延迟共振射线直接贯通前排，主炮天然附带额外 {+1} 次 [折射]',
+      '全周期特技冷却加速 {+22%}，[过载] 持续延长 {+35%} 并释放内置光波动',
     ],
-    flavor: '源自奇点裂隙的实验体战舰，将所有能量折射为璀璨星暴。',
+    flavor: '拆自坠毁奇点监测站的实验舰，能量回路始终处于半谐振态。',
     stats: {
       ...BASE_HULL_STATS,
       skillTriggerRateMult: 1.22,
@@ -639,8 +1010,133 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     ratings: {
       firepower: 88,
       mobility: 84,
-      armor: 76,
+      armor: 74,
       resonance: 100,
+    },
+  },
+  {
+    id: 'valkyrieS',
+    name: '苍穹母舰',
+    code: 'VALKYRIE-S',
+    displayName: '苍穹母舰 VALKYRIE-S',
+    roleTag: '无人蜂群',
+    weaponArchetype: 'carrier',
+    weaponName: '蜂群指令发射架',
+    signatureTag: '自带 3 架截击机与召唤增幅',
+    glyph: '⛨',
+    accentColor: '#5eead4',
+    secondaryColor: '#38bdf8',
+    defaultUnlocked: false,
+    shardCost: 420,
+    milestone: {
+      kind: 'wave',
+      target: 10,
+      label: '抵达第 10 波',
+    },
+    unlockHint: buildUnlockHint({ kind: 'wave', target: 10, label: '抵达第 10 波' }, 420),
+    summary: '出击自带 {3 架} 自主截击无人机，[浮游机] 与哨塔伤害 {+35%}，主炮标记引导集火',
+    traitLines: [
+      '舰载机库常驻 {3 架} 伴飞无人机，无需拾取协议即可形成全向压制网',
+      '所有无人机、[浮游机] 与哨塔伤害提升 {+35%}，[生命上限] {+20}',
+    ],
+    flavor: '外环护航编队的轻型指挥艇，机师只负责走位与下达集火坐标。',
+    stats: {
+      ...BASE_HULL_STATS,
+      maxHpBonus: 20,
+      damageMult: 0.9,
+      skillTriggerRateMult: 1.12,
+      baseDroneCount: 3,
+      droneDamageMult: 1.35,
+    },
+    ratings: {
+      firepower: 84,
+      mobility: 74,
+      armor: 84,
+      resonance: 92,
+    },
+  },
+  {
+    id: 'chronosK',
+    name: '溯时织者',
+    code: 'CHRONOS-K',
+    displayName: '溯时织者 CHRONOS-K',
+    roleTag: '回旋反制',
+    weaponArchetype: 'chakram',
+    weaponName: '回旋光轮投射器',
+    signatureTag: '往返光轮与冲刺弹反',
+    glyph: '◔',
+    accentColor: '#818cf8',
+    secondaryColor: '#67e8f9',
+    defaultUnlocked: false,
+    shardCost: 520,
+    milestone: {
+      kind: 'bosses',
+      target: 6,
+      label: '击败 6 位首领',
+    },
+    unlockHint: buildUnlockHint({ kind: 'bosses', target: 6, label: '击败 6 位首领' }, 520),
+    summary: '主炮投掷往返切割的回旋光轮，返程 [伤害] {+45%}；[冲刺] 残影反伤并弹反近身敌弹',
+    traitLines: [
+      '回旋光轮沿弧线穿透并回收，返程切割附带 {+45%} 伤害与 {+2} [贯穿]',
+      '[冲刺冷却] {-20%}，[冲刺] 留滞时空残影将接触到的敌方光弹反射回敌阵',
+    ],
+    flavor: '搭载微型相移陀螺仪，每次闪避都会在原地切下一秒钟的残影。',
+    stats: {
+      ...BASE_HULL_STATS,
+      moveSpeedMult: 1.12,
+      dashCooldownMult: 0.8,
+      pierceBonus: 2,
+      chakramReturnDamageMult: 1.45,
+      dashReflectBullets: true,
+    },
+    ratings: {
+      firepower: 86,
+      mobility: 94,
+      armor: 68,
+      resonance: 90,
+    },
+  },
+  {
+    id: 'reaperV',
+    name: '绯红收割者',
+    code: 'REAPER-V',
+    displayName: '绯红收割者 REAPER-V',
+    roleTag: '近战狂战',
+    weaponArchetype: 'scythe',
+    weaponName: '绯红裂解刃波',
+    signatureTag: '低血增伤与处决回盾',
+    glyph: '☤',
+    accentColor: '#fb7185',
+    secondaryColor: '#facc15',
+    defaultUnlocked: false,
+    shardCost: 640,
+    milestone: {
+      kind: 'kills',
+      target: 4000,
+      label: '累计击破 4000 敌机',
+    },
+    unlockHint: buildUnlockHint({ kind: 'kills', target: 4000, label: '累计击破 4000 敌机' }, 640),
+    summary: '挥出近距大扇面裂解刃波，损失生命最高获 {+65%} [全伤害]，近距处决立刻回复 [护盾]',
+    traitLines: [
+      '近距弧形裂解刃波无视小体碰撞，自带 {+10%} [暴击率] 与大范围横扫',
+      '血量越低火力越凶（最高 {+65%} 增伤），近距击破敌机回复 {4 点} 临时 [护盾]',
+    ],
+    flavor: '废船厂黑市流出的近接猎杀机，只有顶着弹幕贴脸砍进阵心才能回盾续命。',
+    stats: {
+      ...BASE_HULL_STATS,
+      maxHpBonus: -10,
+      moveSpeedMult: 1.14,
+      damageMult: 1.12,
+      critChanceBonus: 0.1,
+      lowHpBerserkMaxBonus: 0.65,
+      executeShieldGain: 4,
+      weaponRangeMult: 0.72,
+    },
+    ratings: {
+      firepower: 98,
+      mobility: 90,
+      armor: 66,
+      resonance: 80,
     },
   },
 ];
@@ -708,6 +1204,7 @@ export function formatHullMilestoneProgress(
 const STORAGE_KEY_ACTIVE_CHALLENGES = 'tidebreaker_v05_active_challenges';
 const STORAGE_KEY_SELECTED_HULL = 'tidebreaker_v05_selected_hull';
 const STORAGE_KEY_UNLOCKED_HULLS = 'tidebreaker_v05_unlocked_hulls';
+const STORAGE_KEY_SELECTED_WEAPON_MOD = 'tidebreaker_v06_selected_weapon_mod';
 
 function normalizeChallengeList(ids: readonly unknown[]): ChallengeId[] {
   const seen = new Set<ChallengeId>();
@@ -790,6 +1287,25 @@ export function saveSelectedHull(id: HullId): void {
   const safeId: HullId = isHullId(id) ? id : 'prism01';
   try {
     window.localStorage.setItem(STORAGE_KEY_SELECTED_HULL, safeId);
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+export function loadSelectedWeaponMod(): WeaponModId {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_SELECTED_WEAPON_MOD);
+    if (!raw || !isWeaponModId(raw)) return 'calibrated';
+    return raw;
+  } catch {
+    return 'calibrated';
+  }
+}
+
+export function saveSelectedWeaponMod(id: WeaponModId): void {
+  const safeId: WeaponModId = isWeaponModId(id) ? id : 'calibrated';
+  try {
+    window.localStorage.setItem(STORAGE_KEY_SELECTED_WEAPON_MOD, safeId);
   } catch {
     // Ignore storage quota or private browsing errors
   }

@@ -1,13 +1,32 @@
-import { ALL_BOSS_TEMPLATES, BossDef, BossVisualShape } from './bosses.ts';
+import { ALL_BOSS_TEMPLATES, type BossDef, type BossVisualShape } from './bosses.ts';
+import {
+  type AnomalyId,
+  type HullId,
+  INTERCEPTOR_HULLS,
+  type InterceptorHullDef,
+  type PrimaryWeaponKind,
+  WAVE_ANOMALIES,
+  type WaveAnomalyDef,
+} from './challenges.ts';
+import {
+  CURSE_DEFS,
+  type CurseDef,
+  type CurseId,
+  RELIC_DEFS,
+  RELIC_RARITY_LABELS,
+  type RelicDef,
+  type RelicId,
+  type RelicRarity,
+} from './relics.ts';
 import {
   FUSION_UPGRADE_DEFS,
   UPGRADE_DEFS,
   UPGRADE_MAP,
-  UpgradeArchetype,
-  UpgradeDef,
-  UpgradeId,
-  UpgradeTag,
-  UpgradeTrack,
+  type UpgradeArchetype,
+  type UpgradeDef,
+  type UpgradeId,
+  type UpgradeTag,
+  type UpgradeTrack,
 } from './upgrades.ts';
 import {
   ENEMY_AEGIS_PENTAGON,
@@ -29,6 +48,16 @@ import {
   ENEMY_TWIN_ORBIT,
 } from '../sim/pools.ts';
 
+export type CodexCategoryId =
+  | 'enemy'
+  | 'boss'
+  | 'upgrade'
+  | 'fusion'
+  | 'relic'
+  | 'curse'
+  | 'hull'
+  | 'anomaly';
+
 export interface CodexEnemyEntry {
   readonly kind: number;
   readonly name: string;
@@ -46,6 +75,8 @@ export interface CodexBossEntry {
   readonly name: string;
   readonly fullTitle: string;
   readonly subtitle: string;
+  readonly loreQuote: string;
+  readonly signatureMoves: readonly string[];
   readonly wave: number;
   readonly tier: number;
   readonly shape: BossVisualShape;
@@ -89,10 +120,64 @@ export interface CodexFusionEntry {
   readonly effectLines: readonly string[];
 }
 
+export interface CodexRelicEntry {
+  readonly id: RelicId;
+  readonly name: string;
+  readonly enName: string;
+  readonly rarity: RelicRarity;
+  readonly rarityLabel: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly shopPrice: number;
+  readonly summary: string;
+  readonly effectLines: readonly string[];
+  readonly flavor: string;
+}
+
+export interface CodexCurseEntry {
+  readonly id: CurseId;
+  readonly name: string;
+  readonly enName: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly upsideText: string;
+  readonly downsideText: string;
+  readonly flavor: string;
+}
+
+export interface CodexHullEntry {
+  readonly id: HullId;
+  readonly name: string;
+  readonly code: string;
+  readonly displayName: string;
+  readonly roleTag: string;
+  readonly weaponArchetype: PrimaryWeaponKind;
+  readonly weaponName: string;
+  readonly signatureTag: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly secondaryColor: string;
+  readonly shardCost: number;
+  readonly unlockHint: string;
+  readonly summary: string;
+  readonly traitLines: readonly string[];
+  readonly flavor: string;
+}
+
+export interface CodexAnomalyEntry {
+  readonly id: AnomalyId;
+  readonly name: string;
+  readonly enName: string;
+  readonly glyph: string;
+  readonly accentColor: string;
+  readonly summary: string;
+  readonly plainSummary: string;
+  readonly counterTip: string;
+}
+
 /**
- * All 17 regular (non-boss) geometric enemy archetypes matching `src/sim/pools.ts`
- * and live AI behaviors in `src/sim/simulation.ts` & `src/sim/enemyProjectiles.ts`.
- * Distances use in-game units (1.0 = 50 world units).
+ * All 17 regular (non-boss) geometric enemy archetypes matching `src/sim/pools.ts`.
+ * Distances use in-game meters (1.0 = 50 world units).
  */
 export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
   {
@@ -103,8 +188,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#20e3d0',
-    summary: '成群涌进的基础棱镜单元，对 [传染] 传导高度敏感，击破后极易引爆周边密集集群。',
-    counterTip: '优先引爆阵列中心目标触发 [传染] 与 [殉爆]，快速叠加 [连锁] 倍率。',
+    summary: '成群压境的基础棱镜单元，对 [传染] 传导极敏感，击破极易引爆整片集群。',
+    counterTip: '瞄准集群中心先点爆传染链，可迅速拉起 [连锁] 倍率。',
   },
   {
     kind: ENEMY_FAST,
@@ -114,8 +199,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#ff6b6b',
-    summary: '进入距离 {3.3 ~ 8.8} 后亮起 {0.45 秒} 红色预警线，随后沿直线发动 {3.15 倍} 极速 [冲锋]。',
-    counterTip: '看到红线锁定立刻向垂直方向侧移或交 [冲刺] 脱离突刺轴线，切忌沿直线后退。',
+    summary: '进入 {3.3 ~ 8.8} 距离亮起 {0.45 秒} 红线锁定，随后沿直线发动 {3.15 倍} 极速 [冲锋]。',
+    counterTip: '见红线立刻向垂直方向侧移或交 [冲刺]，切忌沿直线后退。',
   },
   {
     kind: ENEMY_HEAVY,
@@ -125,8 +210,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#ff9f43',
-    summary: '高耐久且抗击退，正面覆盖方向性 [护盾]（未破盾前减伤 {30%}），并加速邻近小型敌潮。',
-    counterTip: '绕至侧后方输出，或用 [贯穿] 与 [破甲] 强行压碎正面护盾弧。',
+    summary: '高血量且抗击退，正面覆盖方向性 [护盾]（减伤 {30%}），同时加速邻近小型敌潮。',
+    counterTip: '绕到侧后方打背，或用 [贯穿] 与 [破甲] 强拆正面护盾弧。',
   },
   {
     kind: ENEMY_SPLITTER,
@@ -136,8 +221,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#f472b6',
-    summary: '被击破时会短暂膨胀并向四周 [分裂] 出 {4~5 只} 高速追踪的裂变碎屑继续围攻。',
-    counterTip: '保持中远距离提前击破，配合 [旋刃]、[电弧] 或 [冰环] 一并清理子体。',
+    summary: '被击破时膨胀并向四周 [分裂] 出 {4~5 只} 高速追踪的裂变碎屑围堵走位。',
+    counterTip: '中远距提前击破，配合 [旋刃]、[电弧] 或 [冰环] 顺手收掉子体。',
   },
   {
     kind: ENEMY_PULSE,
@@ -147,8 +232,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#a855f7',
-    summary: '周期释放震荡波推挤周围敌群并伤及近距 {1.7} 内战舰；被击破时产生可伤敌军的范围 [爆破]。',
-    counterTip: '切忌贴脸缠斗，远程点爆它可借死亡震波白嫖一波周边敌群清理。',
+    summary: '周期推挤周围敌群并灼伤 {1.7} 米内贴身战舰；被击破时炸出可伤敌军的范围 [爆破]。',
+    counterTip: '拉开距离远程引爆，借死亡震波白赚一片周边敌群清理。',
   },
   {
     kind: ENEMY_MITE,
@@ -156,10 +241,10 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     callsign: 'SHARD-MITE',
     shapeTag: '微型裂片',
     unlockWave: 1,
-    unlockWaveLabel: '第 1 波起（分裂/孵化）',
+    unlockWaveLabel: '第 1 波起（分裂或孵化）',
     accentColor: '#fb7185',
-    summary: '由裂变母晶 [分裂] 或裂巢八面孵化出的小型高速单元，转向敏捷、追猎极具粘性。',
-    counterTip: '不要放任残存碎屑聚堆；利用 [旋刃] 护体或 [溅射] / [电弧] 顺手扫除。',
+    summary: '由裂变母晶 [分裂] 或裂巢八面孵出的小型高速单位，转向刁钻紧咬尾流。',
+    counterTip: '别让残余碎屑成群贴背，靠 [旋刃] 或 [电弧] 顺手扫净。',
   },
   {
     kind: ENEMY_SNIPER,
@@ -169,8 +254,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 1,
     unlockWaveLabel: '第 1 波起',
     accentColor: '#e879f9',
-    summary: '维持距离 {6.4 ~ 9.2} 绕圈游走，亮起 {0.65 秒} 瞄准 [激光] 后射出高速菱形狙击弹。',
-    counterTip: '瞄准线即将结束时横向变向即可规避弹道，并用 [导弹] 或长程 [贯穿] 优先点杀。',
+    summary: '保持 {6.4 ~ 9.2} 绕圈游走，亮起 {0.65 秒} 瞄准 [激光] 后发射高速狙击弹。',
+    counterTip: '瞄准线收紧瞬间横向变向规避，用 [导弹] 或长程 [贯穿] 优先点掉。',
   },
   {
     kind: ENEMY_STEALTH_KITE,
@@ -180,8 +265,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 3,
     unlockWaveLabel: '第 3 波起',
     accentColor: '#94b8ff',
-    summary: '以半透明 [隐身] 形态潜行贴近，进入距离 {6.8} 后闪光显形并发动 {2.55 倍} 短距 [冲锋]。',
-    counterTip: '警惕视野边缘淡淡菱影；显形瞬间斜向 [冲刺]，或靠 [冰环] / [时停] 提前逼出。',
+    summary: '半透明 [隐身] 潜行贴近，进入 {6.8} 内显形并发动 {2.55 倍} 短距 [冲锋]。',
+    counterTip: '留意边缘淡影，显形瞬间斜向 [冲刺]，或靠 [冰环] 与 [时停] 提前逼出。',
   },
   {
     kind: ENEMY_SAW_CHARGER,
@@ -191,8 +276,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 3,
     unlockWaveLabel: '第 3 波起',
     accentColor: '#ff485c',
-    summary: '红闪锁定 {0.48 秒} 后直线高速 [冲锋]；被击破瞬间会在半径 {2.0} 内引爆致命冲击环 [爆破]。',
-    counterTip: '错位躲开突刺后拉开至少 {2.2} 距离再补刀击杀，避免贴脸吃亡语爆环。',
+    summary: '红闪锁定 {0.48 秒} 后直线 [冲锋]；阵亡瞬间在半径 {2.0} 内引爆高伤冲击环 [爆破]。',
+    counterTip: '闪开突刺后拉开至少 {2.2} 再补刀，切忌贴脸吃亡语自爆环。',
   },
   {
     kind: ENEMY_AEGIS_PENTAGON,
@@ -202,8 +287,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 4,
     unlockWaveLabel: '第 4 波起',
     accentColor: '#62f2ff',
-    summary: '持续向半径 {3.7} 内最多 {3 名} 友军投射青色 [护盾] [连线]，令受庇护目标所受伤害降低 {40%}。',
-    counterTip: '顺着青色 [连线] 锁定五棱本体并优先集火，击毁后整组减伤盾立即瓦解。',
+    summary: '向半径 {3.7} 内最多 {3 名} 友军拉出青色 [护盾] [连线]，令其承受伤害降低 {40%}。',
+    counterTip: '顺着青色 [连线] 先拆五棱本体，击毁后整组减伤盾立刻失效。',
   },
   {
     kind: ENEMY_PRISM_MINELAYER,
@@ -213,8 +298,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 4,
     unlockWaveLabel: '第 4 波起',
     accentColor: '#56f0fa',
-    summary: '沿航路周期布设倒计时脉冲菱雷，超时或靠近即触发 [爆破] 并向四周迸射 {6 向} 光弹封锁走位。',
-    counterTip: '绕开倒计时雷区并优先集火击毁母艇，布雷舰陨落会提前安全清雷并触发空间涟漪。',
+    summary: '沿航路投设倒计时脉冲菱雷，超时或贴近引爆 [爆破] 并喷射 {6 向} 封路光弹。',
+    counterTip: '绕开雷区优先拆母艇，母艇击毁会连带提前安全清雷。',
   },
   {
     kind: ENEMY_SPIRAL_CROSS,
@@ -224,8 +309,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 5,
     unlockWaveLabel: '第 5 波起',
     accentColor: '#ff9e3e',
-    summary: '持续旋转并沿四翼方向周期喷射交叉螺旋光弹，多只同场时会迅速封锁中场空间。',
-    counterTip: '沿弹幕旋转方向外绕拉扯，并借助 [导弹] / [电弧] 等自动索敌火力尽快清理。',
+    summary: '持续自转并沿四翼周期喷射交叉螺旋光弹，多只同场会迅速锁死中场。',
+    counterTip: '顺弹幕旋转方向外绕拉扯，用自动索敌火力第一时间清掉。',
   },
   {
     kind: ENEMY_PHASE_BLINKER,
@@ -235,8 +320,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 5,
     unlockWaveLabel: '第 5 波起',
     accentColor: '#e06cff',
-    summary: '先放出折跃警示线锁定落点，随后瞬移切入玩家侧翼并齐射三连高速短狙光弹。',
-    counterTip: '紧盯折跃警示线方向提前错位侧移，利用 [冲刺] 或 [时停] 避开三连短狙扇面后立刻反打。',
+    summary: '放出折跃警示线锁定落点，瞬移切入侧翼后齐射三连高速短狙光弹。',
+    counterTip: '看清落点警示线提前错开轴线，交 [冲刺] 避开三连狙立刻反打。',
   },
   {
     kind: ENEMY_TWIN_ORBIT,
@@ -246,8 +331,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 6,
     unlockWaveLabel: '第 6 波起',
     accentColor: '#ff58d2',
-    summary: '成对生成并互绕公转，两体间拉出持续高伤炽红 [激光] [连线]，横扫路径压缩走位。',
-    counterTip: '切勿强行穿越中间 [连线]；只需集中火力击破任意一只，即可永久切断双星激光。',
+    summary: '成对公转并在两体间拉出炽红高伤 [激光] [连线]，横扫中场压缩路线。',
+    counterTip: '切忌硬穿激光绳，集火秒掉任意一只即可永久切断连线。',
   },
   {
     kind: ENEMY_GRAV_ANCHOR,
@@ -257,8 +342,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 6,
     unlockWaveLabel: '第 6 波起',
     accentColor: '#ffd248',
-    summary: '展开半径 {5.4} 的金色 [引力] 环持续牵引战舰，并令重力圈内友军移速提升 {+22%}。',
-    counterTip: '切忌在重力圈内久留；用 [破甲] 或远程火力速拆锚核，击破后会引爆反向斥力波推开周围敌潮。',
+    summary: '展开半径 {5.4} 金色 [引力] 环拉拽战舰，并令圈内友军移速提升 {+22%}。',
+    counterTip: '别在重力圈里硬扛，远程 [破甲] 速拆后还能靠斥力波弹开追兵。',
   },
   {
     kind: ENEMY_OCTO_HIVE,
@@ -268,8 +353,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 7,
     unlockWaveLabel: '第 7 波起',
     accentColor: '#4ef5a4',
-    summary: '高血量八边形母巢，在视野内每隔 {4.2 ~ 5.6 秒} 孵化 {2~3 只} 高速微型追踪碎屑。',
-    counterTip: '拖延越久压力越重，见到母巢立即倾泻 [破甲]、[重炮] 或 [激光] 第一时间拆毁。',
+    summary: '高耐久八边形母巢，每隔 {4.2 ~ 5.6 秒} 孵出 {2~3 只} 高速微型追踪碎屑。',
+    counterTip: '拖越久压力越滚越大，见母巢优先倾泻 [破甲]、[重炮] 或 [激光] 速拆。',
   },
   {
     kind: ENEMY_NOVA_BEACON,
@@ -279,8 +364,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     unlockWave: 7,
     unlockWaveLabel: '第 7 波起',
     accentColor: '#ffa848',
-    summary: '远程定锚并展开聚能环蓄力，蓄满后向全图放射 {8 向} 旋转高能光波压制战场。',
-    counterTip: '趁其蓄力期优先集火击破，不仅可打断全图光波，还能掉落 {3 倍} 高额 [经验] 结晶！',
+    summary: '远程定锚聚能，蓄满后向全图放射 {8 向} 旋转高能光波压制战场。',
+    counterTip: '蓄力期集火打断不仅能免吃全图光波，还会掉落 {3 倍} 高额 [经验] 结晶。',
   },
 ];
 
@@ -290,65 +375,67 @@ export const CODEX_ENEMY_BY_KIND: Readonly<Record<number, CodexEnemyEntry>> = Ob
 
 const BOSS_TACTICS: Record<string, { readonly summary: string; readonly counterTip: string }> = {
   boss_w3_prism: {
-    summary: '半血转阶段提速；循环释放 {10 发} 螺旋折射光弹、双发高速狙击弹，并召唤 {8 只} 掠袭锋刃 [冲锋] 阵列。',
-    counterTip: '绕大圈规避扇面折射弹与锋刃红线，利用 [贯穿] 或 [电弧] 在清小怪的同时持续压低本体血量。',
+    summary: '半血转阶段提速，循环发射 {10 发} 螺旋折射弹与双发狙击弹，并召唤 {8 只} 掠袭锋刃 [冲锋]。',
+    counterTip: '绕大圈躲扇面弹与锋刃红线，用 [贯穿] 或 [电弧] 清杂同时压低本体。',
   },
   twin_seraph: {
-    summary: '双菱同步镜像齐射 {10 发} 光弹与 {2 道} 预警 [激光]，并召唤 {2 组} 带伤害 [连线] 的双星连体护卫夹击。',
-    counterTip: '优先拆掉护卫中的单侧双星切断 [连线]，预警激光亮起时垂直侧移并保留 [冲刺] 过弹墙。',
+    summary: '双菱镜像齐射 {10 发} 光弹与 {2 道} 预警 [激光]，并召唤 {2 组} 带激光 [连线] 的双星护卫。',
+    counterTip: '优先点杀单侧双星切断 [连线]，预警激光亮起时垂直侧移，留 [冲刺] 穿弹墙。',
   },
   boss_w6_bulwark: {
-    summary: '{66% / 33%} 两度转阶段，携带 {6 层} 旋转 [护盾]；释放 {2 道} 交错预警 [激光] 与重甲壁垒方阵。',
-    counterTip: '携带 [破甲] 或 [贯穿] 迅速剥离护盾层，趁激光扫描后的空窗绕开重甲盾弧集火核心。',
+    summary: '{66% / 33%} 两度转阶段，携带 {6 层} 旋转 [护盾]，施放 {2 道} 交错预警 [激光] 与重甲壁垒方阵。',
+    counterTip: '靠 [破甲] 或 [贯穿] 迅速剥盾，趁激光扫过后绕开正面盾弧集火核心。',
   },
   gear_emperor: {
-    summary: '八翼巨锯高速自转，喷射密集 {14 发} 旋锯弹涡与 {2 道} [激光]，并向四周抛射 {6 只} 锯齿爆楔 [冲锋]。',
-    counterTip: '切忌与召唤出的锯齿爆楔近身换血，远距清理爆楔避开死亡 [爆破] 环再贴近输出本体。',
+    summary: '八翼巨锯自转喷射 {14 发} 旋锯弹涡与 {2 道} [激光]，向四周抛射 {6 只} 锯齿爆楔 [冲锋]。',
+    counterTip: '远离召唤出的爆楔再远程清理，躲开亡语 [爆破] 环后切回输出本体。',
   },
   boss_w9_fission: {
-    summary: '具备 {8 层} [护盾] 与三段阶段节奏；发射 {3 道} 交叉预警 [激光]、{4 连} 狙击弹并召唤 {6 只} 裂变母晶 [分裂]。',
-    counterTip: '务必配齐 [旋刃] / [冰环] / [电弧] 等清杂手段，防止裂变碎屑淹没走位走廊。',
+    summary: '携带 {8 层} [护盾] 与三段阶段；射出 {3 道} 交叉预警 [激光]、{4 连} 狙弹并投放 {6 只} 裂变母晶。',
+    counterTip: '提前配齐 [旋刃]、[冰环] 或 [电弧] 清杂，防止碎屑群堵死外圈通道。',
   },
   prism_serpent: {
-    summary: '九节游弋高机动龙躯，持续扭动突进；释放 {3 道} [激光]、{14 发} 螺旋弹幕并部署 {5 只} 涡轮星梭压场。',
-    counterTip: '不要被高速蛇躯逼入竞技场边缘，借助 [减速] / [时停] 压制其游弋速度并优先清除星梭。',
+    summary: '九节高机动蛇躯反复突进，释放 {3 道} [激光]、{14 发} 螺旋弹幕并部署 {5 只} 涡轮星梭。',
+    counterTip: '切忌被蛇躯挤进场边，利用 [减速] 与 [时停] 锁速并优先清掉星梭。',
   },
   boss_w12_singularity: {
-    summary: '{75% / 50% / 25%} 三次破盾提速，拥有 {10 层} [护盾]；施放 {4 道} 预警 [激光] 与引力脉动环护卫潮。',
-    counterTip: '借击破引力脉动环触发的友伤 [爆破] 削弱周边敌群，保留 [过载] 在破盾阶段打满爆发。',
+    summary: '{75% / 50% / 25%} 三次破盾提速，携带 {10 层} [护盾]，施放 {4 道} 预警 [激光] 与脉动环护卫潮。',
+    counterTip: '借击爆脉动环的友伤 [爆破] 削弱周边敌群，留 [过载] 在破盾窗口打满。',
   },
   void_tesseract: {
-    summary: '双重嵌套四维方阵，发射 {4 道} 十字高能 [激光] 与 {16 发} 密集弹幕，并同时部署圣盾五棱与 [隐身] 隐翼幽楔。',
-    counterTip: '第一时间打断圣盾五棱的 [护盾] [连线]，同时留意近身幽楔显形突袭，利用大范围 [爆破] 清场。',
+    summary: '双重嵌套方阵射出 {4 道} 十字 [激光] 与 {16 发} 密集弹幕，同步部署圣盾五棱与隐翼幽楔。',
+    counterTip: '第一时间打断圣盾五棱 [连线]，同时防备幽楔近身显形突刺。',
   },
   boss_w15_abyss: {
-    summary: '终焉帝核拥有 {12 层} [护盾] 与四阶段全频狂潮，连发 {6 道} 圣渊预警 [激光]、{18 发} 光弹与混合精英大阵。',
-    counterTip: '高阶 [融合] 构筑与满充 [过载] 是破局关键；紧盯激光预警缝隙，利用 [冲刺] 无敌帧穿弹反打。',
+    summary: '终焉帝核拥有 {12 层} [护盾] 与四阶段狂潮，连发 {6 道} 圣渊预警 [激光]、{18 发} 光弹与精英大阵。',
+    counterTip: '依靠高阶 [融合] 与满槽 [过载] 压低盾层，盯紧激光缝隙交 [冲刺] 无敌帧穿弹。',
   },
   cryo_sovereign: {
-    summary: '六芒雪花晶皇拥有 {6 层} [护盾] 与三段阶段；施放 {3 道} 旋转寒霜 [激光] 与双层交错晶碎环齐射，并召唤圣盾五棱与重甲壁垒护域。',
-    counterTip: '优先打断圣盾五棱 [连线] 并借 [破甲] 压低护盾层，沿六芒弹隙外绕躲避交错寒霜射线。',
+    summary: '六芒雪花晶皇携带 {6 层} [护盾] 与三段阶段，发射 {3 道} 旋转寒霜 [激光] 与双层交错晶碎环。',
+    counterTip: '优先打断护域圣盾五棱 [连线]，沿六芒弹隙外绕躲避旋转寒霜射线。',
   },
   photon_valkyrie: {
-    summary: '高机动翼矛巨舰具备 {8 层} [护盾]；频繁拉出纵横光矛 [激光] 走廊进行侧翼突袭，同步倾泻 {5 连} 狙击弹并召唤 {5 只} 相移跃迁体夹击。',
-    counterTip: '紧盯侧翼光矛预警线垂直闪避，并用 [减速] / [时停] 或自动索敌 [导弹] 压制其高速机动与跃迁护卫。',
+    summary: '高机动翼矛巨舰具备 {8 层} [护盾]，高频拉出纵横光矛 [激光] 走廊并齐射 {5 连} 狙弹与相移跃迁体。',
+    counterTip: '盯紧侧翼光矛红线垂直闪避，用 [减速]、[时停] 或追踪 [导弹] 压制其机动。',
   },
   omega_throne: {
-    summary: '嵌套十二环神座拥有 {12 层} [护盾] 与四阶段；展开 {6 道} 光牢 [激光] 与反向双旋 [引力] 弹幕，同时部署引力锚核、超新星信标与棱晶布雷舰联合作战。',
-    counterTip: '第一时间速拆引力锚核与蓄力中的超新星信标以免走位被锁死，保留 [冲刺] 与 [过载] 趁破盾窗口猛攻。',
+    summary: '嵌套十二环神座拥有 {12 层} [护盾] 与四阶段，展开 {6 道} 光牢 [激光] 与引力锚核、超新星信标联防。',
+    counterTip: '优先速拆引力锚核与蓄力中的超新星信标避免被锁死走位，趁破盾窗口猛攻。',
   },
 };
 
 function buildBossEntry(def: BossDef): CodexBossEntry {
   const tactic = BOSS_TACTICS[def.id] ?? {
     summary: def.subtitle,
-    counterTip: '留意预警 [激光] 与阶段破盾节点，保持大范围机动持续消耗。',
+    counterTip: '盯紧预警 [激光] 与破盾阶段，保持外圈机动持续压血。',
   };
   return {
     id: def.id,
     name: def.shortName,
     fullTitle: def.title,
     subtitle: def.subtitle,
+    loreQuote: def.loreQuote,
+    signatureMoves: def.signatureMoves,
     wave: def.wave,
     tier: def.tier,
     shape: def.visualShape,
@@ -363,8 +450,7 @@ function buildBossEntry(def: BossDef): CodexBossEntry {
 }
 
 /**
- * All 12 distinct Multi-Shape Bosses derived directly from `ALL_BOSS_TEMPLATES`,
- * ordered cleanly by campaign appearance wave (3 → 6 → 9 → 12 → 15).
+ * All 12 distinct Multi-Shape Bosses derived from `ALL_BOSS_TEMPLATES`.
  */
 export const CODEX_BOSSES: readonly CodexBossEntry[] = ALL_BOSS_TEMPLATES.slice()
   .sort((a, b) => (a.wave !== b.wave ? a.wave - b.wave : a.tier - b.tier))
@@ -407,7 +493,7 @@ function buildUpgradeEntry(def: UpgradeDef): CodexUpgradeEntry {
 }
 
 /**
- * All base/support/special upgrades + infinite overclocks derived directly from `UPGRADE_DEFS`.
+ * All 44 non-fusion upgrades & infinite overclocks derived from `UPGRADE_DEFS`.
  */
 export const CODEX_UPGRADES: readonly CodexUpgradeEntry[] = UPGRADE_DEFS.filter((u) => !u.isFusion)
   .slice()
@@ -423,7 +509,7 @@ export const CODEX_UPGRADE_BY_ID: Readonly<Record<string, CodexUpgradeEntry>> = 
 );
 
 /**
- * All 8 dual-skill fusion evolutions derived directly from `FUSION_UPGRADE_DEFS`.
+ * All 16 dual-skill fusion evolutions derived from `FUSION_UPGRADE_DEFS`.
  */
 export const CODEX_FUSIONS: readonly CodexFusionEntry[] = FUSION_UPGRADE_DEFS.map((def) => {
   const pair = def.fusionPair!;
@@ -448,5 +534,251 @@ export const CODEX_FUSION_BY_ID: Readonly<Record<string, CodexFusionEntry>> = Ob
   CODEX_FUSIONS.map((f) => [f.id, f]),
 );
 
+/* ==================== 4 New Codex Categories: Relics (28), Curses (8), Hulls (7), Anomalies (8) ==================== */
+
+function buildRelicEntry(def: RelicDef): CodexRelicEntry {
+  return {
+    id: def.id,
+    name: def.name,
+    enName: def.enName,
+    rarity: def.rarity,
+    rarityLabel: RELIC_RARITY_LABELS[def.rarity],
+    glyph: def.glyph,
+    accentColor: def.accentColor,
+    shopPrice: def.shopPrice,
+    summary: def.summary,
+    effectLines: def.effectLines,
+    flavor: def.flavor,
+  };
+}
+
+export const CODEX_RELICS: readonly CodexRelicEntry[] = RELIC_DEFS.map(buildRelicEntry);
+
+export const CODEX_RELIC_BY_ID: Readonly<Record<RelicId, CodexRelicEntry>> = Object.fromEntries(
+  CODEX_RELICS.map((r) => [r.id, r]),
+) as Record<RelicId, CodexRelicEntry>;
+
+function buildCurseEntry(def: CurseDef): CodexCurseEntry {
+  return {
+    id: def.id,
+    name: def.name,
+    enName: def.enName,
+    glyph: def.glyph,
+    accentColor: def.accentColor,
+    upsideText: def.upsideText,
+    downsideText: def.downsideText,
+    flavor: def.flavor,
+  };
+}
+
+export const CODEX_CURSES: readonly CodexCurseEntry[] = CURSE_DEFS.map(buildCurseEntry);
+
+export const CODEX_CURSE_BY_ID: Readonly<Record<CurseId, CodexCurseEntry>> = Object.fromEntries(
+  CODEX_CURSES.map((c) => [c.id, c]),
+) as Record<CurseId, CodexCurseEntry>;
+
+function buildHullEntry(def: InterceptorHullDef): CodexHullEntry {
+  return {
+    id: def.id,
+    name: def.name,
+    code: def.code,
+    displayName: def.displayName,
+    roleTag: def.roleTag,
+    weaponArchetype: def.weaponArchetype,
+    weaponName: def.weaponName,
+    signatureTag: def.signatureTag,
+    glyph: def.glyph,
+    accentColor: def.accentColor,
+    secondaryColor: def.secondaryColor,
+    shardCost: def.shardCost,
+    unlockHint: def.unlockHint,
+    summary: def.summary,
+    traitLines: def.traitLines,
+    flavor: def.flavor,
+  };
+}
+
+export const CODEX_HULLS: readonly CodexHullEntry[] = INTERCEPTOR_HULLS.map(buildHullEntry);
+
+export const CODEX_HULL_BY_ID: Readonly<Record<HullId, CodexHullEntry>> = Object.fromEntries(
+  CODEX_HULLS.map((h) => [h.id, h]),
+) as Record<HullId, CodexHullEntry>;
+
+function buildAnomalyEntry(def: WaveAnomalyDef): CodexAnomalyEntry {
+  return {
+    id: def.id,
+    name: def.name,
+    enName: def.enName,
+    glyph: def.glyph,
+    accentColor: def.accentColor,
+    summary: def.summary,
+    plainSummary: def.plainSummary,
+    counterTip: def.counterTip,
+  };
+}
+
+export const CODEX_ANOMALIES: readonly CodexAnomalyEntry[] = WAVE_ANOMALIES.map(buildAnomalyEntry);
+
+export const CODEX_ANOMALY_BY_ID: Readonly<Record<AnomalyId, CodexAnomalyEntry>> = Object.fromEntries(
+  CODEX_ANOMALIES.map((a) => [a.id, a]),
+) as Record<AnomalyId, CodexAnomalyEntry>;
+
+/**
+ * Total Codex Entries:
+ * 17 enemies + 12 bosses + 44 upgrades + 16 fusions + 28 relics + 8 curses + 7 hulls + 8 anomalies = 140
+ */
 export const CODEX_TOTAL_ENTRIES =
-  CODEX_ENEMIES.length + CODEX_BOSSES.length + CODEX_UPGRADES.length + CODEX_FUSIONS.length;
+  CODEX_ENEMIES.length +
+  CODEX_BOSSES.length +
+  CODEX_UPGRADES.length +
+  CODEX_FUSIONS.length +
+  CODEX_RELICS.length +
+  CODEX_CURSES.length +
+  CODEX_HULLS.length +
+  CODEX_ANOMALIES.length;
+
+/* ==================== Codex Collection Milestones (25% / 50% / 75% / 100%) ==================== */
+
+export interface CodexMilestoneBonus {
+  readonly xpGainBonus: number;
+  readonly damageBonus: number;
+  readonly critDamageBonus: number;
+  readonly maxHpBonus: number;
+  readonly moveSpeedBonus: number;
+}
+
+export interface CodexMilestoneDef {
+  readonly id: 'codex_25' | 'codex_50' | 'codex_75' | 'codex_100';
+  readonly pct: 25 | 50 | 75 | 100;
+  readonly requiredCount: number;
+  readonly title: string;
+  readonly badgeGlyph: string;
+  readonly accentColor: string;
+  readonly shardReward: number;
+  readonly perkSummary: string;
+  readonly bonus: CodexMilestoneBonus;
+}
+
+export const CODEX_MILESTONES: readonly CodexMilestoneDef[] = [
+  {
+    id: 'codex_25',
+    pct: 25,
+    requiredCount: Math.ceil(CODEX_TOTAL_ENTRIES * 0.25),
+    title: '外环测绘徽章',
+    badgeGlyph: '◎',
+    accentColor: '#38e8ff',
+    shardReward: 120,
+    perkSummary: '一次性领取 {120} [潮晶]，永久获得 [经验] 获取 {+3%}',
+    bonus: {
+      xpGainBonus: 0.03,
+      damageBonus: 0,
+      critDamageBonus: 0,
+      maxHpBonus: 0,
+      moveSpeedBonus: 0,
+    },
+  },
+  {
+    id: 'codex_50',
+    pct: 50,
+    requiredCount: Math.ceil(CODEX_TOTAL_ENTRIES * 0.5),
+    title: '星海博物徽章',
+    badgeGlyph: '◈',
+    accentColor: '#67e8f9',
+    shardReward: 260,
+    perkSummary: '一次性领取 {260} [潮晶]，永久获得 [全伤害] {+4%}',
+    bonus: {
+      xpGainBonus: 0,
+      damageBonus: 0.04,
+      critDamageBonus: 0,
+      maxHpBonus: 0,
+      moveSpeedBonus: 0,
+    },
+  },
+  {
+    id: 'codex_75',
+    pct: 75,
+    requiredCount: Math.ceil(CODEX_TOTAL_ENTRIES * 0.75),
+    title: '棱镜解析徽章',
+    badgeGlyph: '⬨',
+    accentColor: '#c084fc',
+    shardReward: 480,
+    perkSummary: '一次性领取 {480} [潮晶]，永久获得 [暴击伤害] {+12%}',
+    bonus: {
+      xpGainBonus: 0,
+      damageBonus: 0,
+      critDamageBonus: 0.12,
+      maxHpBonus: 0,
+      moveSpeedBonus: 0,
+    },
+  },
+  {
+    id: 'codex_100',
+    pct: 100,
+    requiredCount: CODEX_TOTAL_ENTRIES,
+    title: '全谱主宰徽章',
+    badgeGlyph: '✦',
+    accentColor: '#ffd166',
+    shardReward: 900,
+    perkSummary: '一次性领取 {900} [潮晶]，永久获得 [全伤害] {+5%}、[生命上限] {+15}、[移速] {+5%}',
+    bonus: {
+      xpGainBonus: 0,
+      damageBonus: 0.05,
+      critDamageBonus: 0,
+      maxHpBonus: 15,
+      moveSpeedBonus: 0.05,
+    },
+  },
+];
+
+export function computeCodexMilestoneBonuses(discoveredCount: number): CodexMilestoneBonus {
+  const count = Math.max(0, Math.floor(discoveredCount));
+  let xpGainBonus = 0;
+  let damageBonus = 0;
+  let critDamageBonus = 0;
+  let maxHpBonus = 0;
+  let moveSpeedBonus = 0;
+
+  for (let i = 0; i < CODEX_MILESTONES.length; i++) {
+    const m = CODEX_MILESTONES[i];
+    if (count < m.requiredCount) continue;
+    xpGainBonus += m.bonus.xpGainBonus;
+    damageBonus += m.bonus.damageBonus;
+    critDamageBonus += m.bonus.critDamageBonus;
+    maxHpBonus += m.bonus.maxHpBonus;
+    moveSpeedBonus += m.bonus.moveSpeedBonus;
+  }
+
+  return {
+    xpGainBonus: Number(xpGainBonus.toFixed(4)),
+    damageBonus: Number(damageBonus.toFixed(4)),
+    critDamageBonus: Number(critDamageBonus.toFixed(4)),
+    maxHpBonus,
+    moveSpeedBonus: Number(moveSpeedBonus.toFixed(4)),
+  };
+}
+
+export interface CodexCatalog {
+  readonly enemies: readonly CodexEnemyEntry[];
+  readonly bosses: readonly CodexBossEntry[];
+  readonly upgrades: readonly CodexUpgradeEntry[];
+  readonly fusions: readonly CodexFusionEntry[];
+  readonly relics: readonly CodexRelicEntry[];
+  readonly curses: readonly CodexCurseEntry[];
+  readonly hulls: readonly CodexHullEntry[];
+  readonly anomalies: readonly CodexAnomalyEntry[];
+  readonly totalEntries: number;
+  readonly milestones: readonly CodexMilestoneDef[];
+}
+
+export const CODEX_CATALOG: CodexCatalog = {
+  enemies: CODEX_ENEMIES,
+  bosses: CODEX_BOSSES,
+  upgrades: CODEX_UPGRADES,
+  fusions: CODEX_FUSIONS,
+  relics: CODEX_RELICS,
+  curses: CODEX_CURSES,
+  hulls: CODEX_HULLS,
+  anomalies: CODEX_ANOMALIES,
+  totalEntries: CODEX_TOTAL_ENTRIES,
+  milestones: CODEX_MILESTONES,
+};

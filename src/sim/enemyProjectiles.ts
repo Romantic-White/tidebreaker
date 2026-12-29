@@ -12,12 +12,22 @@ export const MAX_ENEMY_BULLETS = 512;
 // Telegraph laser lock-on kinds
 export const TELEGRAPH_DART_DASH = 0; // Dart Striker crimson dash lock-on
 export const TELEGRAPH_SNIPER_AIM = 1; // Prism Sniper violet/amber aim sightline
-export const TELEGRAPH_BOSS_BEAM = 2; // Boss cataclysm beam warning
+export const TELEGRAPH_BOSS_BEAM = 2; // Boss cataclysm beam warning -> live fire
+
+// Telegraph lifecycle phases (stored in EnemyTelegraphPool.phase)
+export const TELEGRAPH_PHASE_WARN = 0; // 预警蓄力
+export const TELEGRAPH_PHASE_FIRE = 1; // 真实激光扫射释放中
+
+export const BEAM_DEFAULT_DAMAGE = 20;
+export const BEAM_DEFAULT_FIRE_DURATION = 0.36;
+export const BEAM_HIT_COOLDOWN = 0.22; // Minimum seconds between repeated hits from an active beam
 
 // Enemy projectile kinds
 export const ENEMY_BULLET_SNIPER = 0; // Fast glowing diamond sniper bolt
 export const ENEMY_BULLET_BOSS_ORB = 1; // Boss radial prism orb
 export const ENEMY_BULLET_BOSS_LANCE = 2; // Boss cataclysm lance shard
+
+export type TelegraphBeamFireCallback = (idx: number) => void;
 
 export type EnemyBulletHitCallback = (
   damage: number,
@@ -26,6 +36,33 @@ export type EnemyBulletHitCallback = (
   kind: number,
 ) => void;
 
+/**
+ * Pure zero-GC helper: squared Euclidean distance from point `(px, py)` to segment `(x1, y1)-(x2, y2)`.
+ */
+export function pointToSegmentDistSq(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const wx = px - x1;
+  const wy = py - y1;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq <= 1e-6) {
+    return wx * wx + wy * wy;
+  }
+  let t = (wx * vx + wy * vy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const dx = x1 + vx * t - px;
+  const dy = y1 + vy * t - py;
+  return dx * dx + dy * dy;
+}
+
 function defaultTelegraphWidth(kind: number): number {
   if (kind === TELEGRAPH_BOSS_BEAM) return 26;
   if (kind === TELEGRAPH_SNIPER_AIM) return 3.2;
@@ -33,7 +70,8 @@ function defaultTelegraphWidth(kind: number): number {
 }
 
 /**
- * Fixed-capacity pool (128) for active enemy warning lasers / lock-on sightlines.
+ * Fixed-capacity pool (128) for active enemy warning lasers, lock-on sightlines,
+ * and live Boss beam firing phases.
  */
 export class EnemyTelegraphPool {
   count = 0;
@@ -47,9 +85,23 @@ export class EnemyTelegraphPool {
   readonly width = new Float32Array(MAX_ENEMY_TELEGRAPHS);
   readonly ownerId = new Int32Array(MAX_ENEMY_TELEGRAPHS);
   readonly kind = new Uint8Array(MAX_ENEMY_TELEGRAPHS);
+  readonly phase = new Uint8Array(MAX_ENEMY_TELEGRAPHS); // 0=warning charge, 1=live firing beam
+  /** Zero-copy alias of `phase` matching `RenderableTelegraphs.firing` in WebGL/Canvas2D renderers. */
+  readonly firing: Uint8Array = this.phase;
+  readonly fireDuration = new Float32Array(MAX_ENEMY_TELEGRAPHS); // live beam duration in seconds
+  readonly damage = new Float32Array(MAX_ENEMY_TELEGRAPHS); // damage dealt per beam hit
+  readonly hitCooldown = new Float32Array(MAX_ENEMY_TELEGRAPHS); // remaining hit lockout in seconds
+
+  /** World position of the closest beam point from the last hit returned by `checkActiveBeamsHitPlayer`. */
+  lastBeamHitX = 0;
+  lastBeamHitY = 0;
 
   clear(): void {
     this.count = 0;
+    this.phase.fill(0);
+    this.hitCooldown.fill(0);
+    this.lastBeamHitX = 0;
+    this.lastBeamHitY = 0;
   }
 
   spawn(
@@ -61,18 +113,25 @@ export class EnemyTelegraphPool {
     kind: number,
     width = defaultTelegraphWidth(kind),
     ownerId = -1,
+    damage = BEAM_DEFAULT_DAMAGE,
+    fireDuration = BEAM_DEFAULT_FIRE_DURATION,
   ): number {
     let i: number;
     if (this.count < MAX_ENEMY_TELEGRAPHS) {
       i = this.count++;
     } else {
-      // Prefer recycling the soonest-expiring non-boss slot so boss beam warnings are never dropped
+      // Protect live firing beams (+200) and boss warnings (+100) before recycling expiring slots
       let recycleIdx = 0;
-      let minLife = Infinity;
+      let minWeight = Infinity;
       for (let k = 0; k < MAX_ENEMY_TELEGRAPHS; k++) {
-        const weight = this.kind[k] === TELEGRAPH_BOSS_BEAM ? this.life[k] + 100 : this.life[k];
-        if (weight < minLife) {
-          minLife = weight;
+        let weight = this.life[k];
+        if (this.phase[k] === TELEGRAPH_PHASE_FIRE) {
+          weight += 200;
+        } else if (this.kind[k] === TELEGRAPH_BOSS_BEAM) {
+          weight += 100;
+        }
+        if (weight < minWeight) {
+          minWeight = weight;
           recycleIdx = k;
         }
       }
@@ -89,18 +148,99 @@ export class EnemyTelegraphPool {
     this.width[i] = width;
     this.ownerId[i] = ownerId;
     this.kind[i] = kind;
+    this.phase[i] = TELEGRAPH_PHASE_WARN;
+    this.fireDuration[i] = fireDuration > 0 ? fireDuration : 0;
+    this.damage[i] = damage;
+    this.hitCooldown[i] = 0;
     return i;
   }
 
-  update(dt: number): void {
+  /**
+   * Advances telegraph timers. When a `TELEGRAPH_BOSS_BEAM` finishes warning (`phase === 0`),
+   * it transitions into live firing (`phase = 1`, `life = maxLife = fireDuration`) and invokes
+   * optional `onBeamFire(idx)` for audio/VFX triggers; it is removed once the firing phase expires.
+   */
+  update(dt: number, onBeamFire?: TelegraphBeamFireCallback): void {
     for (let i = this.count - 1; i >= 0; i--) {
       const rem = this.life[i] - dt;
-      if (rem <= 0) {
-        this.swapRemove(i);
-      } else {
+      if (rem > 0) {
         this.life[i] = rem;
+        continue;
+      }
+
+      if (
+        this.kind[i] === TELEGRAPH_BOSS_BEAM &&
+        this.phase[i] === TELEGRAPH_PHASE_WARN &&
+        this.fireDuration[i] > 0.001
+      ) {
+        const fireDur = this.fireDuration[i];
+        this.phase[i] = TELEGRAPH_PHASE_FIRE;
+        this.life[i] = fireDur;
+        this.maxLife[i] = fireDur;
+        this.hitCooldown[i] = 0;
+        if (onBeamFire) {
+          onBeamFire(i);
+        }
+      } else {
+        this.swapRemove(i);
       }
     }
+  }
+
+  /**
+   * Tests all active firing beams (`phase === TELEGRAPH_PHASE_FIRE`) against the player circle
+   * using exact point-to-segment distance. Decrements `hitCooldown` by `dt` and returns the
+   * highest damage among beams that hit while off cooldown (locking hitting beams for 0.22s).
+   * Returns 0 if no beam deals damage this tick.
+   */
+  checkActiveBeamsHitPlayer(px: number, py: number, playerRadius: number, dt: number): number {
+    let maxDamage = 0;
+    const effectivePlayerR = playerRadius * 0.85;
+
+    for (let i = 0; i < this.count; i++) {
+      if (this.phase[i] !== TELEGRAPH_PHASE_FIRE) continue;
+
+      let cd = this.hitCooldown[i];
+      if (cd > 0) {
+        cd -= dt;
+        if (cd < 0) cd = 0;
+        this.hitCooldown[i] = cd;
+      }
+      if (cd > 0) continue;
+
+      const x1 = this.x1[i];
+      const y1 = this.y1[i];
+      const x2 = this.x2[i];
+      const y2 = this.y2[i];
+      const hitR = this.width[i] * 0.5 + effectivePlayerR;
+      const vx = x2 - x1;
+      const vy = y2 - y1;
+      const wx = px - x1;
+      const wy = py - y1;
+      const lenSq = vx * vx + vy * vy;
+      let t = 0;
+      if (lenSq > 1e-6) {
+        t = (wx * vx + wy * vy) / lenSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+      }
+      const cx = x1 + vx * t;
+      const cy = y1 + vy * t;
+      const dx = cx - px;
+      const dy = cy - py;
+
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        this.hitCooldown[i] = BEAM_HIT_COOLDOWN;
+        const dmg = this.damage[i];
+        if (dmg > maxDamage) {
+          maxDamage = dmg;
+          this.lastBeamHitX = cx;
+          this.lastBeamHitY = cy;
+        }
+      }
+    }
+
+    return maxDamage;
   }
 
   updateByOwner(ownerId: number, x1: number, y1: number, x2: number, y2: number): boolean {
@@ -139,6 +279,10 @@ export class EnemyTelegraphPool {
     this.width[i] = this.width[last];
     this.ownerId[i] = this.ownerId[last];
     this.kind[i] = this.kind[last];
+    this.phase[i] = this.phase[last];
+    this.fireDuration[i] = this.fireDuration[last];
+    this.damage[i] = this.damage[last];
+    this.hitCooldown[i] = this.hitCooldown[last];
   }
 }
 
@@ -158,9 +302,19 @@ export class EnemyBulletPool {
   readonly life = new Float32Array(MAX_ENEMY_BULLETS);
   readonly maxLife = new Float32Array(MAX_ENEMY_BULLETS);
   readonly kind = new Uint8Array(MAX_ENEMY_BULLETS);
+  readonly grazed = new Uint8Array(MAX_ENEMY_BULLETS); // 0=not grazed, 1=already grazed
+  readonly reflected = new Uint8Array(MAX_ENEMY_BULLETS); // 0=hostile, 1=reflected/chrono-reversed
+
+  /** World coordinates of the most recently grazed bullet (valid when `checkGraze` returns > 0). */
+  lastGrazeX = 0;
+  lastGrazeY = 0;
 
   clear(): void {
     this.count = 0;
+    this.grazed.fill(0);
+    this.reflected.fill(0);
+    this.lastGrazeX = 0;
+    this.lastGrazeY = 0;
   }
 
   spawn(
@@ -200,6 +354,8 @@ export class EnemyBulletPool {
     this.life[i] = clampedLife;
     this.maxLife[i] = clampedLife;
     this.kind[i] = kind;
+    this.grazed[i] = 0;
+    this.reflected[i] = 0;
     return i;
   }
 
@@ -207,6 +363,7 @@ export class EnemyBulletPool {
    * Advances all active enemy projectiles, culls expired/out-of-arena shots, and tests
    * circle collision against the player. Once a hit connects in a tick, `invuln` flips true
    * locally so overlapping projectiles in the same frame cannot stack unfair multi-hits.
+   * Projectiles marked `reflected[i] !== 0` bypass player collision.
    *
    * @returns Number of projectiles that hit the player during this step.
    */
@@ -242,6 +399,10 @@ export class EnemyBulletPool {
         continue;
       }
 
+      if (this.reflected[i] !== 0) {
+        continue;
+      }
+
       const hitR = this.radius[i] + playerRadius * 0.86;
       const dx = nx - playerX;
       const dy = ny - playerY;
@@ -261,6 +422,40 @@ export class EnemyBulletPool {
     }
 
     return hits;
+  }
+
+  /**
+   * Checks un-grazed hostile projectiles passing through the annular graze ring
+   * `(innerRadius + bulletRadius, grazeRadius + bulletRadius]` around `(px, py)`.
+   * Marks newly grazed slots (`grazed[i] = 1`) and stores the latest grazed bullet position
+   * in `(lastGrazeX, lastGrazeY)` for audio and spark VFX.
+   *
+   * @returns Number of newly grazed projectiles on this frame.
+   */
+  checkGraze(px: number, py: number, innerRadius: number, grazeRadius: number): number {
+    if (grazeRadius <= innerRadius) return 0;
+    let grazedCount = 0;
+
+    for (let i = 0; i < this.count; i++) {
+      if (this.grazed[i] !== 0 || this.reflected[i] !== 0) continue;
+      const bx = this.x[i];
+      const by = this.y[i];
+      const dx = bx - px;
+      const dy = by - py;
+      const distSq = dx * dx + dy * dy;
+      const br = this.radius[i];
+      const outerR = grazeRadius + br;
+      if (distSq > outerR * outerR) continue;
+      const innerR = innerRadius + br;
+      if (distSq <= innerR * innerR) continue;
+
+      this.grazed[i] = 1;
+      this.lastGrazeX = bx;
+      this.lastGrazeY = by;
+      grazedCount++;
+    }
+
+    return grazedCount;
   }
 
   /**
@@ -294,6 +489,8 @@ export class EnemyBulletPool {
     this.life[i] = this.life[last];
     this.maxLife[i] = this.maxLife[last];
     this.kind[i] = this.kind[last];
+    this.grazed[i] = this.grazed[last];
+    this.reflected[i] = this.reflected[last];
   }
 }
 

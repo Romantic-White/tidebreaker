@@ -1,13 +1,27 @@
 import {
+  type AnomalyId,
+  type HullId,
+} from '../config/challenges.ts';
+import {
+  CODEX_ANOMALIES,
+  CODEX_ANOMALY_BY_ID,
   CODEX_BOSS_BY_ID,
   CODEX_BOSSES,
+  CODEX_CURSE_BY_ID,
+  CODEX_CURSES,
   CODEX_ENEMIES,
   CODEX_ENEMY_BY_KIND,
   CODEX_FUSION_BY_ID,
   CODEX_FUSIONS,
+  CODEX_HULL_BY_ID,
+  CODEX_HULLS,
+  CODEX_RELIC_BY_ID,
+  CODEX_RELICS,
   CODEX_UPGRADE_BY_ID,
   CODEX_UPGRADES,
+  type CodexCategoryId,
 } from '../config/codexCatalog.ts';
+import { type CurseId, type RelicId } from '../config/relics.ts';
 
 export const CODEX_STORAGE_KEY = 'prism_surge_codex_v1';
 
@@ -33,6 +47,10 @@ export interface CodexState {
   bosses: Record<string, CodexBossRecord>;
   upgrades: Record<string, CodexUpgradeRecord>;
   fusions: Record<string, CodexUpgradeRecord>;
+  relics: Record<string, CodexUpgradeRecord>;
+  curses: Record<string, CodexUpgradeRecord>;
+  hulls: Record<string, CodexUpgradeRecord>;
+  anomalies: Record<string, CodexUpgradeRecord>;
 }
 
 export interface CodexProgress {
@@ -42,11 +60,18 @@ export interface CodexProgress {
   bosses: [number, number];
   upgrades: [number, number];
   fusions: [number, number];
+  relics: [number, number];
+  curses: [number, number];
+  hulls: [number, number];
+  anomalies: [number, number];
 }
 
 export interface CodexLeaderboardSeedEntry {
   readonly upgrades?: readonly { readonly id: string }[];
   readonly build?: Readonly<Record<string, number>>;
+  readonly hullId?: string;
+  readonly relicIds?: readonly string[];
+  readonly curseIds?: readonly string[];
   readonly maxWave?: number;
   readonly wave?: number;
 }
@@ -56,6 +81,10 @@ const CANONICAL_BOSS_IDS = CODEX_BOSSES.map((b) => b.id).sort((a, b) => b.length
 const VALID_BOSS_IDS = new Set<string>(CANONICAL_BOSS_IDS);
 const VALID_UPGRADE_IDS = new Set<string>(CODEX_UPGRADES.map((u) => u.id));
 const VALID_FUSION_IDS = new Set<string>(CODEX_FUSIONS.map((f) => f.id));
+const VALID_RELIC_IDS = new Set<string>(CODEX_RELICS.map((r) => r.id));
+const VALID_CURSE_IDS = new Set<string>(CODEX_CURSES.map((c) => c.id));
+const VALID_HULL_IDS = new Set<string>(CODEX_HULLS.map((h) => h.id));
+const VALID_ANOMALY_IDS = new Set<string>(CODEX_ANOMALIES.map((a) => a.id));
 
 let cachedState: CodexState | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -97,7 +126,22 @@ export function createEmptyCodexState(): CodexState {
     bosses: {},
     upgrades: {},
     fusions: {},
+    relics: {},
+    curses: {},
+    hulls: {},
+    anomalies: {},
   };
+}
+
+function cloneRecordMap(
+  src: Record<string, CodexUpgradeRecord> | undefined,
+): Record<string, CodexUpgradeRecord> {
+  const out: Record<string, CodexUpgradeRecord> = {};
+  if (!src) return out;
+  for (const [k, rec] of Object.entries(src)) {
+    out[k] = { ...rec };
+  }
+  return out;
 }
 
 function cloneCodexState(src: CodexState): CodexState {
@@ -109,15 +153,36 @@ function cloneCodexState(src: CodexState): CodexState {
   for (const [k, rec] of Object.entries(src.bosses)) {
     bosses[k] = { ...rec };
   }
-  const upgrades: Record<string, CodexUpgradeRecord> = {};
-  for (const [k, rec] of Object.entries(src.upgrades)) {
-    upgrades[k] = { ...rec };
+  return {
+    enemies,
+    bosses,
+    upgrades: cloneRecordMap(src.upgrades),
+    fusions: cloneRecordMap(src.fusions),
+    relics: cloneRecordMap(src.relics),
+    curses: cloneRecordMap(src.curses),
+    hulls: cloneRecordMap(src.hulls),
+    anomalies: cloneRecordMap(src.anomalies),
+  };
+}
+
+function sanitizeCatalogRecordMap(
+  rawMap: unknown,
+  validIds: ReadonlySet<string>,
+  target: Record<string, CodexUpgradeRecord>,
+): void {
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return;
+  for (const [rawKey, rawVal] of Object.entries(rawMap as Record<string, unknown>)) {
+    if (!validIds.has(rawKey) || !rawVal || typeof rawVal !== 'object') continue;
+    const r = rawVal as Partial<CodexUpgradeRecord>;
+    const picks = sanitizeNonNegInt(r.picks);
+    const discovered = Boolean(r.discovered) || picks > 0;
+    if (!discovered) continue;
+    const prev = target[rawKey];
+    target[rawKey] = {
+      discovered: true,
+      picks: Math.max(prev?.picks ?? 0, picks),
+    };
   }
-  const fusions: Record<string, CodexUpgradeRecord> = {};
-  for (const [k, rec] of Object.entries(src.fusions)) {
-    fusions[k] = { ...rec };
-  }
-  return { enemies, bosses, upgrades, fusions };
 }
 
 export function sanitizeCodex(raw: unknown): CodexState {
@@ -198,6 +263,11 @@ export function sanitizeCodex(raw: unknown): CodexState {
       };
     }
   }
+
+  sanitizeCatalogRecordMap(obj.relics, VALID_RELIC_IDS, out.relics);
+  sanitizeCatalogRecordMap(obj.curses, VALID_CURSE_IDS, out.curses);
+  sanitizeCatalogRecordMap(obj.hulls, VALID_HULL_IDS, out.hulls);
+  sanitizeCatalogRecordMap(obj.anomalies, VALID_ANOMALY_IDS, out.anomalies);
 
   return out;
 }
@@ -469,8 +539,63 @@ export function recordUpgradePicked(upgradeId: string): boolean {
   return false;
 }
 
+function recordCatalogPick(
+  bucketKey: 'relics' | 'curses' | 'hulls' | 'anomalies',
+  validIds: ReadonlySet<string>,
+  id: string,
+): boolean {
+  if (!validIds.has(id)) return false;
+  const state = getLiveState();
+  const bucket = state[bucketKey];
+  const existing = bucket[id];
+  if (!existing || !existing.discovered) {
+    bucket[id] = {
+      discovered: true,
+      picks: (existing?.picks ?? 0) + 1,
+    };
+    dirty = false;
+    writeStorage(state);
+    return true;
+  }
+  existing.picks += 1;
+  scheduleFlush();
+  return false;
+}
+
 /**
- * Gently backfills upgrades & fusions already owned in saved Top-50 leaderboard runs.
+ * Records acquiring a Prism Relic (increments picks + ensures discovered).
+ * Returns `true` ONLY on first-ever discovery.
+ */
+export function recordRelicPicked(id: string): boolean {
+  return recordCatalogPick('relics', VALID_RELIC_IDS, id);
+}
+
+/**
+ * Records accepting a Forbidden Curse (increments picks + ensures discovered).
+ * Returns `true` ONLY on first-ever discovery.
+ */
+export function recordCurseAccepted(id: string): boolean {
+  return recordCatalogPick('curses', VALID_CURSE_IDS, id);
+}
+
+/**
+ * Records sorting out in an Interceptor Hull (increments picks + ensures discovered).
+ * Returns `true` ONLY on first-ever discovery.
+ */
+export function recordHullUsed(id: string): boolean {
+  return recordCatalogPick('hulls', VALID_HULL_IDS, id);
+}
+
+/**
+ * Records encountering a Wave Anomaly (increments seen count + ensures discovered).
+ * Returns `true` ONLY on first-ever discovery.
+ */
+export function recordAnomalySeen(id: string): boolean {
+  return recordCatalogPick('anomalies', VALID_ANOMALY_IDS, id);
+}
+
+/**
+ * Gently backfills upgrades, fusions, hulls, relics & curses already recorded in saved Top-50 leaderboard runs.
  * Supports both `{ build: Record<string, number> }` (live leaderboard shape) and `{ upgrades: [{ id }] }`.
  */
 export function seedCodexFromLeaderboard(entries: readonly CodexLeaderboardSeedEntry[]): void {
@@ -478,19 +603,24 @@ export function seedCodexFromLeaderboard(entries: readonly CodexLeaderboardSeedE
   const state = getLiveState();
   let changed = false;
 
+  const markBucket = (
+    bucket: Record<string, CodexUpgradeRecord>,
+    validIds: ReadonlySet<string>,
+    id: string,
+  ): void => {
+    if (!validIds.has(id)) return;
+    const prev = bucket[id];
+    if (!prev || !prev.discovered) {
+      bucket[id] = { discovered: true, picks: Math.max(1, prev?.picks ?? 0) };
+      changed = true;
+    }
+  };
+
   const markId = (id: string): void => {
     if (VALID_FUSION_IDS.has(id)) {
-      const prev = state.fusions[id];
-      if (!prev || !prev.discovered) {
-        state.fusions[id] = { discovered: true, picks: Math.max(1, prev?.picks ?? 0) };
-        changed = true;
-      }
+      markBucket(state.fusions, VALID_FUSION_IDS, id);
     } else if (VALID_UPGRADE_IDS.has(id)) {
-      const prev = state.upgrades[id];
-      if (!prev || !prev.discovered) {
-        state.upgrades[id] = { discovered: true, picks: Math.max(1, prev?.picks ?? 0) };
-        changed = true;
-      }
+      markBucket(state.upgrades, VALID_UPGRADE_IDS, id);
     }
   };
 
@@ -508,6 +638,21 @@ export function seedCodexFromLeaderboard(entries: readonly CodexLeaderboardSeedE
         if (Number(lv) > 0) markId(id);
       }
     }
+    if (typeof entry.hullId === 'string') {
+      markBucket(state.hulls, VALID_HULL_IDS, entry.hullId);
+    }
+    if (Array.isArray(entry.relicIds)) {
+      for (let j = 0; j < entry.relicIds.length; j++) {
+        const id = entry.relicIds[j];
+        if (typeof id === 'string') markBucket(state.relics, VALID_RELIC_IDS, id);
+      }
+    }
+    if (Array.isArray(entry.curseIds)) {
+      for (let j = 0; j < entry.curseIds.length; j++) {
+        const id = entry.curseIds[j];
+        if (typeof id === 'string') markBucket(state.curses, VALID_CURSE_IDS, id);
+      }
+    }
   }
 
   if (changed) {
@@ -517,7 +662,7 @@ export function seedCodexFromLeaderboard(entries: readonly CodexLeaderboardSeedE
 }
 
 export function getCodexEntryLabel(
-  category: 'enemy' | 'boss' | 'upgrade' | 'fusion',
+  category: CodexCategoryId,
   key: number | string,
 ): string | null {
   if (category === 'enemy') return CODEX_ENEMY_BY_KIND[Number(key)]?.name ?? null;
@@ -526,6 +671,10 @@ export function getCodexEntryLabel(
     return canonical ? CODEX_BOSS_BY_ID[canonical]?.name ?? null : null;
   }
   if (category === 'fusion') return CODEX_FUSION_BY_ID[String(key)]?.name ?? null;
+  if (category === 'relic') return CODEX_RELIC_BY_ID[String(key) as RelicId]?.name ?? null;
+  if (category === 'curse') return CODEX_CURSE_BY_ID[String(key) as CurseId]?.name ?? null;
+  if (category === 'hull') return CODEX_HULL_BY_ID[String(key) as HullId]?.name ?? null;
+  if (category === 'anomaly') return CODEX_ANOMALY_BY_ID[String(key) as AnomalyId]?.name ?? null;
   return CODEX_UPGRADE_BY_ID[String(key)]?.name ?? CODEX_FUSION_BY_ID[String(key)]?.name ?? null;
 }
 
@@ -547,10 +696,41 @@ export function getCodexProgress(state?: CodexState): CodexProgress {
   for (let i = 0; i < CODEX_FUSIONS.length; i++) {
     if (s.fusions[CODEX_FUSIONS[i].id]?.discovered) fusionsFound++;
   }
+  let relicsFound = 0;
+  for (let i = 0; i < CODEX_RELICS.length; i++) {
+    if (s.relics[CODEX_RELICS[i].id]?.discovered) relicsFound++;
+  }
+  let cursesFound = 0;
+  for (let i = 0; i < CODEX_CURSES.length; i++) {
+    if (s.curses[CODEX_CURSES[i].id]?.discovered) cursesFound++;
+  }
+  let hullsFound = 0;
+  for (let i = 0; i < CODEX_HULLS.length; i++) {
+    if (s.hulls[CODEX_HULLS[i].id]?.discovered) hullsFound++;
+  }
+  let anomaliesFound = 0;
+  for (let i = 0; i < CODEX_ANOMALIES.length; i++) {
+    if (s.anomalies[CODEX_ANOMALIES[i].id]?.discovered) anomaliesFound++;
+  }
 
   const total =
-    CODEX_ENEMIES.length + CODEX_BOSSES.length + CODEX_UPGRADES.length + CODEX_FUSIONS.length;
-  const discovered = enemiesFound + bossesFound + upgradesFound + fusionsFound;
+    CODEX_ENEMIES.length +
+    CODEX_BOSSES.length +
+    CODEX_UPGRADES.length +
+    CODEX_FUSIONS.length +
+    CODEX_RELICS.length +
+    CODEX_CURSES.length +
+    CODEX_HULLS.length +
+    CODEX_ANOMALIES.length;
+  const discovered =
+    enemiesFound +
+    bossesFound +
+    upgradesFound +
+    fusionsFound +
+    relicsFound +
+    cursesFound +
+    hullsFound +
+    anomaliesFound;
 
   return {
     discovered,
@@ -559,5 +739,9 @@ export function getCodexProgress(state?: CodexState): CodexProgress {
     bosses: [bossesFound, CODEX_BOSSES.length],
     upgrades: [upgradesFound, CODEX_UPGRADES.length],
     fusions: [fusionsFound, CODEX_FUSIONS.length],
+    relics: [relicsFound, CODEX_RELICS.length],
+    curses: [cursesFound, CODEX_CURSES.length],
+    hulls: [hullsFound, CODEX_HULLS.length],
+    anomalies: [anomaliesFound, CODEX_ANOMALIES.length],
   };
 }

@@ -8,10 +8,16 @@ import {
 } from '../render/vfxRendererExt.ts';
 import { EnemyBulletPool } from './enemyProjectiles.ts';
 import {
+  BULLET_FLAG_REFRACTED,
   BULLET_NEEDLE,
   BULLET_PIERCE,
   BulletPool,
+  ENEMY_AEGIS_PENTAGON,
   ENEMY_CORE,
+  ENEMY_GRAV_ANCHOR,
+  ENEMY_HEAVY,
+  ENEMY_NOVA_BEACON,
+  ENEMY_OCTO_HIVE,
   EnemyPool,
   MAX_ENEMIES,
   PARTICLE_GLOW,
@@ -19,43 +25,45 @@ import {
   PARTICLE_SPARK,
   ParticlePool,
   ShockwavePool,
+  WEAPON_REFRACT_BEAM,
 } from './pools.ts';
 import { GRID_CELL_SIZE, GRID_MASK, GRID_SHIFT, SpatialHashGrid } from './spatialHash.ts';
 
 // ==================== Pool Capacities (Zero-GC Fixed TypedArrays) ====================
 export const MAX_LIGHTNING_SEGMENTS = 640;
 export const MAX_LIGHTNING_NODES = 224;
-export const MAX_ORBITAL_LASERS = 24;
-export const MAX_SINGULARITIES = 8;
+export const MAX_ORBITAL_LASERS = 28;
+export const MAX_SINGULARITIES = 12;
 export const MAX_HOMING_MISSILES = 144;
 export const MISSILE_TRAIL_LEN = 8;
-export const MAX_FROST_NOVAS = 24;
+export const MAX_FROST_NOVAS = 28;
 export const MAX_FROST_MARKS = 512;
 export const MAX_PLASMA_WAKE = 200;
-export const MAX_WINGMAN_DRONES = 4;
-export const MAX_DRONE_BEAMS = 48;
-export const MAX_CRESCENTS = 56;
+export const MAX_WINGMAN_DRONES = 7;
+export const MAX_DRONE_BEAMS = 64;
+export const MAX_CRESCENTS = 64;
 export const MAX_STARBURSTS = 160;
 export const MAX_CONTAGION_LINKS = 256;
 
-// 4 New Base Skills + Fusion Beam Pools
-export const MAX_BOOMERANGS = 32;
+// Base Skills + Fusion Beam Pools
+export const MAX_BOOMERANGS = 40;
 export const BOOMERANG_TRAIL_LEN = 7;
-export const MAX_MORTAR_SHELLS = 24;
-export const MAX_MORTAR_ZONES = 24;
-export const MAX_MIRROR_TURRETS = 6;
-export const MAX_MIRROR_BEAMS = 96;
+export const MAX_MORTAR_SHELLS = 28;
+export const MAX_MORTAR_ZONES = 28;
+export const MAX_MIRROR_TURRETS = 8;
+export const MAX_MIRROR_BEAMS = 128;
 export const MAX_CHRONO_NOVAS = 16;
-export const MAX_PHOTON_WAVES = 24;
+export const MAX_PHOTON_WAVES = 28;
 export const MAX_PRISM_METEORS = 20;
-export const MAX_RESONANCE_RINGS = 12;
-export const MAX_SPECTRUM_BEAMS = 12;
+export const MAX_RESONANCE_RINGS = 16;
+export const MAX_SPECTRUM_BEAMS = 16;
 export const MAX_AURORA_NODES = 120;
 
 const TWO_PI = Math.PI * 2;
-const MAX_SPLITS_PER_FRAME = 18;
-const MAX_LIGHTNING_CHAINS_PER_FRAME = 14;
+const MAX_SPLITS_PER_FRAME = 20;
+const MAX_LIGHTNING_CHAINS_PER_FRAME = 16;
 const MAX_CRIT_SPLASHES_PER_FRAME = 20;
+const MAX_CRYO_SHATTERS_PER_FRAME = 12;
 
 export type VfxDamageSource =
   | 'chainLightning'
@@ -76,6 +84,12 @@ export type VfxDamageSource =
   | 'resonanceRing'
   | 'spectrumCannon'
   | 'auroraRibbon'
+  | 'railSpike'
+  | 'gravityWell'
+  | 'solarFlare'
+  | 'phaseTurret'
+  | 'voidScythe'
+  | 'aegisPulse'
   | 'fusion';
 
 export interface VfxPlayerView {
@@ -127,7 +141,31 @@ export interface VfxUpdateContext {
   readonly simTime?: number;
   readonly overdriveActive?: boolean;
   readonly isDemo?: boolean;
+  // Zero-GC Relic, Anomaly & Synergy Scalar Extensions
+  readonly arcChainBonus?: number;
+  readonly pullRadiusMult?: number;
+  readonly relicCryoShatter?: number;
+  readonly relicArcCrit?: boolean;
+  readonly relicDoubleEchoChance?: number;
+  readonly relicFusionDmgMult?: number;
+  readonly relicFusionCdMult?: number;
+  readonly relicGravityEatBullets?: boolean;
+  readonly synergyFrostTier?: number;
+  readonly synergyLightningTier?: number;
+  readonly synergyBeamTier?: number;
+  readonly synergyBlastTier?: number;
+  readonly synergyBladeTier?: number;
+  readonly synergyBarrageTier?: number;
+  readonly synergySurvivalTier?: number;
+  // Additional zero-GC hull & combat bridge callbacks/scalars
+  readonly extraDroneCount?: number;
+  readonly droneDamageMult?: number;
+  readonly skillRadiusMult?: number;
+  readonly onAegisShieldGain?: (amount: number) => void;
+  readonly onOverdriveEnergyGain?: (amount: number) => void;
 }
+
+export type VfxContext = VfxUpdateContext;
 
 export function getCritBonusFromBuild(build: ExtendedBuildLevels): {
   critChanceBonus: number;
@@ -331,6 +369,8 @@ export class SingularityPool {
   readonly pullStrength = new Float32Array(MAX_SINGULARITIES);
   readonly damage = new Float32Array(MAX_SINGULARITIES);
   readonly isStellar = new Uint8Array(MAX_SINGULARITIES); // 1 = fusionStellarCollapse
+  readonly wellMode = new Uint8Array(MAX_SINGULARITIES); // 0=singularity, 1=gravityWell, 2=fusionCryoSingularity
+  readonly slowFactor = new Float32Array(MAX_SINGULARITIES);
 
   clear(): void {
     this.count = 0;
@@ -347,6 +387,8 @@ export class SingularityPool {
     pullStrength: number,
     damage: number,
     isStellar = 0,
+    wellMode = 0,
+    slowFactor = 0.45,
   ): void {
     const i = this.count < MAX_SINGULARITIES ? this.count++ : 0;
     this.x[i] = x;
@@ -362,6 +404,8 @@ export class SingularityPool {
     this.pullStrength[i] = pullStrength;
     this.damage[i] = damage;
     this.isStellar[i] = isStellar;
+    this.wellMode[i] = wellMode;
+    this.slowFactor[i] = slowFactor;
   }
 
   swapRemove(i: number): void {
@@ -380,6 +424,8 @@ export class SingularityPool {
     this.pullStrength[i] = this.pullStrength[last];
     this.damage[i] = this.damage[last];
     this.isStellar[i] = this.isStellar[last];
+    this.wellMode[i] = this.wellMode[last];
+    this.slowFactor[i] = this.slowFactor[last];
   }
 }
 
@@ -872,6 +918,9 @@ export class BoomerangPool {
   readonly damage = new Float32Array(MAX_BOOMERANGS);
   readonly tickTimer = new Float32Array(MAX_BOOMERANGS);
   readonly refractCd = new Float32Array(MAX_BOOMERANGS);
+  readonly boomKind = new Uint8Array(MAX_BOOMERANGS); // 0=prismBoomerang, 1=voidScythe, 2=fusionSolarReaper
+  readonly executeBonus = new Float32Array(MAX_BOOMERANGS);
+  readonly flameTimer = new Float32Array(MAX_BOOMERANGS);
 
   // Zero-GC circular ribbon trail history
   readonly trailX = new Float32Array(MAX_BOOMERANGS * BOOMERANG_TRAIL_LEN);
@@ -892,6 +941,8 @@ export class BoomerangPool {
     curveDir: number,
     radius: number,
     damage: number,
+    boomKind = 0,
+    executeBonus = 0,
   ): void {
     const i = this.count < MAX_BOOMERANGS ? this.count++ : 0;
     this.x[i] = x;
@@ -901,12 +952,15 @@ export class BoomerangPool {
     this.spin[i] = angle;
     this.curveDir[i] = curveDir;
     this.age[i] = 0;
-    this.outDuration[i] = 0.56;
-    this.maxAge[i] = 1.65;
+    this.outDuration[i] = boomKind >= 1 ? 0.68 : 0.56;
+    this.maxAge[i] = boomKind >= 1 ? 1.95 : 1.65;
     this.radius[i] = radius;
     this.damage[i] = damage;
     this.tickTimer[i] = 0.02;
     this.refractCd[i] = 0;
+    this.boomKind[i] = boomKind;
+    this.executeBonus[i] = executeBonus;
+    this.flameTimer[i] = 0.08;
 
     const base = i * BOOMERANG_TRAIL_LEN;
     this.trailX[base] = x;
@@ -943,6 +997,9 @@ export class BoomerangPool {
     this.damage[i] = this.damage[last];
     this.tickTimer[i] = this.tickTimer[last];
     this.refractCd[i] = this.refractCd[last];
+    this.boomKind[i] = this.boomKind[last];
+    this.executeBonus[i] = this.executeBonus[last];
+    this.flameTimer[i] = this.flameTimer[last];
     this.trailHead[i] = this.trailHead[last];
     this.trailCount[i] = this.trailCount[last];
     this.trailTimer[i] = this.trailTimer[last];
@@ -1069,6 +1126,7 @@ export class MirrorTurretPool {
   readonly angle = new Float32Array(MAX_MIRROR_TURRETS);
   readonly fireTimer = new Float32Array(MAX_MIRROR_TURRETS);
   readonly pulse = new Float32Array(MAX_MIRROR_TURRETS);
+  readonly turretKind = new Uint8Array(MAX_MIRROR_TURRETS); // 0=mirrorTurret, 1=phaseTurret
 
   clear(): void {
     this.count = 0;
@@ -1076,6 +1134,7 @@ export class MirrorTurretPool {
     this.y.fill(0);
     this.fireTimer.fill(0);
     this.pulse.fill(0);
+    this.turretKind.fill(0);
   }
 }
 
@@ -1309,6 +1368,9 @@ export class ResonanceRingPool {
   readonly vulnBonus = new Float32Array(MAX_RESONANCE_RINGS);
   readonly isHarmonicTide = new Uint8Array(MAX_RESONANCE_RINGS);
   readonly secondBlastDone = new Uint8Array(MAX_RESONANCE_RINGS);
+  readonly ringKind = new Uint8Array(MAX_RESONANCE_RINGS); // 0=resonanceRing, 1=aegisPulse, 2=fusionAegisCitadel
+  readonly bulletsCleared = new Int16Array(MAX_RESONANCE_RINGS);
+  readonly shieldPer4 = new Float32Array(MAX_RESONANCE_RINGS);
 
   clear(): void {
     this.count = 0;
@@ -1322,6 +1384,8 @@ export class ResonanceRingPool {
     damage: number,
     vulnBonus: number,
     isHarmonicTide: number,
+    ringKind = 0,
+    shieldPer4 = 0,
   ): void {
     const i = this.count < MAX_RESONANCE_RINGS ? this.count++ : 0;
     this.x[i] = x;
@@ -1335,6 +1399,9 @@ export class ResonanceRingPool {
     this.vulnBonus[i] = vulnBonus;
     this.isHarmonicTide[i] = isHarmonicTide;
     this.secondBlastDone[i] = 0;
+    this.ringKind[i] = ringKind;
+    this.bulletsCleared[i] = 0;
+    this.shieldPer4[i] = shieldPer4;
   }
 
   swapRemove(i: number): void {
@@ -1351,6 +1418,9 @@ export class ResonanceRingPool {
     this.vulnBonus[i] = this.vulnBonus[last];
     this.isHarmonicTide[i] = this.isHarmonicTide[last];
     this.secondBlastDone[i] = this.secondBlastDone[last];
+    this.ringKind[i] = this.ringKind[last];
+    this.bulletsCleared[i] = this.bulletsCleared[last];
+    this.shieldPer4[i] = this.shieldPer4[last];
   }
 }
 
@@ -1497,6 +1567,16 @@ export class VfxSystemManager {
   private resonanceTimer = 2.1;
   private spectrumTimer = 2.3;
   private auroraSlashTimer = 1.6;
+  // 6 Brand-New High-Energy Skill Timers
+  private railSpikeTimer = 1.4;
+  private gravityWellTimer = 2.4;
+  private solarFlareTimer = 2.0;
+  private voidScytheTimer = 1.8;
+  private aegisPulseTimer = 2.6;
+  // Synergy & Relic Aux Timers / Counters
+  private blastCounter = 0;
+  private beamResonanceTimer = 0.6;
+  private bladeParryTimer = 0;
   private auroraDistAccum = 0;
   private mirrorLinkTimer = 0.12;
   private starRingTickTimer = 0.1;
@@ -1512,13 +1592,14 @@ export class VfxSystemManager {
   private splitsThisFrame = 0;
   private lightningChainsThisFrame = 0;
   private critSplashesThisFrame = 0;
+  private cryoShattersThisFrame = 0;
   private critStarburstIcd = 0;
   private splitPrismIcd = 0;
   private contagionDetonateIcd = 0;
   private lastVfxRippleAt = -10;
 
   // Pre-allocated scratch arrays (zero GC)
-  private readonly chainVisitedIds = new Int32Array(20);
+  private readonly chainVisitedIds = new Int32Array(32);
   private readonly beamHitIds = new Int32Array(64);
 
   reset(): void {
@@ -1567,6 +1648,14 @@ export class VfxSystemManager {
     this.resonanceTimer = 2.1;
     this.spectrumTimer = 2.3;
     this.auroraSlashTimer = 1.6;
+    this.railSpikeTimer = 1.4;
+    this.gravityWellTimer = 2.4;
+    this.solarFlareTimer = 2.0;
+    this.voidScytheTimer = 1.8;
+    this.aegisPulseTimer = 2.6;
+    this.blastCounter = 0;
+    this.beamResonanceTimer = 0.6;
+    this.bladeParryTimer = 0;
     this.auroraDistAccum = 0;
     this.mirrorLinkTimer = 0.12;
     this.starRingTickTimer = 0.1;
@@ -1580,9 +1669,127 @@ export class VfxSystemManager {
     this.splitsThisFrame = 0;
     this.lightningChainsThisFrame = 0;
     this.critSplashesThisFrame = 0;
+    this.cryoShattersThisFrame = 0;
     this.critStarburstIcd = 0;
     this.splitPrismIcd = 0;
     this.contagionDetonateIcd = 0;
+  }
+
+  /**
+   * Zero-GC vulnerability / armor-shred application shared by Shatter Prism relic, Rail Spike,
+   * Valkyrie-S carrier marks, Tactical Pulse, and Lightning Shock Synergy.
+   */
+  applyArmorShredVuln(enemyIdx: number, enemyId: number, duration: number, bonus: number): void {
+    if (enemyIdx < 0 || enemyIdx >= MAX_ENEMIES) return;
+    if (this.vulnEnemyId[enemyIdx] !== enemyId || this.vulnTimer[enemyIdx] <= 0) {
+      this.vulnEnemyId[enemyIdx] = enemyId;
+      this.vulnTimer[enemyIdx] = duration;
+      this.vulnBonus[enemyIdx] = bonus;
+    } else {
+      if (this.vulnTimer[enemyIdx] < duration) this.vulnTimer[enemyIdx] = duration;
+      if (this.vulnBonus[enemyIdx] < bonus) this.vulnBonus[enemyIdx] = bonus;
+    }
+  }
+
+  /**
+   * Public trigger for Abyssal Relic `chronoWarper` (auto 8s time-dilation & bullet-clear pulse).
+   */
+  triggerChronoPulse(
+    x: number,
+    y: number,
+    radius: number,
+    clearBullets: boolean,
+    ctx: VfxUpdateContext,
+  ): void {
+    const chP = ELEMENTAL_PALETTES.chrono.primary;
+    this.chronoNovas.spawn(x, y, radius, 0.62, 16 * ctx.damageMult, 0.22);
+    if (clearBullets && ctx.enemyBullets) {
+      ctx.enemyBullets.clearRadius(x, y, radius);
+    }
+    this.emitRateLimitedRipple(x, y, radius, 0.72, 0.57, chP[0], chP[1], chP[2], ctx, 0.4);
+    if (!ctx.isDemo) ctx.audio?.playChronoNova(x);
+  }
+
+  /**
+   * Public trigger for Lightning Synergy 6-tier: every 15 chain hits drops a high-voltage skybolt.
+   */
+  triggerSkybolt(x: number, y: number, damage: number, ctx: VfxUpdateContext): void {
+    const amp = Math.max(0.5, ctx.vfxAmp);
+    const ltP = ELEMENTAL_PALETTES.lightning.primary;
+    this.lightningSegments.spawn(x, y - 420, x, y, 14 * amp, 0.28, ltP[0], ltP[1], ltP[2]);
+    this.lightningNodes.spawn(x, y, 42 * amp, 0.28, ltP[0], ltP[1], ltP[2]);
+    this.starbursts.spawn(x, y, 108 * amp, Math.random() * Math.PI, 0.3, ltP[0], ltP[1], ltP[2]);
+    ctx.shockwaves.spawn(x, y, 12, 140, 14, 0.3, ltP[0], ltP[1], ltP[2], 0.96);
+    this.damageInRadius(x, y, 140, damage, true, 'chainLightning', -1, ctx);
+    this.triggerChainLightning(x, y, -1, Math.max(2, ctx.build.chainLightning), ctx, amp, false);
+    if (!ctx.isDemo) ctx.audio?.playLightning(x);
+  }
+
+  /**
+   * Fusion 16 (`fusionAegisCitadel`): whenever player shield blocks a hit or Aegis Pulse clears bullets,
+   * all deployed turrets immediately unleash a synchronized high-damage counter-laser barrage!
+   */
+  onPlayerShieldHit(ctx: VfxUpdateContext): void {
+    if (ctx.build.fusionAegisCitadel <= 0) return;
+    this.fireAegisCitadelCounterVolley(ctx, Math.max(0.5, ctx.vfxAmp));
+  }
+
+  /**
+   * Hook called from Simulation when an enemy dies so Cryo Shatter Core / Frost 6-tier
+   * triggers ice explosions and Blade 6-tier emits residual crescent waves.
+   */
+  onEnemyKilled(
+    idx: number,
+    enemyId: number,
+    x: number,
+    y: number,
+    maxHp: number,
+    ctx: VfxUpdateContext,
+  ): void {
+    const isChilled = this.chillEnemyId[idx] === enemyId && this.chillTimer[idx] > 0;
+    const frostTier = ctx.synergyFrostTier ?? 0;
+    const relicShatter = ctx.relicCryoShatter ?? 0;
+    if (
+      isChilled &&
+      (relicShatter > 0 || frostTier >= 3) &&
+      this.cryoShattersThisFrame < MAX_CRYO_SHATTERS_PER_FRAME
+    ) {
+      this.cryoShattersThisFrame++;
+      const amp = Math.max(0.5, ctx.vfxAmp);
+      const rad = Math.max(relicShatter > 0 ? 145 : 0, frostTier >= 3 ? 130 : 0) * (ctx.skillRadiusMult ?? 1);
+      const pct = relicShatter > 0 ? (relicShatter >= 1 ? 0.22 : relicShatter) : 0.18;
+      const dmg = Math.max(18 * ctx.damageMult, Math.min(maxHp * pct, 420 * ctx.damageMult));
+      const frP = ELEMENTAL_PALETTES.frost.primary;
+      ctx.shockwaves.spawn(x, y, 10, rad, 11, 0.26, frP[0], frP[1], frP[2], 0.9);
+      this.spawnIceShatter(x, y, ctx.particles, amp);
+      this.damageInRadius(x, y, rad, dmg, false, 'frostNova', idx, ctx);
+      // Spread chill to nearby survivors
+      const e = ctx.enemies;
+      const grid = ctx.grid;
+      const rSq = rad * rad;
+      const minCx = grid.cellX(x - rad);
+      const maxCx = grid.cellX(x + rad);
+      const minCy = grid.cellY(y - rad);
+      const maxCy = grid.cellY(y + rad);
+      for (let gy = minCy; gy <= maxCy; gy++) {
+        const row = gy << GRID_SHIFT;
+        for (let gx = minCx; gx <= maxCx; gx++) {
+          let j = grid.head[row | gx];
+          while (j !== -1) {
+            if (j !== idx && e.hp[j] > 0) {
+              const dx = e.x[j] - x;
+              const dy = e.y[j] - y;
+              if (dx * dx + dy * dy <= rSq) {
+                this.chillEnemyId[j] = e.id[j];
+                if (this.chillTimer[j] < 2.2) this.chillTimer[j] = 2.2;
+                if (this.chillSlow[j] < 0.42) this.chillSlow[j] = 0.42;
+              }
+            }
+            j = grid.next[j];
+          }
+        }
+      }
+    }
   }
 
   spawnPhotonWave(
@@ -1637,10 +1844,37 @@ export class VfxSystemManager {
     this.splitsThisFrame = 0;
     this.lightningChainsThisFrame = 0;
     this.critSplashesThisFrame = 0;
+    this.cryoShattersThisFrame = 0;
     if (this.critStarburstIcd > 0) this.critStarburstIcd = Math.max(0, this.critStarburstIcd - dt);
     if (this.splitPrismIcd > 0) this.splitPrismIcd = Math.max(0, this.splitPrismIcd - dt);
     if (this.contagionDetonateIcd > 0) {
       this.contagionDetonateIcd = Math.max(0, this.contagionDetonateIcd - dt);
+    }
+    if (this.beamResonanceTimer > 0) this.beamResonanceTimer -= dt;
+    if (this.bladeParryTimer > 0) this.bladeParryTimer -= dt;
+
+    // Blade Synergy 6-tier: every 6s automatically parry 1 enemy bullet touching the blade ring!
+    if ((ctx.synergyBladeTier ?? 0) >= 3 && this.bladeParryTimer <= 0 && ctx.enemyBullets && ctx.enemyBullets.count > 0) {
+      const eb = ctx.enemyBullets;
+      const p = ctx.player;
+      const parryRad = 135;
+      const parrySq = parryRad * parryRad;
+      for (let b = eb.count - 1; b >= 0; b--) {
+        if (eb.reflected[b] !== 0) continue;
+        const dx = eb.x[b] - p.x;
+        const dy = eb.y[b] - p.y;
+        if (dx * dx + dy * dy <= parrySq) {
+          const bx = eb.x[b];
+          const by = eb.y[b];
+          eb.swapRemove(b);
+          this.bladeParryTimer = 6.0;
+          const blP = ELEMENTAL_PALETTES.blade.primary;
+          this.starbursts.spawn(bx, by, 54, Math.atan2(dy, dx), 0.24, blP[0], blP[1], blP[2]);
+          ctx.shockwaves.spawn(bx, by, 8, 62, 8, 0.2, blP[0], blP[1], blP[2], 0.9);
+          if (!ctx.isDemo) ctx.audio?.playShieldBlock(bx);
+          break;
+        }
+      }
     }
 
     const amp = Math.max(0.5, ctx.vfxAmp);
@@ -1866,10 +2100,16 @@ export class VfxSystemManager {
     }
 
     if (build.supernovaSlash > 0) {
+      // Blade Synergy: dashing refreshes Supernova Slash cooldown immediately!
+      if ((ctx.synergyBladeTier ?? 0) >= 2) {
+        this.slashTimer = Math.min(this.slashTimer, 0.15);
+      }
       const lv = build.supernovaSlash;
       const isSolar = build.fusionSolarBladeTide > 0 ? 1 : 0;
-      const rad = (128 + lv * 22) * (isSolar ? 1.32 : 1.0);
-      const dmg = (28 + lv * 14) * ctx.damageMult * (isSolar ? 1.45 : 1.0);
+      const bladeWidthMult = (ctx.synergyBladeTier ?? 0) >= 1 ? 1.18 : 1.0;
+      const fusionDmgMult = isSolar ? (ctx.relicFusionDmgMult ?? 1) : 1;
+      const rad = (128 + lv * 22) * (isSolar ? 1.32 : 1.0) * bladeWidthMult;
+      const dmg = (28 + lv * 14) * ctx.damageMult * (isSolar ? 1.45 : 1.0) * fusionDmgMult;
       this.crescents.spawn(
         x,
         y,
@@ -1973,6 +2213,18 @@ export class VfxSystemManager {
     const build = ctx.build;
     const p = ctx.player;
     const odSpeed = ctx.overdriveActive ? 1.35 : 1.0;
+    const echoChance = ctx.relicDoubleEchoChance ?? 0;
+    const fusionDmg = ctx.relicFusionDmgMult ?? 1.0;
+    const fusionCd = ctx.relicFusionCdMult ?? 1.0;
+    const pullMult = ctx.pullRadiusMult ?? 1.0;
+    const radMult = ctx.skillRadiusMult ?? 1.0;
+    const beamRangeMult = (ctx.synergyBeamTier ?? 0) >= 1 ? 1.18 : 1.0;
+    const blastRadMult = (ctx.synergyBlastTier ?? 0) >= 1 ? 1.18 : 1.0;
+    const blastDmgMult = (ctx.synergyBlastTier ?? 0) >= 1 ? 1.15 : 1.0;
+    const bladeSpdMult = (ctx.synergyBladeTier ?? 0) >= 1 ? 1.22 : 1.0;
+    const bladeWidMult = (ctx.synergyBladeTier ?? 0) >= 1 ? 1.18 : 1.0;
+    const frostDurMult = (ctx.synergyFrostTier ?? 0) >= 1 ? 1.35 : 1.0;
+    const frostSlowAdd = (ctx.synergyFrostTier ?? 0) >= 1 ? 0.12 : 0;
 
     // 1. Orbital Sweeping Lasers
     if (build.orbitalLaser > 0) {
@@ -1980,20 +2232,23 @@ export class VfxSystemManager {
       if (this.orbitalLaserTimer <= 0) {
         const lv = build.orbitalLaser;
         this.orbitalLaserTimer = Math.max(6.2 * 0.42, 6.2 - lv * 0.58);
-        const beamCount = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
-        const length = 520 + lv * 75;
-        const width = (24 + lv * 4) * Math.min(1.3, 0.9 + amp * 0.12);
-        const dur = 1.55 + lv * 0.24;
-        const dmg = (14 + lv * 7.5) * ctx.damageMult;
-        const baseAng = p.angle - 0.65;
-        const angVel = (1.65 + lv * 0.16) * (Math.random() < 0.5 ? 1 : -1);
-        const col = ELEMENTAL_PALETTES.solar.primary;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const beamCount = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+          const length = (520 + lv * 75) * beamRangeMult;
+          const width = (24 + lv * 4) * Math.min(1.3, 0.9 + amp * 0.12);
+          const dur = 1.55 + lv * 0.24;
+          const dmg = (14 + lv * 7.5) * ctx.damageMult;
+          const baseAng = p.angle - 0.65 + c * 0.55;
+          const angVel = (1.65 + lv * 0.16) * (c === 0 ? (Math.random() < 0.5 ? 1 : -1) : -1);
+          const col = ELEMENTAL_PALETTES.solar.primary;
 
-        for (let b = 0; b < beamCount; b++) {
-          const a = baseAng + (b / beamCount) * TWO_PI;
-          this.orbitalLasers.spawn(p.x, p.y, a, angVel, length, width, dur, dmg, col[0], col[1], col[2], 1);
+          for (let b = 0; b < beamCount; b++) {
+            const a = baseAng + (b / beamCount) * TWO_PI;
+            this.orbitalLasers.spawn(p.x, p.y, a, angVel, length, width, dur, dmg, col[0], col[1], col[2], 1);
+          }
+          ctx.shockwaves.spawn(p.x, p.y, 12, 64, 9, 0.24, col[0], col[1], col[2], 0.85);
         }
-        ctx.shockwaves.spawn(p.x, p.y, 12, 64, 9, 0.24, col[0], col[1], col[2], 0.85);
         if (!ctx.isDemo) ctx.audio?.playOrbitalLaser(p.x);
       }
     }
@@ -2004,28 +2259,39 @@ export class VfxSystemManager {
       if (this.singularityTimer <= 0) {
         const lv = build.singularity;
         const isStellar = build.fusionStellarCollapse > 0 ? 1 : 0;
-        this.singularityTimer = Math.max(9.5 * 0.42, 9.5 - lv * 0.9);
-        const target = this.findNearestEnemy(p.x, p.y, 580, ctx.enemies, ctx.grid);
-        const launchAngle =
-          target >= 0 ? Math.atan2(ctx.enemies.y[target] - p.y, ctx.enemies.x[target] - p.x) : p.angle;
-        const launchSpeed = 340;
-        const radius = (185 + lv * 28) * (isStellar ? 1.2 : 1.0);
-        const coreRad = 30 + lv * 4 + (isStellar ? 6 : 0);
-        const life = 2.6 + lv * 0.32 + (isStellar ? 0.45 : 0);
-        const pull = 540 + lv * 105;
-        const dmg = (24 + lv * 13) * ctx.damageMult * (isStellar ? 1.38 : 1.0);
-        this.singularities.spawn(
-          p.x + Math.cos(launchAngle) * 28,
-          p.y + Math.sin(launchAngle) * 28,
-          Math.cos(launchAngle) * launchSpeed,
-          Math.sin(launchAngle) * launchSpeed,
-          radius,
-          coreRad,
-          life,
-          pull,
-          dmg,
-          isStellar,
-        );
+        const baseCd = Math.max(9.5 * 0.42, 9.5 - lv * 0.9);
+        this.singularityTimer = isStellar ? Math.max(2.6, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const target = this.findNearestEnemy(p.x, p.y, 580, ctx.enemies, ctx.grid);
+          const launchAngle =
+            (target >= 0 ? Math.atan2(ctx.enemies.y[target] - p.y, ctx.enemies.x[target] - p.x) : p.angle) +
+            c * 0.75;
+          const launchSpeed = 340;
+          const radius = (185 + lv * 28) * (isStellar ? 1.2 : 1.0) * pullMult * blastRadMult;
+          const coreRad = 30 + lv * 4 + (isStellar ? 6 : 0);
+          const life = 2.6 + lv * 0.32 + (isStellar ? 0.45 : 0);
+          const pull = (540 + lv * 105) * pullMult;
+          const dmg =
+            (24 + lv * 13) *
+            ctx.damageMult *
+            blastDmgMult *
+            (isStellar ? 1.38 * fusionDmg : 1.0);
+          this.singularities.spawn(
+            p.x + Math.cos(launchAngle) * 28,
+            p.y + Math.sin(launchAngle) * 28,
+            Math.cos(launchAngle) * launchSpeed,
+            Math.sin(launchAngle) * launchSpeed,
+            radius,
+            coreRad,
+            life,
+            pull,
+            dmg,
+            isStellar,
+            0,
+            0,
+          );
+        }
         if (!ctx.isDemo) ctx.audio?.playSingularity(p.x);
       }
     }
@@ -2035,11 +2301,14 @@ export class VfxSystemManager {
       this.missileTimer -= dt * odSpeed;
       if (this.missileTimer <= 0) {
         const lv = build.homingMissiles;
-        this.missileTimer = Math.max(2.8 * 0.42, 2.8 - lv * 0.28);
-        const volley = 2 + lv;
+        const hasSwarm = build.fusionSwarmPrismBurst > 0;
+        const baseCd = Math.max(2.8 * 0.42, 2.8 - lv * 0.28);
+        this.missileTimer = hasSwarm ? Math.max(0.85, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const volley = (2 + lv) * casts;
         const speed = 500 + lv * 32;
-        const dmg = (22 + lv * 10) * ctx.damageMult;
-        const splash = 58 + lv * 10;
+        const dmg = (22 + lv * 10) * ctx.damageMult * blastDmgMult * (hasSwarm ? fusionDmg : 1.0);
+        const splash = (58 + lv * 10) * blastRadMult * radMult;
         const msP = ELEMENTAL_PALETTES.missile.primary;
         const msS = ELEMENTAL_PALETTES.missile.secondary;
         for (let m = 0; m < volley; m++) {
@@ -2072,12 +2341,17 @@ export class VfxSystemManager {
       this.frostNovaTimer -= dt * odSpeed;
       if (this.frostNovaTimer <= 0) {
         const lv = build.frostNova;
-        this.frostNovaTimer = Math.max(5.4 * 0.42, 5.4 - lv * 0.55);
-        const maxRad = 210 + lv * 42;
-        const dmg = (18 + lv * 9) * ctx.damageMult;
-        const slowDur = 3.0 + lv * 0.55;
-        const slowFactor = Math.min(0.72, 0.34 + lv * 0.08);
-        this.frostNovas.spawn(p.x, p.y, maxRad, 0.62, dmg, slowDur, slowFactor);
+        const hasFusion = build.fusionPermafrostStorm > 0 || build.fusionCryoSingularity > 0;
+        const baseCd = Math.max(5.4 * 0.42, 5.4 - lv * 0.55);
+        this.frostNovaTimer = hasFusion ? Math.max(1.5, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const maxRad = (210 + lv * 42) * radMult * (c === 1 ? 1.18 : 1.0);
+          const dmg = (18 + lv * 9) * ctx.damageMult * (hasFusion ? fusionDmg : 1.0);
+          const slowDur = (3.0 + lv * 0.55) * frostDurMult;
+          const slowFactor = Math.min(0.84, 0.34 + lv * 0.08 + frostSlowAdd);
+          this.frostNovas.spawn(p.x, p.y, maxRad, 0.62 + c * 0.14, dmg, slowDur, slowFactor);
+        }
         if (!ctx.isDemo) ctx.audio?.playFrostNova(p.x);
       }
     }
@@ -2088,88 +2362,97 @@ export class VfxSystemManager {
       if (this.slashTimer <= 0) {
         const lv = build.supernovaSlash;
         const isSolar = build.fusionSolarBladeTide > 0 ? 1 : 0;
-        this.slashTimer = Math.max(3.6 * 0.42, 3.6 - lv * 0.36);
-        const rad = (120 + lv * 22) * (isSolar ? 1.38 : 1.0);
-        const dmg = (26 + lv * 13) * ctx.damageMult * (isSolar ? 1.48 : 1.0);
-        const solP = ELEMENTAL_PALETTES.solar.primary;
-        const solS = ELEMENTAL_PALETTES.solar.secondary;
-        this.crescents.spawn(
-          p.x,
-          p.y,
-          p.angle,
-          610 + lv * 30,
-          rad,
-          isSolar ? 1.75 : 1.4,
-          0.52 + lv * 0.04,
-          dmg,
-          isSolar ? solS[0] : solP[0],
-          isSolar ? solS[1] : solP[1],
-          isSolar ? solS[2] : solP[2],
-          isSolar,
-        );
-        if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
-        if (lv >= 3 || isSolar) {
+        const baseCd = Math.max(3.6 * 0.42, 3.6 - lv * 0.36);
+        this.slashTimer = isSolar ? Math.max(1.1, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const rad = (120 + lv * 22) * (isSolar ? 1.38 : 1.0) * bladeWidMult;
+          const dmg = (26 + lv * 13) * ctx.damageMult * (isSolar ? 1.48 * fusionDmg : 1.0);
+          const solP = ELEMENTAL_PALETTES.solar.primary;
+          const solS = ELEMENTAL_PALETTES.solar.secondary;
+          const angOff = c === 1 ? Math.PI : 0;
           this.crescents.spawn(
             p.x,
             p.y,
-            p.angle + 0.38,
-            570 + lv * 25,
-            rad * 0.82,
-            1.25,
-            0.44,
-            dmg * 0.75,
-            solP[0],
-            solP[1],
-            solP[2],
+            p.angle + angOff,
+            (610 + lv * 30) * bladeSpdMult,
+            rad,
+            (isSolar ? 1.75 : 1.4) * bladeWidMult,
+            0.52 + lv * 0.04,
+            dmg,
+            isSolar ? solS[0] : solP[0],
+            isSolar ? solS[1] : solP[1],
+            isSolar ? solS[2] : solP[2],
             isSolar,
           );
-          this.crescents.spawn(
-            p.x,
-            p.y,
-            p.angle - 0.38,
-            570 + lv * 25,
-            rad * 0.82,
-            1.25,
-            0.44,
-            dmg * 0.75,
-            solS[0],
-            solS[1],
-            solS[2],
-            isSolar,
-          );
+          if (lv >= 3 || isSolar) {
+            this.crescents.spawn(
+              p.x,
+              p.y,
+              p.angle + angOff + 0.38,
+              (570 + lv * 25) * bladeSpdMult,
+              rad * 0.82,
+              1.25 * bladeWidMult,
+              0.44,
+              dmg * 0.75,
+              solP[0],
+              solP[1],
+              solP[2],
+              isSolar,
+            );
+            this.crescents.spawn(
+              p.x,
+              p.y,
+              p.angle + angOff - 0.38,
+              (570 + lv * 25) * bladeSpdMult,
+              rad * 0.82,
+              1.25 * bladeWidMult,
+              0.44,
+              dmg * 0.75,
+              solS[0],
+              solS[1],
+              solS[2],
+              isSolar,
+            );
+          }
         }
+        if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
       }
     }
 
-    // 6. NEW SKILL 1: Quantum Prism Boomerang (量子棱刃)
+    // 6. Quantum Prism Boomerang (量子棱刃)
     if (build.prismBoomerang > 0) {
       this.boomerangTimer -= dt * odSpeed;
       if (this.boomerangTimer <= 0) {
         const lv = build.prismBoomerang;
-        this.boomerangTimer = Math.max(2.7 * 0.42, 2.7 - lv * 0.24);
-        const count = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
-        const speed = 640 + lv * 35;
+        const hasKaleido = build.fusionKaleidoBlades > 0;
+        const baseCd = Math.max(2.7 * 0.42, 2.7 - lv * 0.24);
+        this.boomerangTimer = hasKaleido ? Math.max(0.85, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const count = (lv >= 5 ? 3 : lv >= 3 ? 2 : 1) * casts;
+        const speed = (640 + lv * 35) * bladeSpdMult;
         const rad = (28 + lv * 3) * Math.min(1.3, 0.92 + amp * 0.12);
-        const dmg = (24 + lv * 11) * ctx.damageMult * (build.fusionKaleidoBlades > 0 ? 1.35 : 1.0);
+        const dmg = (24 + lv * 11) * ctx.damageMult * (hasKaleido ? 1.35 * fusionDmg : 1.0);
         const half = (count - 1) * 0.5;
         for (let k = 0; k < count; k++) {
           const ang = p.angle + (k - half) * 0.55;
           const curveDir = (k & 1) === 0 ? 1 : -1;
-          this.boomerangs.spawn(p.x, p.y, ang, speed, curveDir, rad, dmg);
+          this.boomerangs.spawn(p.x, p.y, ang, speed, curveDir, rad, dmg, 0, 0);
         }
         if (!ctx.isDemo) ctx.audio?.playBoomerang(p.x);
       }
     }
 
-    // 7. NEW SKILL 2: Star-Abyss Mortar (星渊重炮)
+    // 7. Star-Abyss Mortar (星渊重炮)
     if (build.prismMortar > 0) {
       this.mortarTimer -= dt * odSpeed;
       if (this.mortarTimer <= 0) {
         const lv = build.prismMortar;
         this.mortarTimer = Math.max(3.8 * 0.42, 3.8 - lv * 0.32);
-        const shells = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
-        const blastRad = (125 + lv * 18) * Math.min(1.35, 0.9 + amp * 0.14);
-        const dmg = (42 + lv * 19) * ctx.damageMult;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const shells = (lv >= 5 ? 3 : lv >= 3 ? 2 : 1) * casts;
+        const blastRad = (125 + lv * 18) * blastRadMult * radMult * Math.min(1.35, 0.9 + amp * 0.14);
+        const dmg = (42 + lv * 19) * ctx.damageMult * blastDmgMult;
         for (let s = 0; s < shells; s++) {
           const targetIdx = this.findDenseClusterEnemy(p.x, p.y, 640, ctx.enemies, s * 17);
           let tx = p.x + Math.cos(p.angle + s * 0.5) * 280;
@@ -2178,30 +2461,34 @@ export class VfxSystemManager {
             tx = ctx.enemies.x[targetIdx] + (Math.random() - 0.5) * 42;
             ty = ctx.enemies.y[targetIdx] + (Math.random() - 0.5) * 42;
           }
-          this.mortarShells.spawn(p.x, p.y, tx, ty, 0.58 + s * 0.11, blastRad, dmg, 0);
+          this.mortarShells.spawn(p.x, p.y, tx, ty, 0.58 + s * 0.09, blastRad, dmg, 0);
         }
       }
     }
 
-    // 8. NEW SKILL 4: Chrono Nova (Platinum Sky-Blue #8ce6ff + White Core; ring matches exact maxRad!)
+    // 8. Chrono Nova (时停脉波 + Fusion 8: Chrono Judgement)
     if (build.chronoNova > 0) {
       this.chronoTimer -= dt * odSpeed;
       if (this.chronoTimer <= 0) {
         const lv = build.chronoNova;
-        this.chronoTimer = Math.max(6.4 * 0.42, 6.4 - lv * 0.6);
-        const maxRad = (240 + lv * 36) * Math.min(1.35, 0.9 + amp * 0.12);
+        const hasJudge = build.fusionChronoJudgement > 0;
+        const baseCd = Math.max(6.4 * 0.42, 6.4 - lv * 0.6);
+        this.chronoTimer = hasJudge ? Math.max(1.9, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const maxRad = (240 + lv * 36) * radMult * Math.min(1.35, 0.9 + amp * 0.12);
         const dmg = (20 + lv * 9) * ctx.damageMult;
         const vuln = 0.22 + lv * 0.06;
         const chP = ELEMENTAL_PALETTES.chrono.primary;
-        this.chronoNovas.spawn(p.x, p.y, maxRad, 0.78, dmg, vuln);
+        for (let c = 0; c < casts; c++) {
+          this.chronoNovas.spawn(p.x, p.y, maxRad * (c === 1 ? 1.15 : 1.0), 0.78 + c * 0.16, dmg, vuln);
+        }
         this.emitRateLimitedRipple(p.x, p.y, maxRad, 0.78, 0.57, chP[0], chP[1], chP[2], ctx, 0.5);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
 
-        // Fusion 8: Chrono Judgement — call down 3 resonant Star-Abyss Mortars onto trapped targets!
-        if (build.fusionChronoJudgement > 0) {
+        if (hasJudge) {
           const mLv = Math.max(1, build.prismMortar);
-          const blastRad = (140 + mLv * 20) * Math.min(1.35, 0.9 + amp * 0.14);
-          const mDmg = (52 + mLv * 22) * ctx.damageMult * 1.4;
+          const blastRad = (140 + mLv * 20) * blastRadMult * radMult * Math.min(1.35, 0.9 + amp * 0.14);
+          const mDmg = (52 + mLv * 22) * ctx.damageMult * blastDmgMult * 1.4 * fusionDmg;
           for (let k = 0; k < 3; k++) {
             const tIdx = this.findDenseClusterEnemy(p.x, p.y, maxRad * 0.95, ctx.enemies, k * 23);
             const fallbackA = p.angle + (k / 3) * TWO_PI;
@@ -2213,16 +2500,18 @@ export class VfxSystemManager {
       }
     }
 
-    // 9. MEGA SKILL 1: Prism Meteor (棱镜光雨 + Fusion 9: fusionMeteorStorm 星瀑雷狱!)
+    // 9. Prism Meteor (棱镜光雨 + Fusion 9: fusionMeteorStorm 星瀑雷狱!)
     if (build.prismMeteor > 0) {
       this.meteorTimer -= dt * odSpeed;
       if (this.meteorTimer <= 0) {
         const lv = build.prismMeteor;
         const isStorm = build.fusionMeteorStorm > 0 ? 1 : 0;
-        this.meteorTimer = Math.max(3.6 * 0.42, 3.6 - lv * 0.34);
-        const count = Math.min(5, 2 + Math.floor(lv * 0.7));
-        const rad = (108 + lv * 18) * (isStorm ? 1.32 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
-        const dmg = (44 + lv * 18) * ctx.damageMult * (isStorm ? 1.38 : 1.0);
+        const baseCd = Math.max(3.6 * 0.42, 3.6 - lv * 0.34);
+        this.meteorTimer = isStorm ? Math.max(1.2, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const count = Math.min(8, (2 + Math.floor(lv * 0.7)) * casts);
+        const rad = (108 + lv * 18) * (isStorm ? 1.32 : 1.0) * blastRadMult * radMult * Math.min(1.35, 0.9 + amp * 0.14);
+        const dmg = (44 + lv * 18) * ctx.damageMult * blastDmgMult * (isStorm ? 1.38 * fusionDmg : 1.0);
         for (let m = 0; m < count; m++) {
           const tIdx = this.findDenseClusterEnemy(p.x, p.y, 640, ctx.enemies, m * 31 + ((this.elapsedTime * 10) | 0));
           const fallbackA = p.angle + (m / count) * TWO_PI;
@@ -2235,79 +2524,86 @@ export class VfxSystemManager {
               ? ctx.enemies.y[tIdx] + (Math.random() - 0.5) * 46
               : p.y + Math.sin(fallbackA) * (190 + m * 52);
           const hue = isStorm ? 0.63 : 0.11;
-          this.prismMeteors.spawn(tx, ty, 0.36 + m * 0.09, rad, dmg, isStorm, hue);
+          this.prismMeteors.spawn(tx, ty, 0.36 + m * 0.08, rad, dmg, isStorm, hue);
         }
       }
     }
 
-    // 10. MEGA SKILL 2: Resonance Ring (Platinum Sky-Blue #8ce6ff + White Core; exact AoE radius!)
+    // 10. Resonance Ring (脉冲共鸣环 + Fusion 10: fusionHarmonicTide)
     if (build.resonanceRing > 0) {
       this.resonanceTimer -= dt * odSpeed;
       if (this.resonanceTimer <= 0) {
         const lv = build.resonanceRing;
         const isTide = build.fusionHarmonicTide > 0 ? 1 : 0;
-        this.resonanceTimer = Math.max(4.4 * 0.42, 4.4 - lv * 0.42);
-        const maxRad = (235 + lv * 38) * (isTide ? 1.24 : 1.0) * Math.min(1.35, 0.9 + amp * 0.14);
-        const dmg = (24 + lv * 11) * ctx.damageMult * (isTide ? 1.42 : 1.0);
+        const baseCd = Math.max(4.4 * 0.42, 4.4 - lv * 0.42);
+        this.resonanceTimer = isTide ? Math.max(1.5, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const maxRad = (235 + lv * 38) * (isTide ? 1.24 : 1.0) * radMult * Math.min(1.35, 0.9 + amp * 0.14);
+        const dmg = (24 + lv * 11) * ctx.damageMult * (isTide ? 1.42 * fusionDmg : 1.0);
         const vuln = 0.22 + lv * 0.05 + (isTide ? 0.12 : 0);
-        this.resonanceRings.spawn(p.x, p.y, maxRad, 0.72, dmg, vuln, isTide);
+        for (let c = 0; c < casts; c++) {
+          this.resonanceRings.spawn(p.x, p.y, maxRad * (c === 1 ? 1.16 : 1.0), 0.72 + c * 0.15, dmg, vuln, isTide, 0, 0);
+        }
         const rCol = isTide ? ELEMENTAL_PALETTES.frost.primary : ELEMENTAL_PALETTES.chrono.primary;
         this.emitRateLimitedRipple(p.x, p.y, maxRad, isTide ? 0.96 : 0.72, isTide ? 0.52 : 0.57, rCol[0], rCol[1], rCol[2], ctx, 0.42);
         if (!ctx.isDemo) ctx.audio?.playChronoNova(p.x);
       }
     }
 
-    // 11. MEGA SKILL 3: Spectrum Cannon (Controlled Cyan / Gold / Magenta Signature Triad + White-Hot Core!)
+    // 11. Spectrum Cannon (折射光谱炮 + Fusion 11: fusionSevenRaySever)
     if (build.spectrumCannon > 0) {
       this.spectrumTimer -= dt * odSpeed;
       if (this.spectrumTimer <= 0) {
         const lv = build.spectrumCannon;
         const isSeven = build.fusionSevenRaySever > 0;
-        this.spectrumTimer = Math.max(4.3 * 0.42, 4.3 - lv * 0.42);
-        const tIdx = this.findDenseClusterEnemy(p.x, p.y, 760, ctx.enemies, (this.elapsedTime * 13) | 0);
-        const ang =
-          tIdx >= 0
-            ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x)
-            : p.angle;
-        const ca = Math.cos(ang);
-        const sa = Math.sin(ang);
-        const len = 1100;
-        const width = (32 + lv * 6) * (isSeven ? 1.25 : 1.0) * Math.min(1.3, 0.9 + amp * 0.12);
-        const dmg = (48 + lv * 20) * ctx.damageMult * (isSeven ? 1.45 : 1.0);
-        const endX = p.x + ca * len;
-        const endY = p.y + sa * len;
-        this.spectrumBeams.spawn(p.x + ca * 18, p.y + sa * 18, endX, endY, width, 0.46, (this.elapsedTime * 0.4) % 1);
-        this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2], ctx, amp);
+        const baseCd = Math.max(4.3 * 0.42, 4.3 - lv * 0.42);
+        this.spectrumTimer = isSeven ? Math.max(1.4, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const tIdx = this.findDenseClusterEnemy(p.x, p.y, 760, ctx.enemies, ((this.elapsedTime * 13) | 0) + c * 19);
+          const ang =
+            (tIdx >= 0
+              ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x)
+              : p.angle) + (c === 1 ? 0.28 : 0);
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const len = 1100 * beamRangeMult;
+          const width = (32 + lv * 6) * (isSeven ? 1.25 : 1.0) * Math.min(1.3, 0.9 + amp * 0.12);
+          const dmg = (48 + lv * 20) * ctx.damageMult * (isSeven ? 1.45 * fusionDmg : 1.0);
+          const endX = p.x + ca * len;
+          const endY = p.y + sa * len;
+          this.spectrumBeams.spawn(p.x + ca * 18, p.y + sa * 18, endX, endY, width, 0.46, (this.elapsedTime * 0.4) % 1);
+          this.damageAlongRay(p.x, p.y, ca, sa, len, width * 0.72, dmg, isSeven ? 'fusion' : 'spectrumCannon', SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2], ctx, amp);
 
-        // Refract into 3-5 secondary split prism beams in the Controlled Cyan / Gold / Magenta signature triad!
-        const impactDist = tIdx >= 0 ? Math.min(len * 0.85, Math.hypot(ctx.enemies.x[tIdx] - p.x, ctx.enemies.y[tIdx] - p.y)) : 320;
-        const ix = p.x + ca * impactDist;
-        const iy = p.y + sa * impactDist;
-        const splits = Math.min(5, 2 + Math.ceil(lv * 0.6) + (isSeven ? 1 : 0));
-        const splitLen = 460;
-        const splitDmg = dmg * 0.62;
-        for (let s = 0; s < splits; s++) {
-          const frac = splits === 1 ? 0 : s / (splits - 1) - 0.5;
-          const sAng = ang + frac * 1.48;
-          const sca = Math.cos(sAng);
-          const ssa = Math.sin(sAng);
-          const col = sampleTriadColor(SPECTRUM_TRIAD, s / Math.max(1, splits - 1));
-          this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, col[0], col[1], col[2]);
-          this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', col[0], col[1], col[2], ctx, amp);
-        }
-        this.starbursts.spawn(ix, iy, 128 * amp, ang, 0.34, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
-        this.starbursts.spawn(ix, iy, 90 * amp, ang + Math.PI * 0.25, 0.28, SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2]);
+          const impactDist = tIdx >= 0 ? Math.min(len * 0.85, Math.hypot(ctx.enemies.x[tIdx] - p.x, ctx.enemies.y[tIdx] - p.y)) : 320;
+          const ix = p.x + ca * impactDist;
+          const iy = p.y + sa * impactDist;
+          const beamSplitBonus = (ctx.synergyBeamTier ?? 0) >= 2 ? 1 : 0;
+          const splits = Math.min(6, 2 + Math.ceil(lv * 0.6) + (isSeven ? 1 : 0) + beamSplitBonus);
+          const splitLen = 460 * beamRangeMult;
+          const splitDmg = dmg * 0.62;
+          for (let s = 0; s < splits; s++) {
+            const frac = splits === 1 ? 0 : s / (splits - 1) - 0.5;
+            const sAng = ang + frac * 1.48;
+            const sca = Math.cos(sAng);
+            const ssa = Math.sin(sAng);
+            const col = sampleTriadColor(SPECTRUM_TRIAD, s / Math.max(1, splits - 1));
+            this.mirrorBeams.spawn(ix, iy, ix + sca * splitLen, iy + ssa * splitLen, 13, 0.32, col[0], col[1], col[2]);
+            this.damageAlongRay(ix, iy, sca, ssa, splitLen, 16, splitDmg, isSeven ? 'fusion' : 'spectrumCannon', col[0], col[1], col[2], ctx, amp);
+          }
+          this.starbursts.spawn(ix, iy, 128 * amp, ang, 0.34, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
+          this.starbursts.spawn(ix, iy, 90 * amp, ang + Math.PI * 0.25, 0.28, SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2]);
 
-        // Fusion 11: Seven-Ray Sever spawns 3 spinning homing quantum blades along the beam!
-        if (isSeven) {
-          const bLv = Math.max(1, build.prismBoomerang);
-          const bDmg = (34 + bLv * 14) * ctx.damageMult * 1.3;
-          for (let k = 0; k < 3; k++) {
-            const distAlong = 140 + k * 140;
-            const bx = p.x + ca * distAlong;
-            const by = p.y + sa * distAlong;
-            const bAng = ang + (k - 1) * 0.72;
-            this.boomerangs.spawn(bx, by, bAng, 680, k === 1 ? 1 : -1, 32 + bLv * 3, bDmg);
+          if (isSeven) {
+            const bLv = Math.max(1, build.prismBoomerang);
+            const bDmg = (34 + bLv * 14) * ctx.damageMult * 1.3 * fusionDmg;
+            for (let k = 0; k < 3; k++) {
+              const distAlong = 140 + k * 140;
+              const bx = p.x + ca * distAlong;
+              const by = p.y + sa * distAlong;
+              const bAng = ang + (k - 1) * 0.72;
+              this.boomerangs.spawn(bx, by, bAng, 680 * bladeSpdMult, k === 1 ? 1 : -1, 32 + bLv * 3, bDmg, 0, 0);
+            }
           }
         }
         if (!ctx.isDemo) {
@@ -2317,42 +2613,441 @@ export class VfxSystemManager {
       }
     }
 
-    // 12. MEGA SKILL 4: Aurora Ribbon periodic light-wave slashes (+ Fusion 12: fusionAuroraCascade 极光星辉瀑!)
+    // 12. Aurora Ribbon periodic light-wave slashes (+ Fusion 12: fusionAuroraCascade 极光星辉瀑!)
     if (build.auroraRibbon > 0) {
       this.auroraSlashTimer -= dt * odSpeed;
       if (this.auroraSlashTimer <= 0) {
         const lv = build.auroraRibbon;
         const isCascade = build.fusionAuroraCascade > 0;
-        this.auroraSlashTimer = Math.max(2.5 * 0.42, 2.5 - lv * 0.25);
-        const rad = (104 + lv * 16) * (isCascade ? 1.3 : 1.0);
-        const dmg = (24 + lv * 11) * ctx.damageMult * (isCascade ? 1.55 : 1.0);
-        const moveAng = Math.hypot(p.vx, p.vy) > 25 ? Math.atan2(p.vy, p.vx) : p.angle;
-        const slashCount = isCascade ? 3 : 1;
-        for (let k = 0; k < slashCount; k++) {
-          const offset = slashCount === 1 ? 0 : (k - 1) * 0.56;
-          const a = moveAng + Math.PI + offset; // sweeps back through pursuing enemies!
-          const col = k === 0 ? SPECTRUM_TRIAD.a : k === 1 ? SPECTRUM_TRIAD.b : SPECTRUM_TRIAD.c;
-          this.crescents.spawn(
-            p.x,
-            p.y,
-            a,
-            540 + lv * 24,
-            rad,
-            isCascade ? 1.55 : 1.25,
-            0.46,
-            dmg,
-            col[0],
-            col[1],
-            col[2],
-            isCascade ? 1 : 0,
-          );
-        }
-        if (isCascade) {
-          this.starbursts.spawn(p.x, p.y, 104 * amp, moveAng, 0.3, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
+        const baseCd = Math.max(2.5 * 0.42, 2.5 - lv * 0.25);
+        this.auroraSlashTimer = isCascade ? Math.max(0.85, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const rad = (104 + lv * 16) * (isCascade ? 1.3 : 1.0) * bladeWidMult;
+          const dmg = (24 + lv * 11) * ctx.damageMult * (isCascade ? 1.55 * fusionDmg : 1.0);
+          const moveAng = Math.hypot(p.vx, p.vy) > 25 ? Math.atan2(p.vy, p.vx) : p.angle;
+          const slashCount = isCascade ? 3 : 1;
+          for (let k = 0; k < slashCount; k++) {
+            const offset = slashCount === 1 ? 0 : (k - 1) * 0.56;
+            const a = moveAng + Math.PI + offset + c * 0.4;
+            const col = k === 0 ? SPECTRUM_TRIAD.a : k === 1 ? SPECTRUM_TRIAD.b : SPECTRUM_TRIAD.c;
+            this.crescents.spawn(
+              p.x,
+              p.y,
+              a,
+              (540 + lv * 24) * bladeSpdMult,
+              rad,
+              (isCascade ? 1.55 : 1.25) * bladeWidMult,
+              0.46,
+              dmg,
+              col[0],
+              col[1],
+              col[2],
+              isCascade ? 1 : 0,
+            );
+          }
+          if (isCascade) {
+            this.starbursts.spawn(p.x, p.y, 104 * amp, moveAng, 0.3, SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2]);
+          }
         }
         if (!ctx.isDemo) ctx.audio?.playCrescentSlash(p.x);
       }
     }
+
+    // ==================== 6 Brand-New High-Energy Skills + 4 New Dual-Skill Fusions ====================
+
+    // 13. NEW SKILL: Rail Spike (磁轨穿刺针 + Fusion 13: fusionRailStorm 磁轨风暴!)
+    if (build.railSpike > 0) {
+      this.railSpikeTimer -= dt * odSpeed;
+      if (this.railSpikeTimer <= 0) {
+        const lv = build.railSpike;
+        const isRailStorm = build.fusionRailStorm > 0;
+        const baseCd = Math.max(1.15, 2.5 - lv * 0.22);
+        this.railSpikeTimer = isRailStorm ? Math.max(0.75, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const spikes = (lv >= 5 ? 4 : lv >= 3 ? 3 : 2) * casts;
+        const railLen = (720 + lv * 65) * beamRangeMult;
+        const armorMult = 1.2 + lv * 0.08;
+        const baseDmg = (34 + lv * 14) * ctx.damageMult * (isRailStorm ? 1.25 * fusionDmg : 1.0);
+        const half = (spikes - 1) * 0.5;
+        const railCol = ELEMENTAL_PALETTES.frost.primary;
+
+        for (let s = 0; s < spikes; s++) {
+          const tIdx = s === 0 ? this.findNearestEnemy(p.x, p.y, 760, ctx.enemies, ctx.grid) : -1;
+          const aimBase =
+            tIdx >= 0 ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x) : p.angle;
+          const ang = aimBase + (s - half) * 0.14;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const ox = p.x + ca * 22;
+          const oy = p.y + sa * 22;
+
+          // Razor-sharp instant rail laser visual via orbitalLasers (anchored, zero spin) + mirrorBeams
+          this.orbitalLasers.spawn(
+            ox,
+            oy,
+            ang,
+            0,
+            railLen,
+            (11 + lv * 1.6) * Math.min(1.3, 0.9 + amp * 0.12),
+            0.16,
+            0, // damage applied instantaneously below with armor-pierce & rail storm splits
+            isRailStorm ? 0.92 : railCol[0],
+            isRailStorm ? 0.96 : railCol[1],
+            1.0,
+            0,
+          );
+          this.mirrorBeams.spawn(ox, oy, ox + ca * railLen, oy + sa * railLen, 10 + lv, 0.2, 0.32, 0.96, 1.0);
+          this.fireRailSpikeRay(ox, oy, ca, sa, railLen, 16 + lv * 1.5, baseDmg, armorMult, isRailStorm, ctx, amp);
+        }
+        this.starbursts.spawn(p.x, p.y, 58 * amp, p.angle, 0.2, 0.32, 0.96, 1.0);
+        if (!ctx.isDemo) ctx.audio?.playShot(true, p.x);
+      }
+    }
+
+    // 14. NEW SKILL: Gravity Well (脉冲牵引雷 + Fusion 14: fusionCryoSingularity 永寂寒渊!)
+    if (build.gravityWell > 0) {
+      this.gravityWellTimer -= dt * odSpeed;
+      if (this.gravityWellTimer <= 0) {
+        const lv = build.gravityWell;
+        const isCryoAbyss = build.fusionCryoSingularity > 0;
+        const baseCd = Math.max(3.0, 5.8 - lv * 0.52);
+        this.gravityWellTimer = isCryoAbyss ? Math.max(1.8, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        for (let c = 0; c < casts; c++) {
+          const tIdx = this.findDenseClusterEnemy(p.x, p.y, 560, ctx.enemies, ((this.elapsedTime * 11) | 0) + c * 29);
+          const ang =
+            (tIdx >= 0 ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x) : p.angle) +
+            c * 0.65;
+          const radius =
+            (170 + lv * 26) *
+            pullMult *
+            radMult *
+            blastRadMult *
+            (isCryoAbyss ? 1.35 : 1.0);
+          const dmg =
+            (26 + lv * 12) *
+            ctx.damageMult *
+            blastDmgMult *
+            (isCryoAbyss ? 1.48 * fusionDmg : 1.0);
+          const slowFactor = Math.min(0.84, 0.38 + lv * 0.07 + frostSlowAdd + (isCryoAbyss ? 0.15 : 0));
+          this.singularities.spawn(
+            p.x + Math.cos(ang) * 28,
+            p.y + Math.sin(ang) * 28,
+            Math.cos(ang) * 420,
+            Math.sin(ang) * 420,
+            radius,
+            22 + lv * 3,
+            1.4,
+            (620 + lv * 95) * pullMult * (isCryoAbyss ? 1.25 : 1.0),
+            dmg,
+            0,
+            isCryoAbyss ? 2 : 1,
+            slowFactor,
+          );
+        }
+        if (!ctx.isDemo) ctx.audio?.playSingularity(p.x);
+      }
+    }
+
+    // 15. NEW SKILL: Solar Flare (耀斑日珥炮)
+    if (build.solarFlare > 0) {
+      this.solarFlareTimer -= dt * odSpeed;
+      if (this.solarFlareTimer <= 0) {
+        const lv = build.solarFlare;
+        const hasReaper = build.fusionSolarReaper > 0;
+        const baseCd = Math.max(1.9, 4.1 - lv * 0.35);
+        this.solarFlareTimer = hasReaper ? Math.max(1.15, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const solP = ELEMENTAL_PALETTES.solar.primary;
+        const solS = ELEMENTAL_PALETTES.solar.secondary;
+
+        for (let c = 0; c < casts; c++) {
+          const tIdx = this.findDenseClusterEnemy(p.x, p.y, 580, ctx.enemies, ((this.elapsedTime * 17) | 0) + c * 23);
+          const ang =
+            (tIdx >= 0 ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x) : p.angle) +
+            (c === 1 ? 0.35 : 0);
+          const range = (240 + lv * 32) * radMult * blastRadMult;
+          const dmg = (44 + lv * 18) * ctx.damageMult * blastDmgMult * (hasReaper ? 1.25 * fusionDmg : 1.0);
+          const tx =
+            tIdx >= 0 && c === 0
+              ? ctx.enemies.x[tIdx]
+              : p.x + Math.cos(ang) * Math.min(360, range * 0.85);
+          const ty =
+            tIdx >= 0 && c === 0
+              ? ctx.enemies.y[tIdx]
+              : p.y + Math.sin(ang) * Math.min(360, range * 0.85);
+
+          // Scorching prominence crescent wave + fast heavy solar flare shell leaving high-burn magma pool
+          this.crescents.spawn(
+            p.x,
+            p.y,
+            ang,
+            560 + lv * 26,
+            (110 + lv * 16) * radMult,
+            1.45,
+            0.44,
+            dmg * 0.65,
+            solS[0],
+            solS[1],
+            solS[2],
+            1,
+          );
+          this.mortarShells.spawn(p.x, p.y, tx, ty, 0.36 + c * 0.08, (118 + lv * 16) * blastRadMult * radMult, dmg, 0);
+          // Immediately scorch a front-line plasma wake magma pool along the launch axis
+          this.plasmaWake.spawn(
+            p.x + Math.cos(ang) * 110,
+            p.y + Math.sin(ang) * 110,
+            (54 + lv * 8) * blastRadMult,
+            2.2 + lv * 0.4,
+            dmg * 0.32,
+            1,
+          );
+          this.starbursts.spawn(p.x + Math.cos(ang) * 32, p.y + Math.sin(ang) * 32, 82 * amp, ang, 0.24, solP[0], solP[1], solP[2]);
+        }
+        if (!ctx.isDemo) ctx.audio?.playMortarBoom(p.x);
+      }
+    }
+
+    // 16. NEW SKILL: Void Scythe (虚空回旋镰 + Fusion 15: fusionSolarReaper 日珥死神!)
+    if (build.voidScythe > 0) {
+      this.voidScytheTimer -= dt * odSpeed;
+      if (this.voidScytheTimer <= 0) {
+        const lv = build.voidScythe;
+        const isSolarReaper = build.fusionSolarReaper > 0;
+        const baseCd = Math.max(1.7, 3.6 - lv * 0.3);
+        this.voidScytheTimer = isSolarReaper ? Math.max(0.95, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const count = (lv >= 5 ? 3 : lv >= 3 ? 2 : 1) * casts;
+        const speed = (680 + lv * 34) * bladeSpdMult;
+        const rad = (40 + lv * 4.5) * bladeWidMult * Math.min(1.35, 0.92 + amp * 0.14);
+        const dmg =
+          (34 + lv * 14) *
+          ctx.damageMult *
+          (isSolarReaper ? 1.42 * fusionDmg : 1.0);
+        const execBonus = 0.3 + lv * 0.1;
+        const half = (count - 1) * 0.5;
+        const vdP = ELEMENTAL_PALETTES.void.primary;
+        const solS = ELEMENTAL_PALETTES.solar.secondary;
+
+        for (let k = 0; k < count; k++) {
+          const ang = p.angle + (k - half) * 0.72;
+          const curveDir = (k & 1) === 0 ? 1 : -1;
+          this.boomerangs.spawn(
+            p.x,
+            p.y,
+            ang,
+            speed,
+            curveDir,
+            rad,
+            dmg,
+            isSolarReaper ? 2 : 1,
+            execBonus,
+          );
+          // Emit vivid violet (or molten solar-void) crescent cut on throw!
+          this.crescents.spawn(
+            p.x,
+            p.y,
+            ang,
+            520 * bladeSpdMult,
+            (92 + lv * 12) * bladeWidMult,
+            1.35 * bladeWidMult,
+            0.34,
+            dmg * 0.55,
+            isSolarReaper ? solS[0] : vdP[0],
+            isSolarReaper ? solS[1] : vdP[1],
+            isSolarReaper ? solS[2] : vdP[2],
+            isSolarReaper ? 1 : 0,
+          );
+        }
+        if (!ctx.isDemo) ctx.audio?.playBoomerang(p.x);
+      }
+    }
+
+    // 17. NEW SKILL: Aegis Pulse (相位反震环 + Fusion 16: fusionAegisCitadel 折光堡垒!)
+    if (build.aegisPulse > 0) {
+      this.aegisPulseTimer -= dt * odSpeed;
+      if (this.aegisPulseTimer <= 0) {
+        const lv = build.aegisPulse;
+        const isCitadel = build.fusionAegisCitadel > 0;
+        const baseCd = Math.max(3.6, 7.0 - lv * 0.65);
+        this.aegisPulseTimer = isCitadel ? Math.max(1.9, baseCd * fusionCd) : baseCd;
+        const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const maxRad = (195 + lv * 28) * radMult * (isCitadel ? 1.18 : 1.0);
+        const dmg = (24 + lv * 10) * ctx.damageMult * (isCitadel ? 1.35 * fusionDmg : 1.0);
+        const shieldReward = 2 + lv;
+        const blP = ELEMENTAL_PALETTES.blade.primary;
+
+        for (let c = 0; c < casts; c++) {
+          this.resonanceRings.spawn(
+            p.x,
+            p.y,
+            maxRad * (c === 1 ? 1.15 : 1.0),
+            0.58 + c * 0.12,
+            dmg,
+            0.14 + lv * 0.04,
+            0,
+            isCitadel ? 2 : 1,
+            shieldReward,
+          );
+        }
+        this.emitRateLimitedRipple(p.x, p.y, maxRad, 0.82, 0.42, blP[0], blP[1], blP[2], ctx, 0.38);
+
+        // Fusion 16 (`fusionAegisCitadel`): deployed turrets also emit mini bullet-clearing Aegis rings!
+        if (isCitadel && this.mirrorTurrets.count > 0) {
+          for (let t = 0; t < this.mirrorTurrets.count; t++) {
+            const tx = this.mirrorTurrets.x[t];
+            const ty = this.mirrorTurrets.y[t];
+            this.resonanceRings.spawn(tx, ty, 138 * radMult, 0.44, dmg * 0.65, 0.16, 0, 2, shieldReward);
+          }
+        }
+        if (!ctx.isDemo) ctx.audio?.playShieldBlock(p.x);
+      }
+    }
+  }
+
+  /**
+   * Rail Spike piercing ray with armor-shred & Fusion 13 (`fusionRailStorm`) refraction splits!
+   */
+  private fireRailSpikeRay(
+    ox: number,
+    oy: number,
+    cosA: number,
+    sinA: number,
+    len: number,
+    halfW: number,
+    baseDmg: number,
+    armorMult: number,
+    isRailStorm: boolean,
+    ctx: VfxUpdateContext,
+    amp: number,
+  ): void {
+    const e = ctx.enemies;
+    const grid = ctx.grid;
+    let hitCount = 0;
+    let stormSplitsSpawned = 0;
+    const stepDist = GRID_CELL_SIZE * 0.85;
+    const steps = Math.max(1, Math.ceil(len / stepDist));
+    let prevCell = -1;
+    const ang = Math.atan2(sinA, cosA);
+    const beamStepBonus = (ctx.synergyBeamTier ?? 0) >= 2 ? 0.08 : 0;
+
+    for (let s = 1; s <= steps; s++) {
+      const d = Math.min(len, s * stepDist);
+      const sx = ox + cosA * d;
+      const sy = oy + sinA * d;
+      const cx = grid.cellX(sx);
+      const cy = grid.cellY(sy);
+      const centerCell = (cy << GRID_SHIFT) | cx;
+      if (centerCell === prevCell) continue;
+      prevCell = centerCell;
+
+      const minCx = cx > 0 ? cx - 1 : 0;
+      const maxCx = cx < GRID_MASK ? cx + 1 : GRID_MASK;
+      const minCy = cy > 0 ? cy - 1 : 0;
+      const maxCy = cy < GRID_MASK ? cy + 1 : GRID_MASK;
+
+      for (let gy = minCy; gy <= maxCy; gy++) {
+        const row = gy << GRID_SHIFT;
+        for (let gx = minCx; gx <= maxCx; gx++) {
+          let idx = grid.head[row | gx];
+          while (idx !== -1) {
+            if (e.hp[idx] > 0) {
+              const ex = e.x[idx] - ox;
+              const ey = e.y[idx] - oy;
+              const proj = ex * cosA + ey * sinA;
+              if (proj >= 8 && proj <= len + e.size[idx] * 0.5) {
+                const perp = Math.abs(-ex * sinA + ey * cosA);
+                if (perp <= halfW + e.size[idx] * 0.5) {
+                  const eid = e.id[idx];
+                  let dup = false;
+                  for (let h = 0; h < hitCount; h++) {
+                    if (this.beamHitIds[h] === eid) {
+                      dup = true;
+                      break;
+                    }
+                  }
+                  if (!dup) {
+                    if (hitCount < this.beamHitIds.length) {
+                      this.beamHitIds[hitCount++] = eid;
+                    }
+                    const k = e.kind[idx];
+                    const isArmored =
+                      e.isElite[idx] !== 0 ||
+                      k === ENEMY_CORE ||
+                      k === ENEMY_HEAVY ||
+                      k === ENEMY_OCTO_HIVE ||
+                      k === ENEMY_AEGIS_PENTAGON ||
+                      k === ENEMY_GRAV_ANCHOR ||
+                      k === ENEMY_NOVA_BEACON;
+                    const pierceRamp = 1 + Math.min(0.48, (hitCount - 1) * beamStepBonus);
+                    const isCrit = Math.random() < ctx.critChance;
+                    let dmg = baseDmg * (isArmored ? armorMult : 1.0) * pierceRamp;
+                    if (isCrit) dmg *= ctx.critMult;
+                    ctx.damageEnemy(idx, dmg, isCrit, isRailStorm ? 'fusion' : 'railSpike');
+                    // Armor shred mark for 3.5s
+                    this.applyArmorShredVuln(idx, eid, 3.5, 0.18);
+
+                    // Fusion 13 (`fusionRailStorm`): refract 4 high-speed split bolts behind pierced targets!
+                    if (isRailStorm && stormSplitsSpawned < 4) {
+                      stormSplitsSpawned++;
+                      const hx = e.x[idx];
+                      const hy = e.y[idx];
+                      const splitDmg = baseDmg * 0.7;
+                      for (let sp = 0; sp < 4; sp++) {
+                        const sa = ang + ((sp / 3) - 0.5) * 0.95;
+                        const bIdx = ctx.bullets.spawn(
+                          hx + Math.cos(sa) * 10,
+                          hy + Math.sin(sa) * 10,
+                          Math.cos(sa) * 1120,
+                          Math.sin(sa) * 1120,
+                          sa,
+                          32,
+                          5.6,
+                          splitDmg,
+                          armorMult,
+                          0.68,
+                          3,
+                          BULLET_PIERCE,
+                          WEAPON_REFRACT_BEAM,
+                          BULLET_FLAG_REFRACTED,
+                        );
+                        if (bIdx >= 0) ctx.bullets.lastHitId[bIdx] = eid;
+                      }
+                      this.starbursts.spawn(hx, hy, 54 * amp, ang, 0.2, 0.35, 0.96, 1.0);
+                    }
+                  }
+                }
+              }
+            }
+            idx = grid.next[idx];
+          }
+        }
+      }
+    }
+  }
+
+  private fireAegisCitadelCounterVolley(ctx: VfxUpdateContext, amp: number): void {
+    const turrets = this.mirrorTurrets;
+    if (turrets.count <= 0) return;
+    const fusionDmg = ctx.relicFusionDmgMult ?? 1.0;
+    const droneMult = ctx.droneDamageMult ?? 1.0;
+    const dmg = (36 + ctx.build.phaseTurret * 12 + ctx.build.aegisPulse * 10) * ctx.damageMult * droneMult * fusionDmg;
+    for (let t = 0; t < turrets.count; t++) {
+      const tx = turrets.x[t];
+      const ty = turrets.y[t];
+      const targetIdx = this.findNearestEnemy(tx, ty, 580, ctx.enemies, ctx.grid);
+      if (targetIdx < 0) continue;
+      const ex = ctx.enemies.x[targetIdx];
+      const ey = ctx.enemies.y[targetIdx];
+      turrets.pulse[t] = 1.0;
+      const dx = ex - tx;
+      const dy = ey - ty;
+      const dist = Math.hypot(dx, dy) || 1;
+      this.mirrorBeams.spawn(tx, ty, ex, ey, 14 * amp, 0.22, 1.0, 0.88, 0.35);
+      this.damageAlongRay(tx, ty, dx / dist, dy / dist, Math.min(580, dist + 90), 16, dmg, 'fusion', 1.0, 0.88, 0.35, ctx, amp);
+    }
+    if (!ctx.isDemo) ctx.audio?.playMirrorRefract(ctx.player.x);
   }
 
   private triggerChainLightning(
@@ -2366,7 +3061,9 @@ export class VfxSystemManager {
   ): void {
     const e = ctx.enemies;
     const grid = ctx.grid;
-    const jumps = Math.min(isPermafrostStorm ? 11 : 8, (isPermafrostStorm ? 5 : 2) + lv);
+    const extraArc = Math.max(0, Math.floor(ctx.arcChainBonus ?? 0));
+    const maxAllowed = this.chainVisitedIds.length - 1;
+    const jumps = Math.min(maxAllowed, (isPermafrostStorm ? 5 : 2) + lv + extraArc);
     const jumpRadius = (150 + lv * 22) * (isPermafrostStorm ? 1.42 : 1.0);
     const jumpRadSq = jumpRadius * jumpRadius;
 
@@ -2377,7 +3074,11 @@ export class VfxSystemManager {
 
     let curX = startX;
     let curY = startY;
-    let dmg = (14 + lv * 7.5) * ctx.damageMult * (isPermafrostStorm ? 1.55 : 1.0);
+    const fusionDmg = isPermafrostStorm ? (ctx.relicFusionDmgMult ?? 1.0) : 1.0;
+    let dmg = (14 + lv * 7.5) * ctx.damageMult * (isPermafrostStorm ? 1.55 * fusionDmg : 1.0);
+    const ltTier = ctx.synergyLightningTier ?? 0;
+    const arcCritBonus = (ctx.relicArcCrit ? 0.15 : 0) + (ltTier >= 2 ? 0.15 : 0);
+    const arcCritMult = ctx.critMult + (ctx.relicArcCrit ? 0.35 : 0) + (ltTier >= 3 ? 0.65 : 0);
 
     this.lightningNodes.spawn(
       curX,
@@ -2407,10 +3108,16 @@ export class VfxSystemManager {
         this.chainVisitedIds[visitedCount++] = e.id[nextIdx];
       }
 
-      const isChilled = this.getEnemyChillIntensity(nextIdx, e.id[nextIdx]) > 0;
+      const eid = e.id[nextIdx];
+      // Lightning Synergy 4-tier: apply +18% shock vulnerability for 3s
+      if (ltTier >= 2) {
+        this.applyArmorShredVuln(nextIdx, eid, 3.0, 0.18);
+      }
+
+      const isChilled = this.getEnemyChillIntensity(nextIdx, eid) > 0;
       const shatterMult = isPermafrostStorm && isChilled ? 2.0 : 1.0;
-      const isCrit = Math.random() < ctx.critChance;
-      const finalDmg = (isCrit ? dmg * ctx.critMult : dmg) * shatterMult;
+      const isCrit = Math.random() < Math.min(0.98, ctx.critChance + arcCritBonus);
+      const finalDmg = (isCrit ? dmg * arcCritMult : dmg) * shatterMult;
       ctx.damageEnemy(nextIdx, finalDmg, isCrit || shatterMult > 1.5, isPermafrostStorm ? 'fusion' : 'chainLightning');
 
       if (shatterMult > 1.5 && e.hp[nextIdx] <= 0) {
@@ -2599,6 +3306,7 @@ export class VfxSystemManager {
 
       if (lasers.tickTimer[i] > 0) continue;
       lasers.tickTimer[i] = 0.085;
+      if (lasers.damage[i] <= 0) continue; // instant rail spike visual-only beam
 
       this.damageAlongRay(
         ox,
@@ -2680,9 +3388,18 @@ export class VfxSystemManager {
                     if (hitCount < this.beamHitIds.length) {
                       this.beamHitIds[hitCount++] = eid;
                     }
+                    const beamTier = ctx.synergyBeamTier ?? 0;
+                    const pierceStep = beamTier >= 2 ? 1 + Math.min(0.48, (hitCount - 1) * 0.08) : 1.0;
                     const isCrit = Math.random() < ctx.critChance;
-                    const dmg = isCrit ? baseDmg * ctx.critMult : baseDmg;
+                    const dmg = (isCrit ? baseDmg * ctx.critMult : baseDmg) * pierceStep;
                     ctx.damageEnemy(idx, dmg, isCrit, source);
+                    // Beam Synergy 6-tier: every 0.6s trigger an armor-shredding prism resonance burst on laser target
+                    if (beamTier >= 3 && this.beamResonanceTimer <= 0 && (source === 'orbitalLaser' || source === 'spectrumCannon')) {
+                      this.beamResonanceTimer = 0.6;
+                      this.applyArmorShredVuln(idx, eid, 3.0, 0.2);
+                      ctx.shockwaves.spawn(e.x[idx], e.y[idx], 8, 92, 9, 0.22, cr, cg, cb, 0.88);
+                      this.damageInRadius(e.x[idx], e.y[idx], 92, baseDmg * 0.75, false, source, idx, ctx);
+                    }
                     if (isCrit) {
                       this.starbursts.spawn(e.x[idx], e.y[idx], 38 * amp, ang, 0.2, cr, cg, cb);
                     }
@@ -2736,6 +3453,29 @@ export class VfxSystemManager {
       const radSq = rad * rad;
       const coreRad = sing.coreRadius[i];
       const isStellar = sing.isStellar[i] !== 0;
+      const wellMode = sing.wellMode[i]; // 0=singularity, 1=gravityWell, 2=fusionCryoSingularity
+
+      // Abyssal Relic `singularityHeart`: singularities & gravity wells devour hostile enemy bullets for Overdrive energy!
+      if (ctx.relicGravityEatBullets && ctx.enemyBullets && ctx.enemyBullets.count > 0) {
+        const eb = ctx.enemyBullets;
+        for (let b = eb.count - 1; b >= 0; b--) {
+          if (eb.reflected[b] !== 0) continue;
+          const bdx = sx - eb.x[b];
+          const bdy = sy - eb.y[b];
+          const bdSq = bdx * bdx + bdy * bdy;
+          if (bdSq <= radSq) {
+            if (bdSq <= (coreRad + 28) * (coreRad + 28)) {
+              ctx.particles.spawn(eb.x[b], eb.y[b], 0, 0, 0, 0, 5.2, 0.18, 0.75, 0.45, 1.0, 0.95, PARTICLE_GLOW);
+              eb.swapRemove(b);
+              ctx.onOverdriveEnergyGain?.(2.5);
+            } else {
+              const inv = 1 / Math.sqrt(bdSq);
+              eb.vx[b] += bdx * inv * 920 * dt;
+              eb.vy[b] += bdy * inv * 920 * dt;
+            }
+          }
+        }
+      }
 
       if (Math.random() < 0.85 * amp) {
         const a = Math.random() * TWO_PI;
@@ -2814,7 +3554,18 @@ export class VfxSystemManager {
 
                 if (doTick && d < coreRad * 2.4) {
                   const isCrit = Math.random() < ctx.critChance;
-                  ctx.damageEnemy(idx, isCrit ? tickDmg * ctx.critMult : tickDmg, isCrit, 'singularity');
+                  ctx.damageEnemy(
+                    idx,
+                    isCrit ? tickDmg * ctx.critMult : tickDmg,
+                    isCrit,
+                    wellMode >= 2 ? 'fusion' : wellMode === 1 ? 'gravityWell' : 'singularity',
+                  );
+                }
+                if (wellMode >= 1) {
+                  const eid = e.id[idx];
+                  this.chillEnemyId[idx] = eid;
+                  if (this.chillTimer[idx] < 1.6) this.chillTimer[idx] = 1.6;
+                  if (this.chillSlow[idx] < sing.slowFactor[i]) this.chillSlow[idx] = sing.slowFactor[i];
                 }
               }
             }
@@ -2823,8 +3574,56 @@ export class VfxSystemManager {
         }
       }
 
-      // Supernova Collapse when singularity expires (visual ripple strictly matches exact AoE blastRad!)
+      // Supernova Collapse / Cryo Gravity Detonation when singularity expires
       if (sing.life[i] <= 0) {
+        if (wellMode >= 1) {
+          // Gravity Well or Fusion 14 (`fusionCryoSingularity`) Cryo Pulse Collapse!
+          const isCryoAbyss = wellMode >= 2;
+          const frostRad = rad * (isCryoAbyss ? 1.85 : 1.15);
+          const frostDmg = sing.damage[i] * (isCryoAbyss ? 2.4 : 1.75);
+          const frP = ELEMENTAL_PALETTES.frost.primary;
+          this.frostNovas.spawn(
+            sx,
+            sy,
+            frostRad,
+            isCryoAbyss ? 0.72 : 0.56,
+            frostDmg,
+            isCryoAbyss ? 4.8 : 3.4,
+            sing.slowFactor[i],
+          );
+          ctx.shockwaves.spawn(sx, sy, coreRad * 0.4, frostRad, isCryoAbyss ? 24 : 16, 0.42, frP[0], frP[1], frP[2], 0.98);
+          this.starbursts.spawn(sx, sy, (isCryoAbyss ? 168 : 112) * amp, sing.spinAngle[i], 0.38, frP[0], frP[1], frP[2]);
+          if (isCryoAbyss) {
+            // Apply +45% Cryo Abyss vulnerability to all enemies inside frostRad
+            const minCx2 = grid.cellX(sx - frostRad);
+            const maxCx2 = grid.cellX(sx + frostRad);
+            const minCy2 = grid.cellY(sy - frostRad);
+            const maxCy2 = grid.cellY(sy + frostRad);
+            const fSq = frostRad * frostRad;
+            for (let gy = minCy2; gy <= maxCy2; gy++) {
+              const row = gy << GRID_SHIFT;
+              for (let gx = minCx2; gx <= maxCx2; gx++) {
+                let k = grid.head[row | gx];
+                while (k !== -1) {
+                  if (e.hp[k] > 0) {
+                    const dx2 = e.x[k] - sx;
+                    const dy2 = e.y[k] - sy;
+                    if (dx2 * dx2 + dy2 * dy2 <= fSq) {
+                      this.applyArmorShredVuln(k, e.id[k], 5.0, 0.45);
+                    }
+                  }
+                  k = grid.next[k];
+                }
+              }
+            }
+            this.emitRateLimitedRipple(sx, sy, frostRad, 1.05, 0.52, frP[0], frP[1], frP[2], ctx, 0.35);
+          }
+          this.checkBlastMegaNova(sx, sy, frostRad, frostDmg, ctx, amp);
+          if (!ctx.isDemo) ctx.audio?.playFrostNova(sx);
+          sing.swapRemove(i);
+          continue;
+        }
+
         const blastRad = rad * (isStellar ? 1.48 : 1.15);
         const blastDmg = sing.damage[i] * (isStellar ? 3.8 : 2.6);
         const vdP = ELEMENTAL_PALETTES.void.primary;
@@ -2879,6 +3678,7 @@ export class VfxSystemManager {
         }
 
         this.damageInRadius(sx, sy, blastRad, blastDmg, true, isStellar ? 'fusion' : 'singularity', -1, ctx);
+        this.checkBlastMegaNova(sx, sy, blastRad, blastDmg, ctx, amp);
         sing.swapRemove(i);
       }
     }
@@ -3053,6 +3853,24 @@ export class VfxSystemManager {
       const rInnerSq = rInner * rInner;
       const rOuterSq = rOuter * rOuter;
 
+      // Frost Synergy 4-tier: enemy bullets inside frost ring are slowed by 25%
+      if ((ctx.synergyFrostTier ?? 0) >= 2 && ctx.enemyBullets && ctx.enemyBullets.count > 0) {
+        const eb = ctx.enemyBullets;
+        const slowScale = Math.exp(-2.6 * dt);
+        for (let b = 0; b < eb.count; b++) {
+          if (eb.reflected[b] !== 0) continue;
+          const bdx = eb.x[b] - nx;
+          const bdy = eb.y[b] - ny;
+          if (bdx * bdx + bdy * bdy <= rOuterSq) {
+            const spdSq = eb.vx[b] * eb.vx[b] + eb.vy[b] * eb.vy[b];
+            if (spdSq > 110 * 110) {
+              eb.vx[b] *= slowScale;
+              eb.vy[b] *= slowScale;
+            }
+          }
+        }
+      }
+
       const minCx = grid.cellX(nx - rOuter);
       const maxCx = grid.cellX(nx + rOuter);
       const minCy = grid.cellY(ny - rOuter);
@@ -3224,15 +4042,19 @@ export class VfxSystemManager {
   private updateWingmanDrones(dt: number, ctx: VfxUpdateContext, amp: number): void {
     const drones = this.wingmanDrones;
     const lv = ctx.build.wingmanDrones;
-    const desiredCount = Math.min(MAX_WINGMAN_DRONES, lv);
+    const extraDrones = Math.max(0, Math.floor(ctx.extraDroneCount ?? 0));
+    const desiredCount = Math.min(MAX_WINGMAN_DRONES, lv + extraDrones);
     drones.count = desiredCount;
     if (desiredCount <= 0) return;
 
+    const effLv = Math.max(1, lv);
     const p = ctx.player;
-    this.droneOrbitBase += (1.75 + lv * 0.2) * dt;
+    this.droneOrbitBase += (1.75 + effLv * 0.2) * dt;
     const orbitRad = 66 + desiredCount * 5;
-    const fireInterval = Math.max(0.22, 0.52 - lv * 0.06) / (ctx.overdriveActive ? 1.4 : 1.0);
-    const dmg = (15 + lv * 6.5) * ctx.damageMult;
+    const fireInterval = Math.max(0.22, 0.52 - effLv * 0.06) / (ctx.overdriveActive ? 1.4 : 1.0);
+    const droneMult = ctx.droneDamageMult ?? 1.0;
+    const beamRangeMult = (ctx.synergyBeamTier ?? 0) >= 1 ? 1.18 : 1.0;
+    const dmg = (15 + effLv * 6.5) * ctx.damageMult * droneMult;
 
     for (let i = 0; i < desiredCount; i++) {
       const ang = this.droneOrbitBase + (i / desiredCount) * TWO_PI;
@@ -3254,7 +4076,7 @@ export class VfxSystemManager {
 
       drones.fireTimer[i] -= dt;
       if (drones.fireTimer[i] <= 0) {
-        const tIdx = this.findNearestEnemy(drones.x[i], drones.y[i], 470, ctx.enemies, ctx.grid);
+        const tIdx = this.findNearestEnemy(drones.x[i], drones.y[i], 470 * beamRangeMult, ctx.enemies, ctx.grid);
         if (tIdx >= 0) {
           const tx = ctx.enemies.x[tIdx];
           const ty = ctx.enemies.y[tIdx];
@@ -3266,7 +4088,7 @@ export class VfxSystemManager {
           const isCrit = Math.random() < ctx.critChance;
           const finalDmg = isCrit ? dmg * ctx.critMult : dmg;
           ctx.damageEnemy(tIdx, finalDmg, isCrit, 'wingmanDrone');
-          this.droneBeams.spawn(drones.x[i], drones.y[i], tx, ty, (5.2 + lv * 0.6) * amp, 0.13);
+          this.droneBeams.spawn(drones.x[i], drones.y[i], tx, ty, (5.2 + effLv * 0.6) * amp, 0.13);
           if (!ctx.isDemo) ctx.audio?.playDroneChirp(drones.x[i]);
 
           if (isCrit) {
@@ -3553,18 +4375,83 @@ export class VfxSystemManager {
       }
 
       bm.tickTimer[i] -= dt;
+      const bKind = bm.boomKind[i]; // 0=prismBoomerang, 1=voidScythe, 2=fusionSolarReaper
+
+      // Fusion 15 (`fusionSolarReaper`): trail scorching solar explosions & plasma wake along scythe path!
+      if (bKind === 2) {
+        bm.flameTimer[i] -= dt;
+        if (bm.flameTimer[i] <= 0) {
+          bm.flameTimer[i] = 0.16;
+          const solS = ELEMENTAL_PALETTES.solar.secondary;
+          this.plasmaWake.spawn(bm.x[i], bm.y[i], 52, 2.2, bm.damage[i] * 0.42, 1);
+          ctx.shockwaves.spawn(bm.x[i], bm.y[i], 10, 76, 9, 0.22, solS[0], solS[1], solS[2], 0.88);
+          this.damageInRadius(bm.x[i], bm.y[i], 76, bm.damage[i] * 0.55, false, 'fusion', -1, ctx);
+        }
+      }
+
       if (bm.tickTimer[i] <= 0) {
         bm.tickTimer[i] = 0.055;
-        this.damageInRadius(
-          bm.x[i],
-          bm.y[i],
-          bm.radius[i],
-          bm.damage[i],
-          true,
-          'prismBoomerang',
-          -1,
-          ctx,
-        );
+        if (bKind >= 1) {
+          // Void Scythe / Fusion 15 Solar Reaper: bonus execute damage to low-HP enemies!
+          const e = ctx.enemies;
+          const grid = ctx.grid;
+          const bx = bm.x[i];
+          const by = bm.y[i];
+          const rad = bm.radius[i];
+          const radSq = rad * rad;
+          const minCx = grid.cellX(bx - rad);
+          const maxCx = grid.cellX(bx + rad);
+          const minCy = grid.cellY(by - rad);
+          const maxCy = grid.cellY(by + rad);
+          const execThreshold = bKind === 2 ? 0.38 : 0.3;
+          const execMult = 1 + bm.executeBonus[i];
+          const bladeTier = ctx.synergyBladeTier ?? 0;
+          const critBonus = bladeTier >= 2 ? 0.18 : 0;
+          let hitAny = false;
+          for (let gy = minCy; gy <= maxCy; gy++) {
+            const row = gy << GRID_SHIFT;
+            for (let gx = minCx; gx <= maxCx; gx++) {
+              let idx = grid.head[row | gx];
+              while (idx !== -1) {
+                if (e.hp[idx] > 0) {
+                  const dx = e.x[idx] - bx;
+                  const dy = e.y[idx] - by;
+                  if (dx * dx + dy * dy <= radSq) {
+                    hitAny = true;
+                    const hpRatio = e.hp[idx] / Math.max(1, e.maxHp[idx]);
+                    const isExec = hpRatio <= execThreshold;
+                    const isCrit = Math.random() < Math.min(0.98, ctx.critChance + critBonus);
+                    let dmg = bm.damage[i] * (isExec ? execMult : 1.0);
+                    if (isCrit) dmg *= ctx.critMult;
+                    ctx.damageEnemy(idx, dmg, isCrit || isExec, bKind === 2 ? 'fusion' : 'voidScythe');
+                    if (isExec && bKind === 2 && e.hp[idx] <= 0) {
+                      // Solar Reaper refunds 20% voidScythe cooldown on execute kill!
+                      this.voidScytheTimer = Math.max(0.12, this.voidScytheTimer * 0.8);
+                    }
+                  }
+                }
+                idx = grid.next[idx];
+              }
+            }
+          }
+          if (hitAny && bladeTier >= 2) {
+            ctx.onOverdriveEnergyGain?.(1.2);
+          }
+        } else {
+          this.damageInRadius(
+            bm.x[i],
+            bm.y[i],
+            bm.radius[i],
+            bm.damage[i],
+            true,
+            'prismBoomerang',
+            -1,
+            ctx,
+          );
+          if ((ctx.synergyBladeTier ?? 0) >= 2) {
+            ctx.onOverdriveEnergyGain?.(0.8);
+          }
+        }
       }
     }
   }
@@ -3622,6 +4509,7 @@ export class VfxSystemManager {
         }
 
         this.damageInRadius(tx, ty, rad, dmg, true, isChrono ? 'fusion' : 'prismMortar', -1, ctx);
+        this.checkBlastMegaNova(tx, ty, rad, dmg, ctx, amp);
         this.mortarZones.spawn(tx, ty, rad * 0.78, 2.5, dmg * 0.22, isChrono);
         this.emitRateLimitedRipple(
           tx,
@@ -3669,19 +4557,32 @@ export class VfxSystemManager {
 
   private updateMirrorTurrets(dt: number, ctx: VfxUpdateContext, amp: number): void {
     const turrets = this.mirrorTurrets;
-    const lv = ctx.build.mirrorTurret;
-    const desired = lv <= 0 ? 0 : Math.min(4, 1 + Math.floor((lv + 1) / 2));
+    const mirrorLv = ctx.build.mirrorTurret;
+    const phaseLv = ctx.build.phaseTurret;
+    const mirrorCount = mirrorLv <= 0 ? 0 : Math.min(4, 1 + Math.floor((mirrorLv + 1) / 2));
+    const phaseCount = phaseLv <= 0 ? 0 : phaseLv >= 4 ? 3 : phaseLv >= 2 ? 2 : 1;
+    const desired = Math.min(MAX_MIRROR_TURRETS, mirrorCount + phaseCount);
     turrets.count = desired;
     if (desired <= 0) return;
 
     const p = ctx.player;
     this.turretOrbitBase += 0.36 * dt;
-    const orbitR = 165 + desired * 16;
-    const fireCd = Math.max(0.32, 0.78 - lv * 0.08) / (ctx.overdriveActive ? 1.35 : 1.0);
-    const dmg = (18 + lv * 8) * ctx.damageMult;
+    const droneMult = ctx.droneDamageMult ?? 1.0;
+    const beamRangeMult = (ctx.synergyBeamTier ?? 0) >= 1 ? 1.18 : 1.0;
+    const mirrorCd = Math.max(0.32, 0.78 - mirrorLv * 0.08) / (ctx.overdriveActive ? 1.35 : 1.0);
+    const phaseCd = Math.max(0.38, 0.92 - phaseLv * 0.1) / (ctx.overdriveActive ? 1.35 : 1.0);
+    const mirrorDmg = (18 + mirrorLv * 8) * ctx.damageMult * droneMult;
+    const phaseDmg = (20 + phaseLv * 9) * ctx.damageMult * droneMult;
+    const extraArc = Math.max(0, Math.floor(ctx.arcChainBonus ?? 0));
 
     for (let i = 0; i < desired; i++) {
-      const targetA = this.turretOrbitBase + (i / desired) * TWO_PI;
+      const isPhase = i >= mirrorCount;
+      turrets.turretKind[i] = isPhase ? 1 : 0;
+      const ringIndex = isPhase ? i - mirrorCount : i;
+      const ringTotal = isPhase ? phaseCount : mirrorCount;
+      const orbitR = isPhase ? 215 + phaseCount * 14 : 165 + mirrorCount * 16;
+      const spinDir = isPhase ? -1.15 : 1.0;
+      const targetA = this.turretOrbitBase * spinDir + (ringIndex / Math.max(1, ringTotal)) * TWO_PI;
       const desiredX = p.x + Math.cos(targetA) * orbitR;
       const desiredY = p.y + Math.sin(targetA) * orbitR;
       if (turrets.x[i] === 0 && turrets.y[i] === 0) {
@@ -3695,23 +4596,34 @@ export class VfxSystemManager {
         turrets.y[i] += (desiredY - turrets.y[i]) * lerp;
       }
 
-      turrets.angle[i] += 1.6 * dt;
+      turrets.angle[i] += (isPhase ? -2.2 : 1.6) * dt;
       if (turrets.pulse[i] > 0) turrets.pulse[i] = Math.max(0, turrets.pulse[i] - dt * 3.5);
 
       turrets.fireTimer[i] -= dt;
       if (turrets.fireTimer[i] <= 0) {
-        const tIdx = this.findNearestEnemy(turrets.x[i], turrets.y[i], 430, ctx.enemies, ctx.grid);
+        const range = (isPhase ? 520 : 430) * beamRangeMult;
+        const tIdx = this.findNearestEnemy(turrets.x[i], turrets.y[i], range, ctx.enemies, ctx.grid);
         if (tIdx >= 0) {
           const tx = ctx.enemies.x[tIdx];
           const ty = ctx.enemies.y[tIdx];
-          turrets.fireTimer[i] = fireCd;
+          turrets.fireTimer[i] = isPhase ? phaseCd : mirrorCd;
           turrets.pulse[i] = 1.0;
 
-          const isCrit = Math.random() < ctx.critChance;
-          ctx.damageEnemy(tIdx, isCrit ? dmg * ctx.critMult : dmg, isCrit, 'mirrorTurret');
-          const blP = ELEMENTAL_PALETTES.blade.primary;
-          this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 7.5 * amp, 0.16, blP[0], blP[1], blP[2]);
-          if (!ctx.isDemo) ctx.audio?.playMirrorRefract(turrets.x[i]);
+          if (isPhase) {
+            // Phase Turret (折光追踪塔): violet-cyan beam + refracting arc chain!
+            const isCrit = Math.random() < (ctx.critChance + (ctx.relicArcCrit ? 0.15 : 0));
+            ctx.damageEnemy(tIdx, isCrit ? phaseDmg * ctx.critMult : phaseDmg, isCrit, 'phaseTurret');
+            this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 8.8 * amp, 0.18, 0.66, 0.54, 1.0);
+            const chainLv = Math.max(1, Math.floor(phaseLv * 0.5) + 1 + extraArc);
+            this.triggerChainLightning(tx, ty, tIdx, chainLv, ctx, amp * 0.85, false);
+            if (!ctx.isDemo) ctx.audio?.playLightning(turrets.x[i]);
+          } else {
+            const isCrit = Math.random() < ctx.critChance;
+            ctx.damageEnemy(tIdx, isCrit ? mirrorDmg * ctx.critMult : mirrorDmg, isCrit, 'mirrorTurret');
+            const blP = ELEMENTAL_PALETTES.blade.primary;
+            this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 7.5 * amp, 0.16, blP[0], blP[1], blP[2]);
+            if (!ctx.isDemo) ctx.audio?.playMirrorRefract(turrets.x[i]);
+          }
         } else {
           turrets.fireTimer[i] = 0.12;
         }
@@ -3719,15 +4631,15 @@ export class VfxSystemManager {
     }
 
     // Refracted laser lattice linking adjacent mirror turrets (Emerald-Mint + Crystal Teal)!
-    if (desired >= 2) {
+    if (mirrorCount >= 2) {
       this.mirrorLinkTimer -= dt;
       if (this.mirrorLinkTimer <= 0) {
         this.mirrorLinkTimer = 0.14;
-        const linkDmg = (11 + lv * 5.5) * ctx.damageMult;
+        const linkDmg = (11 + mirrorLv * 5.5) * ctx.damageMult * droneMult;
         const blS = ELEMENTAL_PALETTES.blade.secondary;
-        for (let i = 0; i < desired; i++) {
-          const j = (i + 1) % desired;
-          if (desired === 2 && i === 1) break;
+        for (let i = 0; i < mirrorCount; i++) {
+          const j = (i + 1) % mirrorCount;
+          if (mirrorCount === 2 && i === 1) break;
           const x1 = turrets.x[i];
           const y1 = turrets.y[i];
           const x2 = turrets.x[j];
@@ -3735,7 +4647,7 @@ export class VfxSystemManager {
           const dx = x2 - x1;
           const dy = y2 - y1;
           const dist = Math.hypot(dx, dy);
-          if (dist > 16 && dist < 440) {
+          if (dist > 16 && dist < 460) {
             this.mirrorBeams.spawn(x1, y1, x2, y2, 6.2, 0.16, blS[0], blS[1], blS[2]);
             this.damageAlongRay(x1, y1, dx / dist, dy / dist, dist, 11, linkDmg, 'mirrorTurret', blS[0], blS[1], blS[2], ctx, amp);
           }
@@ -3935,6 +4847,7 @@ export class VfxSystemManager {
       this.starbursts.spawn(x, y, 138 * amp, Math.random() * Math.PI, 0.38, r, g, b);
       this.starbursts.spawn(x, y, 92 * amp, Math.random() * Math.PI + 0.4, 0.28, secR, secG, secB);
       this.damageInRadius(x, y, rad, dmg, true, isStorm ? 'fusion' : 'prismMeteor', -1, ctx);
+      this.checkBlastMegaNova(x, y, rad, dmg, ctx, amp);
 
       const sparks = Math.min(18, Math.round(12 * amp));
       for (let k = 0; k < sparks; k++) {
@@ -3999,18 +4912,52 @@ export class VfxSystemManager {
       const rInner = Math.max(0, rr.prevRadius[i] - 20);
       const rInnerSq = rInner * rInner;
       const isTide = rr.isHarmonicTide[i] !== 0;
+      const ringKind = rr.ringKind[i]; // 0=resonanceRing, 1=aegisPulse, 2=fusionAegisCitadel
+      const isAegis = ringKind >= 1;
 
-      // Vaporize enemy orbs inside the harmonic wavefront sweep!
+      // Vaporize enemy projectiles inside the harmonic / Aegis wavefront sweep!
+      let clearedThisTick = 0;
       if (eb && eb.count > 0) {
         for (let b = eb.count - 1; b >= 0; b--) {
-          if (eb.kind[b] === 2) continue; // keep heavy boss lances intact, vaporize orbs/bolts
+          if (eb.reflected[b] !== 0) continue;
+          if (!isAegis && eb.kind[b] === 2) continue; // normal resonance keeps boss lances; Aegis Pulse clears all
           const bdx = eb.x[b] - nx;
           const bdy = eb.y[b] - ny;
           const dSq = bdx * bdx + bdy * bdy;
           if (dSq >= rInnerSq && dSq <= rOuterSq) {
-            ctx.particles.spawn(eb.x[b], eb.y[b], 0, 0, 0, 0, 5.5, 0.2, 0.35, 0.98, 1.0, 0.95, PARTICLE_GLOW);
+            ctx.particles.spawn(
+              eb.x[b],
+              eb.y[b],
+              0,
+              0,
+              0,
+              0,
+              5.5,
+              0.2,
+              isAegis ? 0.22 : 0.35,
+              0.98,
+              isAegis ? 0.76 : 1.0,
+              0.95,
+              PARTICLE_GLOW,
+            );
             eb.swapRemove(b);
+            clearedThisTick++;
           }
+        }
+      }
+
+      if (isAegis && clearedThisTick > 0) {
+        const prev = rr.bulletsCleared[i];
+        const nextTotal = prev + clearedThisTick;
+        rr.bulletsCleared[i] = nextTotal;
+        const prevBlocks = (prev / 4) | 0;
+        const nextBlocks = (nextTotal / 4) | 0;
+        if (nextBlocks > prevBlocks && rr.shieldPer4[i] > 0) {
+          ctx.onAegisShieldGain?.((nextBlocks - prevBlocks) * rr.shieldPer4[i]);
+        }
+        // Fusion 16 (`fusionAegisCitadel`): clearing bullets triggers synchronized turret counter-laser salvo!
+        if (ringKind === 2) {
+          this.fireAegisCitadelCounterVolley(ctx, amp);
         }
       }
 
@@ -4040,7 +4987,17 @@ export class VfxSystemManager {
                   if (this.chillTimer[idx] < 4.2) this.chillTimer[idx] = 4.2;
                   if (this.chillSlow[idx] < 0.68) this.chillSlow[idx] = 0.68;
                 }
-                ctx.damageEnemy(idx, dmg, false, isTide ? 'fusion' : 'resonanceRing');
+                if (isAegis && e.kind[idx] !== ENEMY_CORE && dSq > 1) {
+                  const inv = 1 / Math.sqrt(dSq);
+                  e.vx[idx] += dx * inv * 440;
+                  e.vy[idx] += dy * inv * 440;
+                }
+                ctx.damageEnemy(
+                  idx,
+                  dmg,
+                  false,
+                  isTide || ringKind === 2 ? 'fusion' : isAegis ? 'aegisPulse' : 'resonanceRing',
+                );
               }
             }
             idx = grid.next[idx];
@@ -4094,6 +5051,40 @@ export class VfxSystemManager {
   }
 
   // ==================== Spatial Hash Helpers (Zero-GC) ====================
+
+  /**
+   * Blast Synergy 6-tier: every 4th blast triggers a double-radius mega nova clearing small enemy bullets!
+   */
+  private checkBlastMegaNova(
+    x: number,
+    y: number,
+    baseRadius: number,
+    baseDamage: number,
+    ctx: VfxUpdateContext,
+    amp: number,
+  ): void {
+    if ((ctx.synergyBlastTier ?? 0) < 3) return;
+    this.blastCounter++;
+    if (this.blastCounter < 4) return;
+    this.blastCounter = 0;
+    const megaR = Math.min(460, baseRadius * 1.85);
+    const solP = ELEMENTAL_PALETTES.solar.primary;
+    ctx.shockwaves.spawn(x, y, 18, megaR, 24, 0.44, solP[0], solP[1], solP[2], 0.98);
+    this.starbursts.spawn(x, y, 155 * amp, Math.random() * Math.PI, 0.38, solP[0], solP[1], solP[2]);
+    this.damageInRadius(x, y, megaR, baseDamage * 0.9, true, 'fusion', -1, ctx);
+    if (ctx.enemyBullets && ctx.enemyBullets.count > 0) {
+      const eb = ctx.enemyBullets;
+      const coreSq = (megaR * 0.65) * (megaR * 0.65);
+      for (let b = eb.count - 1; b >= 0; b--) {
+        if (eb.kind[b] === 2 || eb.reflected[b] !== 0) continue;
+        const dx = eb.x[b] - x;
+        const dy = eb.y[b] - y;
+        if (dx * dx + dy * dy <= coreSq) {
+          eb.swapRemove(b);
+        }
+      }
+    }
+  }
 
   private damageInRadius(
     x: number,

@@ -11,7 +11,7 @@ import {
 
 export type { MetaBonuses, MetaLevels, MetaUpgradeId };
 
-const META_STORAGE_KEY = 'tidebreaker_v03_meta';
+export const META_STORAGE_KEY = 'tidebreaker_v03_meta';
 
 export interface MetaState {
   shards: number;
@@ -40,7 +40,7 @@ export interface PurchaseMetaResult {
   readonly newLevel: number;
 }
 
-function createDefaultMetaState(): MetaState {
+export function createDefaultMetaState(): MetaState {
   return {
     shards: 0,
     totalShardsEarned: 0,
@@ -136,8 +136,24 @@ export function calcRunShardsReward(stats: RunShardStats): number {
   );
   const winBonus = stats.won ? 40 : 0;
 
-  const raw = (waveBase + bossBase + killBase + chainBase + winBonus) * Math.min(2.8, mult);
+  const raw = (waveBase + bossBase + killBase + chainBase + winBonus) * Math.min(6.0, mult);
   return Math.max(5, Math.floor(raw));
+}
+
+/**
+ * Grants bonus Tide Shards from achievements, codex milestones, or treasure drops,
+ * updating both `shards` and `totalShardsEarned` and persisting immediately.
+ */
+export function grantMetaShards(state: MetaState, amount: number): MetaState {
+  const gain = sanitizeNonNegInt(amount);
+  if (gain <= 0) return state;
+  const nextState: MetaState = {
+    ...state,
+    shards: state.shards + gain,
+    totalShardsEarned: state.totalShardsEarned + gain,
+  };
+  saveMeta(nextState);
+  return nextState;
 }
 
 export function commitRunToMeta(

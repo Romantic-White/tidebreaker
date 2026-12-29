@@ -55,6 +55,10 @@ export interface BossDef {
   readonly title: string;
   readonly shortName: string;
   readonly subtitle: string;
+  /** Intercepted signal line or characterful entrance quote. */
+  readonly loreQuote: string;
+  /** Signature boss combat actions shown in HUD intro banners and Codex cards. */
+  readonly signatureMoves: readonly string[];
   readonly hp: number;
   readonly radius: number;
   readonly speed: number;
@@ -98,7 +102,7 @@ export interface WaveConfig {
   readonly octoHiveChance: number;
   readonly sawChargerChance: number;
   readonly twinOrbitChance: number;
-  // +4 brand-new geometric enemy chances (Wave 4..7+ unlock)
+  // +4 geometric enemy chances (Wave 4..7+ unlock)
   readonly minelayerChance: number;
   readonly phaseBlinkerChance: number;
   readonly gravAnchorChance: number;
@@ -112,17 +116,19 @@ export const CAMPAIGN_FINAL_WAVE = 15;
 const CHAPTER_NAMES: readonly string[] = ['初棱', '折光', '裂辉', '奇点', '圣渊'];
 
 /**
- * Full roster of 9 distinct Multi-Shape Bosses (5 original + 4 brand-new multi-shape Bosses).
+ * Full roster of 12 distinct Multi-Shape Bosses across the 5 Starport sectors.
  */
 export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
-  // ---- Original 5 Bosses ----
+  // ---- Wave 3 Pool ----
   {
     id: 'boss_w3_prism',
     wave: 3,
     tier: 1,
-    title: '初潮领主 · 折光巨核',
+    title: '折光巨核',
     shortName: '折光巨核',
-    subtitle: '折射扇弹齐射 · 掠袭锋刃阵列',
+    subtitle: '扇面折射齐射与锋刃突刺阵列',
+    loreQuote: '「外环警戒网失效。棱镜核心正在重写本扇区折射率。」',
+    signatureMoves: ['十向折射扇弹', '双联狙击点射', '锋刃突刺群'],
     hp: 1500,
     radius: 48,
     speed: 74,
@@ -155,9 +161,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'boss_w6_bulwark',
     wave: 6,
     tier: 2,
-    title: '棱甲壁垒 · 六维矩阵',
+    title: '六维壁垒矩阵',
     shortName: '六维矩阵',
-    subtitle: '六维旋转护盾 · 交错折光弹墙',
+    subtitle: '六面旋转盾墙配交错折光射线',
+    loreQuote: '「检测到 14 号船坞失联的工程盾阵，它现在冲我们飞过来了。」',
+    signatureMoves: ['六面旋转护盾', '双轨交错激光', '重甲壁垒方阵'],
     hp: 3600,
     radius: 56,
     speed: 68,
@@ -190,9 +198,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'boss_w9_fission',
     wave: 9,
     tier: 3,
-    title: '裂变主宰 · 辉光星核',
+    title: '辉光裂变星核',
     shortName: '辉光星核',
-    subtitle: '裂变母晶齐发 · 交叉狙击射线',
+    subtitle: '三轨狙击交叉网与裂变母晶投送',
+    loreQuote: '「每砸碎它一块外壳，读数就翻一倍。别让碎片落地。」',
+    signatureMoves: ['三轨交叉射线', '四连高速狙弹', '裂变母晶群'],
     hp: 7200,
     radius: 60,
     speed: 82,
@@ -225,9 +235,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'boss_w12_singularity',
     wave: 12,
     tier: 4,
-    title: '引力暴君 · 奇点漩涡',
+    title: '奇点引力漩涡',
     shortName: '奇点漩涡',
-    subtitle: '引力坍缩脉冲 · 双旋棱镜弹幕',
+    subtitle: '双旋引力弹涡配四象限坍缩脉冲',
+    loreQuote: '「姿态推进器已超载 140%，这东西的重力井在把整个航道往里扯。」',
+    signatureMoves: ['四向坍缩激光', '双旋引力弹幕', '脉动环护卫潮'],
     hp: 13200,
     radius: 66,
     speed: 88,
@@ -260,9 +272,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'boss_w15_abyss',
     wave: 15,
     tier: 5,
-    title: '终焉帝核 · 棱镜圣渊',
+    title: '棱镜圣渊帝核',
     shortName: '棱镜圣渊',
-    subtitle: '圣渊天灾射线 · 全频棱镜狂潮',
+    subtitle: '六轨圣渊天灾射线与全频混编狂潮',
+    loreQuote: '「所有旧日信号都在同一频段沉默了。前方是光潮的源头。」',
+    signatureMoves: ['六轨天灾扫射', '十八向全频弹海', '全系精英禁卫'],
     hp: 23500,
     radius: 74,
     speed: 94,
@@ -292,14 +306,16 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     isEndless: false,
   },
 
-  // ---- 4 Brand-New Multi-Shape Bosses ----
+  // ---- Alternate Multi-Shape Bosses ----
   {
     id: 'twin_seraph',
     wave: 3,
     tier: 1,
-    title: '双子圣核 · 双菱镜像',
+    title: '双子镜像圣核',
     shortName: '双子圣核',
-    subtitle: '双菱同步镜像齐射 · 连体双星护卫',
+    subtitle: '双菱同步镜像齐射与连体双星夹击',
+    loreQuote: '「雷达回波分裂成两份，相位完全镜像。先拆掉带连线的护卫。」',
+    signatureMoves: ['双菱镜像齐射', '同步预警射线', '双星连线夹击'],
     hp: 1580,
     radius: 50,
     speed: 80,
@@ -332,9 +348,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'gear_emperor',
     wave: 6,
     tier: 2,
-    title: '星轮巨锯 · 八翼齿轮皇',
+    title: '八翼星轮巨锯',
     shortName: '星轮巨锯',
-    subtitle: '八翼旋锯弹涡 · 锯齿爆楔冲锋阵',
+    subtitle: '高速旋锯弹涡与锯齿爆楔冲锋阵',
+    loreQuote: '「听见外壳共振了吗？那是工业拆解轮在全速空转。」',
+    signatureMoves: ['八翼旋锯弹涡', '双轨切割激光', '爆楔自爆冲锋'],
     hp: 3850,
     radius: 58,
     speed: 78,
@@ -367,9 +385,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'prism_serpent',
     wave: 9,
     tier: 3,
-    title: '九节棱蛇 · 多段折光巨兽',
+    title: '九节折光棱蛇',
     shortName: '九节棱蛇',
-    subtitle: '九节游弋折光龙躯 · 螺旋星梭阵列',
+    subtitle: '高机动九节龙躯配螺旋星梭封锁',
+    loreQuote: '「它把整条折光输能管道拼成了脊柱，转弯半径比截击艇还小。」',
+    signatureMoves: ['九节高速游弋', '三向折光扫射', '涡轮星梭阵'],
     hp: 7500,
     radius: 54,
     speed: 102,
@@ -402,9 +422,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'void_tesseract',
     wave: 12,
     tier: 4,
-    title: '虚空超立方 · 双重嵌套方阵',
+    title: '虚空超立方',
     shortName: '虚空超立方',
-    subtitle: '四维立方十字光束 · 圣盾幽楔禁卫',
+    subtitle: '双重嵌套十字光束与圣盾隐翼禁卫',
+    loreQuote: '「测距仪显示它在四百米外，但光学传感说它就在舱盖正前方。」',
+    signatureMoves: ['四维十字光束', '十六向棱镜阵', '圣盾隐翼联防'],
     hp: 13800,
     radius: 66,
     speed: 86,
@@ -433,15 +455,15 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     shardReward: 112,
     isEndless: false,
   },
-
-  // ---- +3 Brand-New Multi-Phase Bosses (12 Total!) ----
   {
     id: 'cryo_sovereign',
     wave: 6,
     tier: 2,
-    title: '霜蚀晶皇 · 六芒寒域',
+    title: '霜蚀六芒晶皇',
     shortName: '霜蚀晶皇',
-    subtitle: '旋转寒霜射线 · 晶碎齐射 · 护域冰棱',
+    subtitle: '旋转寒霜射线配双层雪花晶碎环',
+    loreQuote: '「舱外温差骤降 210 开尔文，冷却管结霜前必须打穿它的冰棱罩。」',
+    signatureMoves: ['三轨旋转寒霜射线', '六芒晶碎双环', '圣盾重甲护域'],
     hp: 3950,
     radius: 58,
     speed: 74,
@@ -474,9 +496,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'photon_valkyrie',
     wave: 9,
     tier: 3,
-    title: '光澜女武神 · 翼矛辉刃',
+    title: '光澜翼矛女武神',
     shortName: '光澜女武神',
-    subtitle: '高速侧翼突袭 · 纵横光矛射线 · 棱镜齐射',
+    subtitle: '高速侧翼突袭配纵横光矛狙击网',
+    loreQuote: '「识别码属于第七护航舰队原型机，火控回路已被光潮接管。」',
+    signatureMoves: ['纵横光矛走廊', '五连高速狙弹', '相移跃迁夹击'],
     hp: 7800,
     radius: 56,
     speed: 108,
@@ -509,9 +533,11 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     id: 'omega_throne',
     wave: 12,
     tier: 4,
-    title: '终焉棱镜神座 · 十二环圣冠',
+    title: '十二环棱镜神座',
     shortName: '棱镜神座',
-    subtitle: '十二环光牢 · 双旋引力弹幕 · 空间涟漪震荡',
+    subtitle: '六轨光牢封锁与引力信标联合作战',
+    loreQuote: '「十二道同心环同时起振。别让锚核和聚能信标撑到读秒结束。」',
+    signatureMoves: ['六轨十二环光牢', '逆向双旋弹幕', '锚核信标联合阵'],
     hp: 14600,
     radius: 70,
     speed: 86,
@@ -549,7 +575,7 @@ const BOSS_BY_ID: Record<string, BossDef> = Object.fromEntries(
   ALL_BOSS_TEMPLATES.map((b) => [b.id, b]),
 );
 
-// Tier-appropriate dynamic boss pools for Campaign Waves 3 / 6 / 9 / 12 / 15 (12 total Bosses!)
+// Tier-appropriate dynamic boss pools for Campaign Waves 3 / 6 / 9 / 12 / 15 (12 total Bosses)
 const TIER_BOSS_POOLS: readonly (readonly string[])[] = [
   ['boss_w3_prism', 'twin_seraph'], // Wave 3
   ['boss_w6_bulwark', 'gear_emperor', 'cryo_sovereign'], // Wave 6
@@ -600,11 +626,11 @@ export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | nu
     };
   }
 
-  // Wave 18+ Endless: draw varied Bosses across the full 12-Boss pool (no back-to-back repeat!)
+  // Wave 18+ Endless: draw varied Bosses across the full 12-Boss pool (no back-to-back repeat)
   const extra = bossIndex - (TIER_BOSS_POOLS.length - 1); // 1 for Wave 18, 2 for Wave 21...
   const totalTemplates = ALL_BOSS_TEMPLATES.length;
   const startOffset = hashSeed(runSeed, 7919) % totalTemplates;
-  // Coprime stride (5 is coprime to 12) guarantees all 12 bosses appear before cycling!
+  // Coprime stride (5 is coprime to 12) guarantees all 12 bosses appear before cycling
   const templateIdx = (startOffset + (extra - 1) * 5) % totalTemplates;
   const template = ALL_BOSS_TEMPLATES[templateIdx];
   const cycle = Math.floor((extra - 1) / totalTemplates) + 2;
@@ -615,9 +641,11 @@ export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | nu
     id: `boss_w${w}_${template.id}_${extra}`,
     wave: w,
     tier: TIER_BOSS_POOLS.length + extra,
-    title: `圣渊再临 · ${template.shortName} ${toRoman(cycle)}`,
+    title: `${template.shortName} ${toRoman(cycle)}（圣渊重构）`,
     shortName: `${template.shortName} ${toRoman(cycle)}`,
-    subtitle: `无尽狂潮第 ${w} 波 · ${template.subtitle}`,
+    subtitle: `无尽第 ${w} 波强化构型，${template.subtitle}`,
+    loreQuote: template.loreQuote,
+    signatureMoves: template.signatureMoves,
     hp: Math.round(lastCampaign.hp * Math.pow(1.44, extra)),
     radius: Math.min(84, template.radius + Math.min(18, extra * 3)),
     speed: Math.min(134, template.speed + extra * 5),
@@ -656,7 +684,7 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
   const chapterName =
     chapterIndex < CHAPTER_NAMES.length
       ? CHAPTER_NAMES[chapterIndex]
-      : `无尽狂潮 ${chapterIndex - CHAPTER_NAMES.length + 1}`;
+      : `无尽深空 ${chapterIndex - CHAPTER_NAMES.length + 1}`;
 
   // Smooth progressive scaling across Campaign Waves 1..15 and Endless Waves 16+
   const wIdx = wave - 1;
@@ -694,7 +722,7 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
   const splitterChance = Math.min(0.095, Number((0.042 + wIdx * 0.0038).toFixed(3)));
   const pulseChance = wave <= 1 ? 0.015 : Math.min(0.08, Number((0.022 + wIdx * 0.0038).toFixed(3)));
 
-  // Smooth progressive unlocking of the 6 brand-new geometric enemy shapes!
+  // Smooth progressive unlocking of geometric enemy shapes
   const stealthKiteChance =
     wave < 3 ? 0 : Math.min(0.075, Number((0.032 + (wave - 3) * 0.0045).toFixed(3)));
   const sawChargerChance =
@@ -708,7 +736,7 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
   const octoHiveChance =
     wave < 7 ? 0 : Math.min(0.042, Number((0.016 + (wave - 7) * 0.0026).toFixed(3)));
 
-  // +4 brand-new geometric enemies unlocking across Waves 4..7+
+  // Wave 4..7+ tactical units
   const minelayerChance =
     wave < 4 ? 0 : Math.min(0.052, Number((0.022 + (wave - 4) * 0.0032).toFixed(3)));
   const phaseBlinkerChance =
@@ -722,7 +750,7 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
     wave,
     chapterIndex,
     chapterName,
-    label: `第 ${wave} 波 · ${chapterName}`,
+    label: `第 ${wave} 波 ${chapterName}`,
     isBossWave: bossWave,
     wavesUntilBoss: getWavesUntilBoss(wave),
     durationSec,

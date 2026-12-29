@@ -73,6 +73,33 @@ export interface OpticalTriad {
   readonly c: readonly [number, number, number];
 }
 
+const BLOOM_TRIAD: OpticalTriad = {
+  a: [1.0, 0.24, 0.54],
+  b: [1.0, 0.82, 0.4],
+  c: [1.0, 0.96, 0.98],
+};
+
+const CORONA_TRIAD: OpticalTriad = {
+  a: [0.37, 0.94, 1.0],
+  b: [1.0, 0.47, 0.25],
+  c: [0.96, 0.99, 1.0],
+};
+
+const UMBRA_TRIAD: OpticalTriad = {
+  a: [1.0, 0.745, 0.26],
+  b: [1.0, 0.98, 0.94],
+  c: [1.0, 0.415, 0.15],
+};
+
+const FIBRE_TRIAD: OpticalTriad = {
+  a: [0.125, 0.89, 0.815],
+  b: [0.85, 1.0, 0.28],
+  c: [1.0, 0.18, 0.52],
+};
+
+// Reusable scratch output for zero-GC triad sampling inside hot render loops
+const _triadSampleScratch: [number, number, number] = [0, 0, 0];
+
 /**
  * Curated High-Fashion Duotone/Triad Optical Palettes per Theme (ZERO generic RGB rainbow!):
  * - bloom  (点阵): Hot Rose #ff3d8a + Champagne Gold #ffd166 + Pearl White
@@ -83,30 +110,14 @@ export interface OpticalTriad {
 export function getThemeOpticalTriad(theme?: ThemePalette): OpticalTriad {
   switch (theme?.id) {
     case 'bloom':
-      return {
-        a: [1.0, 0.24, 0.54],
-        b: [1.0, 0.82, 0.4],
-        c: [1.0, 0.96, 0.98],
-      };
+      return BLOOM_TRIAD;
     case 'corona':
-      return {
-        a: [0.37, 0.94, 1.0],
-        b: [1.0, 0.47, 0.25],
-        c: [0.96, 0.99, 1.0],
-      };
+      return CORONA_TRIAD;
     case 'umbra':
-      return {
-        a: [1.0, 0.745, 0.26],
-        b: [1.0, 0.98, 0.94],
-        c: [1.0, 0.415, 0.15],
-      };
+      return UMBRA_TRIAD;
     case 'fibre':
     default:
-      return {
-        a: [0.125, 0.89, 0.815],
-        b: [0.85, 1.0, 0.28],
-        c: [1.0, 0.18, 0.52],
-      };
+      return FIBRE_TRIAD;
   }
 }
 
@@ -117,18 +128,16 @@ export function sampleTriadColor(
   const t = ((phase01 % 1) + 1) % 1;
   if (t < 0.5) {
     const f = t * 2.0;
-    return [
-      triad.a[0] + (triad.b[0] - triad.a[0]) * f,
-      triad.a[1] + (triad.b[1] - triad.a[1]) * f,
-      triad.a[2] + (triad.b[2] - triad.a[2]) * f,
-    ];
+    _triadSampleScratch[0] = triad.a[0] + (triad.b[0] - triad.a[0]) * f;
+    _triadSampleScratch[1] = triad.a[1] + (triad.b[1] - triad.a[1]) * f;
+    _triadSampleScratch[2] = triad.a[2] + (triad.b[2] - triad.a[2]) * f;
+    return _triadSampleScratch;
   }
   const f = (t - 0.5) * 2.0;
-  return [
-    triad.b[0] + (triad.c[0] - triad.b[0]) * f,
-    triad.b[1] + (triad.c[1] - triad.b[1]) * f,
-    triad.b[2] + (triad.c[2] - triad.b[2]) * f,
-  ];
+  _triadSampleScratch[0] = triad.b[0] + (triad.c[0] - triad.b[0]) * f;
+  _triadSampleScratch[1] = triad.b[1] + (triad.c[1] - triad.b[1]) * f;
+  _triadSampleScratch[2] = triad.b[2] + (triad.c[2] - triad.b[2]) * f;
+  return _triadSampleScratch;
 }
 
 /**
@@ -172,7 +181,7 @@ export const VFX_SHAPE_PHOTON_WAVE = 27.0;
  * Wrap existing shape 13 in `if (shape < 13.5) { ... return; }`, then paste this constant verbatim:
  */
 export const VFX_EXTRA_SDF_GLSL = `
-  if (shape < 14.5) {
+  if (shape > 13.5 && shape < 14.5) {
     // 14: Crisp HDR Geometric Hexagonal Frost Ring + Diamond Corner Ice Glints
     vec2 a = abs(v_uv);
     float hex = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
@@ -192,7 +201,7 @@ export const VFX_EXTRA_SDF_GLSL = `
     return;
   }
 
-  if (shape < 15.5) {
+  if (shape > 14.5 && shape < 15.5) {
     // 15: 3-Layer HDR Sweeping Luminous Crescent Energy Blade (+X leading edge + spectral trailing rim)
     float r = length(v_uv);
     if (r > 1.0) discard;
@@ -209,34 +218,41 @@ export const VFX_EXTRA_SDF_GLSL = `
     return;
   }
 
-  // 16: Supercharged 8-Ray Incandescent Starburst Flare + Curated Single-Tone Diffraction Ring (ZERO generic rainbow!)
-  vec2 sbA = abs(v_uv);
-  float sbR = length(v_uv);
-  if (sbR > 1.0) discard;
-  float sbSharp = param > 0.01 ? param : 1.0;
-  // 4 razor-sharp cardinal needle rays
-  float sbCross = max(
-    smoothstep(0.11 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.65),
-    smoothstep(0.11 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.65)
-  );
-  // 4 blazing 45-degree diagonal diffraction rays
-  vec2 sbDiag = abs(vec2(v_uv.x + v_uv.y, v_uv.x - v_uv.y) * 0.70710678);
-  float sbDiagRay = max(
-    smoothstep(0.082 / sbSharp, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.22), 1.85),
-    smoothstep(0.082 / sbSharp, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.22), 1.85)
-  ) * 0.88;
-  // Crisp concentric diffraction halo tinted strictly in the skill/theme's own color + white-hot inner crest
-  float sbHaloInner = exp(-pow((sbR - 0.56) / 0.045, 2.0));
-  float sbHaloOuter = exp(-pow((sbR - 0.65) / 0.048, 2.0));
-  vec3 sbDiffraction = v_color.rgb * (sbHaloOuter * 0.95) + mix(v_color.rgb, vec3(1.0, 0.98, 0.94), 0.72) * (sbHaloInner * 0.72);
-  float sbDiamond = smoothstep(0.34, 0.04, sbA.x + sbA.y);
-  float sbCore = pow(max(0.0, 1.0 - sbR * 2.1), 1.9);
-  float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.4 + sbDiamond * 0.65 + (sbHaloInner + sbHaloOuter) * 0.35, 0.0, 1.5);
-  if (sbInt < 0.015) discard;
-  vec3 sbCol = v_color.rgb * (1.55 + sbCross * 0.92 + sbDiagRay * 0.82)
-             + sbDiffraction
-             + vec3(1.0, 0.99, 0.96) * (sbCore * 2.5 + sbCross * 1.25 + sbDiagRay * 0.65 + sbDiamond * 0.95);
-  fragColor = vec4(sbCol, v_color.a * clamp(sbInt, 0.0, 1.0));
+  if (shape > 15.5 && shape < 16.5) {
+    // 16: Supercharged 8-Ray Incandescent Starburst Flare + Curated Single-Tone Diffraction Ring (ZERO generic rainbow!)
+    vec2 sbA = abs(v_uv);
+    float sbR = length(v_uv);
+    if (sbR > 1.0) discard;
+    float sbSharp = param > 0.01 ? param : 1.0;
+    // 4 razor-sharp cardinal needle rays
+    float sbCross = max(
+      smoothstep(0.11 / sbSharp, 0.0, sbA.y) * pow(max(0.0, 1.0 - sbA.x), 1.65),
+      smoothstep(0.11 / sbSharp, 0.0, sbA.x) * pow(max(0.0, 1.0 - sbA.y), 1.65)
+    );
+    // 4 blazing 45-degree diagonal diffraction rays
+    vec2 sbDiag = abs(vec2(v_uv.x + v_uv.y, v_uv.x - v_uv.y) * 0.70710678);
+    float sbDiagRay = max(
+      smoothstep(0.082 / sbSharp, 0.0, sbDiag.y) * pow(max(0.0, 1.0 - sbDiag.x * 1.22), 1.85),
+      smoothstep(0.082 / sbSharp, 0.0, sbDiag.x) * pow(max(0.0, 1.0 - sbDiag.y * 1.22), 1.85)
+    ) * 0.88;
+    // Crisp concentric diffraction halo tinted strictly in the skill/theme's own color + white-hot inner crest
+    float sbInX = (sbR - 0.56) / 0.045;
+    float sbOutX = (sbR - 0.65) / 0.048;
+    float sbHaloInner = exp(-(sbInX * sbInX));
+    float sbHaloOuter = exp(-(sbOutX * sbOutX));
+    vec3 sbDiffraction = v_color.rgb * (sbHaloOuter * 0.95) + mix(v_color.rgb, vec3(1.0, 0.98, 0.94), 0.72) * (sbHaloInner * 0.72);
+    float sbDiamond = smoothstep(0.34, 0.04, sbA.x + sbA.y);
+    float sbCore = pow(max(0.0, 1.0 - sbR * 2.1), 1.9);
+    float sbInt = clamp(sbCross + sbDiagRay + sbCore * 1.4 + sbDiamond * 0.65 + (sbHaloInner + sbHaloOuter) * 0.35, 0.0, 1.5);
+    if (sbInt < 0.015) discard;
+    vec3 sbCol = v_color.rgb * (1.55 + sbCross * 0.92 + sbDiagRay * 0.82)
+               + sbDiffraction
+               + vec3(1.0, 0.99, 0.96) * (sbCore * 2.5 + sbCross * 1.25 + sbDiagRay * 0.65 + sbDiamond * 0.95);
+    fragColor = vec4(sbCol, v_color.a * clamp(sbInt, 0.0, 1.0));
+    return;
+  }
+
+  discard;
 `;
 
 /**

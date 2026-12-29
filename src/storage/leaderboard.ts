@@ -1,6 +1,16 @@
+import {
+  type ChallengeId,
+  type HullId,
+  isChallengeId,
+  isHullId,
+  isWeaponModId,
+  type WeaponModId,
+} from '../config/challenges.ts';
+import { type GameModeId, isGameModeId } from '../config/modes.ts';
+import { type CurseId, isCurseId, isRelicId, type RelicId } from '../config/relics.ts';
 import type { ThemePalette } from '../config/themes.ts';
 
-const LEADERBOARD_STORAGE_KEY = 'prism_surge_v02_leaderboard';
+export const LEADERBOARD_STORAGE_KEY = 'prism_surge_v02_leaderboard';
 export const MAX_LEADERBOARD_ENTRIES = 50;
 
 export type LeaderboardSortKey = 'wave' | 'kills' | 'time' | 'recent';
@@ -28,6 +38,13 @@ export interface LeaderboardRunEntry {
   readonly themeId: ThemePalette['id'];
   readonly finalStats: LeaderboardFinalStats;
   readonly build: Record<string, number>;
+  readonly hullId?: HullId;
+  readonly weaponModId?: WeaponModId;
+  readonly mode?: GameModeId;
+  readonly challenges?: readonly ChallengeId[];
+  readonly relicIds?: readonly RelicId[];
+  readonly curseIds?: readonly CurseId[];
+  readonly dailyDateKey?: string;
 }
 
 function sanitizeInt(v: unknown, fallback = 0): number {
@@ -45,7 +62,30 @@ function sanitizeThemeId(v: unknown): ThemePalette['id'] {
   return 'fibre';
 }
 
-function sanitizeEntry(raw: unknown): LeaderboardRunEntry | null {
+function sanitizeUniqueIdList<T extends string>(
+  raw: unknown,
+  guard: (v: unknown) => v is T,
+): T[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<T>();
+  const out: T[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (guard(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeDailyDateKey(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 && trimmed.length <= 32 ? trimmed : undefined;
+}
+
+export function sanitizeLeaderboardEntry(raw: unknown): LeaderboardRunEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<LeaderboardRunEntry>;
   const id = typeof r.id === 'string' && r.id.length > 0 ? r.id : null;
@@ -58,6 +98,14 @@ function sanitizeEntry(raw: unknown): LeaderboardRunEntry | null {
     const lv = sanitizeInt(v, 0);
     if (lv > 0) build[k] = lv;
   }
+
+  const hullId = isHullId(r.hullId) ? r.hullId : undefined;
+  const weaponModId = isWeaponModId(r.weaponModId) ? r.weaponModId : undefined;
+  const mode = isGameModeId(r.mode) ? r.mode : undefined;
+  const challenges = sanitizeUniqueIdList(r.challenges, isChallengeId);
+  const relicIds = sanitizeUniqueIdList(r.relicIds, isRelicId);
+  const curseIds = sanitizeUniqueIdList(r.curseIds, isCurseId);
+  const dailyDateKey = sanitizeDailyDateKey(r.dailyDateKey);
 
   return {
     id,
@@ -80,6 +128,13 @@ function sanitizeEntry(raw: unknown): LeaderboardRunEntry | null {
       maxHp: Math.max(1, sanitizeInt(rawStats.maxHp, 100)),
     },
     build,
+    ...(hullId !== undefined ? { hullId } : {}),
+    ...(weaponModId !== undefined ? { weaponModId } : {}),
+    ...(mode !== undefined ? { mode } : {}),
+    ...(challenges !== undefined ? { challenges } : {}),
+    ...(relicIds !== undefined ? { relicIds } : {}),
+    ...(curseIds !== undefined ? { curseIds } : {}),
+    ...(dailyDateKey !== undefined ? { dailyDateKey } : {}),
   };
 }
 
@@ -117,7 +172,7 @@ export function loadLeaderboard(): LeaderboardRunEntry[] {
     const clean: LeaderboardRunEntry[] = [];
     const seen = new Set<string>();
     for (const item of parsed) {
-      const entry = sanitizeEntry(item);
+      const entry = sanitizeLeaderboardEntry(item);
       if (entry && !seen.has(entry.id)) {
         seen.add(entry.id);
         clean.push(entry);
@@ -142,13 +197,14 @@ export function saveLeaderboard(entries: readonly LeaderboardRunEntry[]): void {
 export function recordLeaderboardRun(
   entry: LeaderboardRunEntry,
 ): { entries: LeaderboardRunEntry[]; rank: number | null } {
+  const cleanEntry = sanitizeLeaderboardEntry(entry) ?? entry;
   const current = loadLeaderboard();
-  const filtered = current.filter((item) => item.id !== entry.id);
-  filtered.push(entry);
+  const filtered = current.filter((item) => item.id !== cleanEntry.id);
+  filtered.push(cleanEntry);
   filtered.sort(compareByCompositeRank);
   const trimmed = filtered.slice(0, MAX_LEADERBOARD_ENTRIES);
   saveLeaderboard(trimmed);
-  const idx = trimmed.findIndex((item) => item.id === entry.id);
+  const idx = trimmed.findIndex((item) => item.id === cleanEntry.id);
   return {
     entries: trimmed,
     rank: idx >= 0 ? idx + 1 : null,

@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="author" content="Romantic-White" />
-    <meta name="theme-color" content="#040b14" />
+    <meta name="theme-color" content="#030b10" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -21,35 +21,48 @@
     <div id="app">
       <canvas id="game-canvas" aria-label="棱镜狂潮游戏画布"></canvas>
 
-      <!-- In-Game HUD -->
+      <!-- ==================== In-Game HUD ==================== -->
       <div id="hud" class="hud hidden" aria-live="polite">
         <!-- Low-HP Screen-Edge Vignette -->
         <div id="hud-low-hp-vignette" class="low-hp-vignette" aria-hidden="true"></div>
 
-        <!-- Top Bar -->
+        <!-- Top Telemetry Bar -->
         <div class="hud-top">
-          <!-- Top-Left: Level, XP Bar, Shards & Swarm -->
+          <!-- Top-Left: LV, XP, Currencies, Graze & Active Synergies -->
           <div class="hud-group hud-top-left">
             <div class="lv-row">
-              <span id="hud-lv" class="lv-label">LV 1</span>
+              <span id="hud-lv" class="lv-label">LV 01</span>
               <div class="bar-track xp-track">
                 <div id="hud-xp-fill" class="bar-fill xp-fill"></div>
               </div>
             </div>
             <div class="sub-stat">
-              <span id="hud-shards" class="shards-pill" data-tip="当前潮晶 · 可在星港永久强化">◈ 0 潮晶</span>
-              <span id="hud-swarm-count" class="swarm-badge" data-tip="当前战区敌群数量">0 潮</span>
+              <span id="hud-shards" class="hud-metric metric-shard" data-tip="当前潮晶 · 可在星港科技树永久强化">
+                <span class="metric-icon" data-icon-slot="shard"></span>
+                <strong id="hud-shards-num">0</strong>
+              </span>
+              <span id="hud-dust" class="hud-metric metric-dust" data-tip="星尘碎屑 · 局内星界商站与棱镜熔炉货币">
+                <span class="metric-icon" data-icon-slot="dust"></span>
+                <strong id="hud-dust-num">0</strong>
+              </span>
+              <span id="hud-swarm-count" class="hud-metric metric-swarm" data-tip="当前战区敌群数量">0 潮</span>
+              <span id="hud-graze" class="hud-metric metric-graze hidden" data-tip="近身擦弹 · 贴近敌弹加速过载充能">
+                擦弹 <strong id="hud-graze-num">0</strong>
+              </span>
             </div>
+            <!-- 7-Archetype Active Synergy Micro-Indicators -->
+            <div id="hud-synergy-strip" class="hud-synergy-strip hidden" aria-label="已激活流派羁绊"></div>
           </div>
 
-          <!-- Top-Center: Wave Indicator + Prominent Boss HP Bar -->
+          <!-- Top-Center: Wave Telemetry & Prominent Hard-Edged Boss HP Bar -->
           <div class="hud-group hud-top-center">
             <div class="wave-hud-block">
               <div class="wave-row">
-                <span id="hud-wave" class="wave-label">第 1 波</span>
-                <span class="dot-sep">·</span>
+                <span id="hud-mode-tag" class="mode-mini-tag hidden">战役</span>
+                <span id="hud-wave" class="wave-label">W.01</span>
+                <span class="hud-sep">//</span>
                 <span id="hud-timer" class="timer-label">00:00</span>
-                <span id="hud-boss-eta" class="boss-eta-pill">距首领还剩 2 波</span>
+                <span id="hud-boss-eta" class="boss-eta-pill">BOSS -2W</span>
               </div>
               <div class="bar-track wave-track">
                 <div id="hud-wave-fill" class="bar-fill wave-fill"></div>
@@ -57,15 +70,16 @@
               <div id="hud-anomaly-pill" class="anomaly-pill hidden" role="status"></div>
             </div>
 
-            <!-- Prominent Top-Center Boss HP Bar (hidden unless Boss is active) -->
+            <!-- Epic Hard-Edged Chamfered Boss HP Bar -->
             <div id="boss-bar-wrap" class="boss-bar-wrap hidden" role="status" aria-label="首领生命值">
               <div class="boss-bar-header">
                 <div class="boss-title-group">
-                  <span class="boss-tag">首领</span>
-                  <span id="boss-bar-title" class="boss-bar-title">【初潮领主 · 折光巨核】</span>
+                  <span class="boss-tag">BOSS</span>
+                  <span id="boss-bar-title" class="boss-bar-title">折光巨核</span>
                 </div>
                 <div class="boss-meta-right">
-                  <span id="boss-bar-shield" class="boss-shield-pill hidden">护盾 0</span>
+                  <div id="boss-bar-shield-pips" class="boss-shield-pips hidden" aria-hidden="true"></div>
+                  <span id="boss-bar-shield" class="boss-shield-pill hidden">SHD 0</span>
                   <span id="boss-bar-hp" class="boss-bar-hp">0 / 0</span>
                 </div>
               </div>
@@ -77,41 +91,30 @@
             </div>
           </div>
 
-          <!-- Top-Right: Kills, Chain & Quick Action Buttons -->
+          <!-- Top-Right: Chain / Kills + Minimal 3 Tactical Micro-Keys -->
           <div class="hud-group hud-top-right">
             <div class="right-top-row">
               <div class="chain-inline">
-                <span id="hud-chain" class="chain-label">连锁 x1</span>
+                <span id="hud-chain" class="chain-label">CHAIN ×1</span>
                 <div class="bar-track chain-track">
                   <div id="hud-chain-fill" class="bar-fill chain-fill"></div>
                 </div>
               </div>
-              <span id="hud-kills" class="kills-label">击破 0</span>
+              <span id="hud-kills" class="kills-label">0000</span>
             </div>
             <div class="right-btn-row">
               <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火">
-                <span id="btn-autoaim-label">自瞄</span><span class="hud-key-hint"> · R</span>
+                <span class="hud-btn-icon" data-icon-slot="aim_auto"></span>
+                <span id="btn-autoaim-label">自瞄</span><span class="hud-key-hint"> R</span>
               </button>
-              <button id="btn-overdrive" class="hud-btn od-btn" type="button" data-tip="棱镜过载 (T) · 满能后开启全武器超频">
-                过载 · T
-              </button>
-              <button id="btn-theme" class="hud-btn" type="button" data-tip="切换视觉主题 (F)">
-                弦面 · F
-              </button>
-              <button id="btn-vfx-intensity" class="hud-btn" type="button" data-tip="切换光效：狂潮 / 璀璨 / 标准">
-                光效：狂潮
-              </button>
-              <button id="btn-hud-settings" class="hud-btn" type="button" data-tip="实时调整亮度、透明度、空间涟漪与光波动">
-                画面
-              </button>
-              <button id="btn-mute" class="hud-btn icon-btn" type="button" data-tip="切换音效静音 (M)">
-                声
+              <button id="btn-mute" class="hud-btn icon-btn" type="button" aria-label="切换静音" data-tip="切换音频静音 (M)">
+                <span class="hud-btn-icon" data-icon-slot="sound_on"></span>
               </button>
               <button id="btn-hud-fullscreen" class="hud-btn icon-btn fs-hud-btn hidden" type="button" aria-label="切换全屏" data-tip="一键切换全屏">
                 <span class="fs-icon" aria-hidden="true"></span>
               </button>
-              <button id="btn-pause" class="hud-btn icon-btn" type="button" data-tip="暂停战斗 (Esc / P)">
-                ❚❚
+              <button id="btn-pause" class="hud-btn icon-btn" type="button" aria-label="暂停战斗" data-tip="暂停战斗 (Esc / P)">
+                <span class="hud-btn-icon" data-icon-slot="pause"></span>
               </button>
             </div>
           </div>
@@ -131,10 +134,10 @@
             </div>
           </div>
 
-          <!-- Mobile Compact Skill Chips (Hidden on Desktop; Top-Center on Portrait, Top-Left Icon-Only on Landscape) -->
+          <!-- Mobile Compact Skill Chips -->
           <div id="hud-mobile-skills" class="mobile-skills-strip hidden" aria-label="当前构筑技能"></div>
 
-          <!-- Mobile Landscape Compact Stats Chip + Popover (Hidden on Desktop & Portrait) -->
+          <!-- Mobile Landscape Compact Stats Chip + Popover -->
           <div id="hud-landscape-stats-wrap" class="landscape-stats-wrap">
             <button id="btn-landscape-stats" class="landscape-stats-btn" type="button" aria-expanded="false">
               <span class="ls-tag">属性</span>
@@ -150,84 +153,107 @@
           </div>
         </div>
 
-        <!-- Floating Wave / Boss / Anomaly Alert Banner -->
+        <!-- Full-Width Industrial Alert Slash Banner -->
         <div id="event-banner" class="event-banner hidden">
-          <div id="event-banner-eyebrow" class="event-banner-eyebrow hidden"></div>
-          <div id="event-banner-title" class="event-banner-title"></div>
-          <div id="event-banner-sub" class="event-banner-sub"></div>
+          <div class="event-banner-inner">
+            <div id="event-banner-eyebrow" class="event-banner-eyebrow hidden"></div>
+            <div id="event-banner-title" class="event-banner-title"></div>
+            <div id="event-banner-sub" class="event-banner-sub"></div>
+          </div>
         </div>
 
-        <!-- Floating Zoom Indicator Pill (Pinch / Wheel Zoom Feedback) -->
+        <!-- Floating Zoom Indicator -->
         <div id="zoom-indicator-pill" class="zoom-indicator-pill hidden" role="status" aria-live="polite">
-          视野缩放 100%
+          ZOOM 100%
         </div>
 
-        <!-- Non-blocking Codex First-Discovery Toast Stack -->
+        <!-- Non-blocking Codex Discovery & Achievement Unlock Toast Stack -->
         <div id="codex-toast-stack" class="codex-toast-stack" aria-live="polite"></div>
 
-        <!-- Prominent Bottom-Center Player Command Dock -->
+        <!-- Bottom-Left Subtle Relic & Curse Inventory Strip -->
+        <div id="hud-relic-strip" class="hud-relic-strip hidden" aria-label="当前持有奇物与契约"></div>
+
+        <!-- Sleek Optical Telemetry Bottom Bar (No Bulky 3-Layer Glass Box) -->
         <div class="hud-bottom">
           <div class="hud-bottom-dock">
-            <!-- Active VFX / Build Badge Strip (acquired Lv > 0 only) -->
+            <!-- Acquired Build Micro-Strip -->
             <div id="hud-build-strip" class="build-badge-strip hidden" aria-label="当前构筑强化"></div>
 
-            <!-- Player Vitals Command Bar: Dash | Prominent HP | Overdrive -->
+            <!-- Optical Instrument Vitals Rail -->
             <div class="player-command-bar">
-              <!-- Dash Tactical Bar -->
-              <div class="wing-command dash-command">
-                <div class="wing-header">
-                  <span class="wing-key">SPACE</span>
-                  <span id="hud-dash-label" class="dash-label ready">冲刺就绪</span>
+              <!-- Left Wing: Dash + Tactical Pulse -->
+              <div class="wing-command-group wing-left">
+                <div class="wing-command dash-command">
+                  <div class="wing-header">
+                    <span class="wing-key">SPACE</span>
+                    <span id="hud-dash-label" class="dash-label ready">冲刺就绪</span>
+                  </div>
+                  <div class="bar-track dash-track">
+                    <div id="hud-dash-fill" class="bar-fill dash-fill"></div>
+                  </div>
                 </div>
-                <div class="bar-track dash-track">
-                  <div id="hud-dash-fill" class="bar-fill dash-fill"></div>
+                <div class="wing-command pulse-command" data-tip="战术棱镜脉冲 (E / 左键) · 释放震波清空近身敌弹并造成范围伤害">
+                  <div class="wing-header">
+                    <span class="wing-key">E / LMB</span>
+                    <span id="hud-pulse-label" class="pulse-label ready">脉冲就绪</span>
+                  </div>
+                  <div class="bar-track pulse-track">
+                    <div id="hud-pulse-fill" class="bar-fill pulse-fill"></div>
+                  </div>
                 </div>
               </div>
 
-              <!-- Focal Center Player HP Bar -->
+              <!-- Focal Center: Sharp Chamfered Segmented HP Bar + Phase Shield Diamonds -->
               <div id="hud-hp-block" class="hp-command-block">
                 <div class="hp-command-header">
                   <span class="hp-title-group">
-                    <span class="hp-tag">HP</span>
+                    <span class="hp-tag">HULL</span>
                     <strong id="hud-hp-text" class="hp-text">100 / 100</strong>
+                    <span id="hud-temp-shield" class="hp-temp-shield hidden">+0 盾</span>
                   </span>
-                  <span id="hud-hp-regen" class="hp-regen hidden">+0.0/s</span>
+                  <div class="hp-header-right">
+                    <div id="hud-phase-shields" class="phase-shield-row hidden" data-tip="相位护盾层 · 每层完整抵挡 1 次任意伤害"></div>
+                    <span id="hud-hp-regen" class="hp-regen hidden">+0.0/s</span>
+                  </div>
                 </div>
                 <div class="hp-track-prominent">
                   <div id="hud-hp-ghost" class="hp-ghost-fill"></div>
                   <div id="hud-hp-fill" class="hp-fill-prominent"></div>
+                  <div id="hud-shield-fill" class="hp-shield-overlay"></div>
                   <div class="hp-track-ticks" aria-hidden="true"></div>
                 </div>
               </div>
 
-              <!-- Overdrive Tactical Bar -->
-              <div class="wing-command od-command">
-                <div class="wing-header">
-                  <span id="hud-od-label" class="od-label">过载 0%</span>
-                  <span class="wing-key">T</span>
-                </div>
-                <div class="bar-track od-track">
-                  <div id="hud-od-fill" class="bar-fill od-fill"></div>
+              <!-- Right Wing: Overdrive Energy Gauge -->
+              <div class="wing-command-group wing-right">
+                <div class="wing-command od-command">
+                  <div class="wing-header">
+                    <span id="hud-od-label" class="od-label">过载 0%</span>
+                    <span class="wing-key">T</span>
+                  </div>
+                  <div class="bar-track od-track">
+                    <div id="hud-od-fill" class="bar-fill od-fill"></div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Live Core Combat Telemetry Strip -->
+            <!-- Ultra-Slim Combat Telemetry Readout -->
             <div id="hud-stats-strip" class="stats-telemetry-strip" aria-label="实时战斗属性">
-              <span class="stat-chip"><span class="stat-k">火力</span><strong id="hud-stat-dmg">100%</strong></span>
+              <span class="stat-chip"><span class="stat-k">ATK</span><strong id="hud-stat-dmg">23</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">射速</span><strong id="hud-stat-rate">1.0/s</strong></span>
+              <span class="stat-chip"><span class="stat-k">ROF</span><strong id="hud-stat-rate">4.8/s</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">暴击</span><strong id="hud-stat-crit">5%</strong></span>
+              <span class="stat-chip"><span class="stat-k">CRIT</span><strong id="hud-stat-crit">5%</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">移速</span><strong id="hud-stat-speed">100%</strong></span>
+              <span class="stat-chip"><span class="stat-k">SPD</span><strong id="hud-stat-speed">305</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">连锁</span><strong id="hud-stat-chain">x1</strong></span>
+              <span class="stat-chip"><span class="stat-k">CHAIN</span><strong id="hud-stat-chain">x1</strong></span>
             </div>
           </div>
         </div>
 
-        <!-- Mobile Touch Controls (Hidden on Desktop; Shown Only on Coarse/Touch Devices During Combat) -->
+        <!-- Mobile Touch Controls (Hidden on Desktop) -->
         <div id="touch-layer" class="touch-layer hidden" aria-label="移动端触控操作层">
           <div id="touch-stick-zone" class="touch-stick-zone">
             <div id="touch-stick-base" class="touch-stick-base">
@@ -235,6 +261,11 @@
             </div>
           </div>
           <div id="mobile-action-pad" class="touch-actions">
+            <button id="touch-pulse" class="touch-btn touch-btn-pulse ready" type="button" aria-label="战术脉冲">
+              <span id="touch-pulse-cd-mask" class="touch-cd-mask" aria-hidden="true"></span>
+              <span class="touch-btn-title">脉冲</span>
+              <span id="touch-pulse-sub" class="touch-btn-sub">就绪</span>
+            </button>
             <button id="touch-od" class="touch-btn touch-btn-od" type="button" aria-label="棱镜超载">
               <span class="touch-btn-title">超载</span>
               <span id="touch-od-pct" class="touch-btn-sub">0%</span>
@@ -248,127 +279,187 @@
         </div>
       </div>
 
-      <!-- Roguelite Title Hub Overlay -->
+      <!-- ==================== Full-Viewport Live Prism Theater Title Hub ==================== -->
       <div id="overlay-title" class="overlay overlay-title">
-        <div class="title-card">
+        <div class="title-theater-scrim" aria-hidden="true"></div>
+
+        <!-- Left Precision Command Column (~440px, leaves 55%+ live WebGL2 battle exposed) -->
+        <aside class="title-command-rail" aria-label="出击指挥终端">
+          <!-- Top Sector Code + Wallet + Fullscreen -->
           <div class="title-top-row">
             <div class="title-eyebrow">
-              <span>棱镜狂潮 · 星港出击</span>
-              <span id="version-badge" class="ver-pill">v0.5.2</span>
+              <span>SECTOR 04 // PRISM SURGE</span>
+              <span id="version-badge" class="ver-code">[v0.5.2]</span>
             </div>
             <div class="title-top-right">
-              <div id="title-shards-wallet" class="wallet-pill" data-tip="潮晶结余 · 可在星港永久强化战舰">
-                <span class="wallet-glyph">◈</span>
+              <div id="title-shards-wallet" class="wallet-readout" data-tip="潮晶结余 · 用于星港科技树永久强化">
+                <span class="wallet-icon" data-icon-slot="shard"></span>
                 <strong id="title-shards-value">0</strong>
-                <span class="wallet-unit">潮晶</span>
               </div>
-              <button id="btn-title-fullscreen" class="fs-pill-btn hidden" type="button" aria-label="切换全屏" data-tip="一键进入或退出全屏">
+              <button id="btn-title-fullscreen" class="icon-square-btn hidden" type="button" aria-label="切换全屏" data-tip="一键进入或退出全屏">
                 <span class="fs-icon" aria-hidden="true"></span>
-                <span class="fs-label">全屏</span>
               </button>
             </div>
           </div>
 
-          <div class="title-hero">
-            <h1 class="game-title">棱镜狂潮</h1>
+          <!-- Sharp High-Contrast Logotype + Custom Prism Dispersion Mark -->
+          <header class="title-hero">
+            <div class="title-brand-row">
+              <h1 class="game-title">棱镜狂潮</h1>
+              <div id="title-prism-mark" class="title-prism-mark" aria-hidden="true"></div>
+            </div>
             <div class="game-subtitle">PRISM SURGE</div>
-            <p class="game-desc">
-              突入几何光潮阵线，自由构筑高能特技流派，每三波迎战巨型首领，收集潮晶在星港永久强化战舰。
-            </p>
+          </header>
+
+          <!-- Current Sortie Loadout Nameplate (Click to open Hangar/Loadout) -->
+          <button id="title-loadout-plate" class="loadout-plate" type="button" data-tip="点击进入出击配置 · 更换战舰机体、主炮模组与挑战协议">
+            <div id="title-hull-emblem" class="loadout-plate-emblem" aria-hidden="true"></div>
+            <div class="loadout-plate-info">
+              <div class="loadout-plate-head">
+                <strong id="title-hull-name" class="loadout-plate-hull">PRISM-01 棱镜标配</strong>
+                <span id="title-challenge-tag" class="loadout-plate-mult">×1.00</span>
+              </div>
+              <div class="loadout-plate-meta">
+                <span id="title-weapon-mod">主炮：标准校准</span>
+                <span class="plate-sep">//</span>
+                <span id="title-challenge-summary">标准协议</span>
+              </div>
+            </div>
+            <span class="loadout-plate-arrow" aria-hidden="true">▸</span>
+          </button>
+
+          <!-- 4-Mode Chamfered Segmented Switcher -->
+          <section class="mode-section" aria-label="出击模式选择">
+            <div id="title-mode-switcher" class="mode-switcher" role="tablist" aria-label="玩法模式">
+              <button class="mode-seg-btn active" type="button" role="tab" data-mode="campaign" aria-selected="true">
+                <span class="mode-seg-icon" data-icon-slot="mode_campaign"></span>
+                <span class="mode-seg-name">标准突围</span>
+              </button>
+              <button class="mode-seg-btn" type="button" role="tab" data-mode="endless" aria-selected="false">
+                <span class="mode-seg-icon" data-icon-slot="mode_endless"></span>
+                <span class="mode-seg-name">无尽深渊</span>
+              </button>
+              <button class="mode-seg-btn" type="button" role="tab" data-mode="bossRush" aria-selected="false">
+                <span class="mode-seg-icon" data-icon-slot="mode_bossRush"></span>
+                <span class="mode-seg-name">首领连战</span>
+              </button>
+              <button class="mode-seg-btn" type="button" role="tab" data-mode="daily" aria-selected="false">
+                <span class="mode-seg-icon" data-icon-slot="mode_daily"></span>
+                <span class="mode-seg-name">每日协议</span>
+              </button>
+            </div>
+            <div id="title-mode-brief" class="mode-brief">
+              <span id="title-mode-desc">15 波完整扇区突围 · 每 3 波迎战巨核领主</span>
+              <span id="title-mode-mult" class="mode-brief-mult">潮晶 ×1.00</span>
+            </div>
+            <!-- Daily Calibration Seed Summary (Shown when mode === 'daily') -->
+            <div id="title-daily-card" class="daily-seed-card hidden">
+              <div class="daily-seed-top">
+                <span id="title-daily-code" class="daily-seed-code">PRISM-00000000</span>
+                <span id="title-daily-status" class="daily-seed-status">今日未通关</span>
+              </div>
+              <div id="title-daily-loadout" class="daily-seed-loadout">固定战舰 · 固定模组 · 2 项协议</div>
+            </div>
+          </section>
+
+          <!-- Clear 1 Primary + 2 Secondary + 4 Utility Hierarchy -->
+          <div class="title-cta-stack">
+            <button id="btn-start" class="primary-btn title-deploy-btn" type="button">
+              <span class="btn-icon" data-icon-slot="play"></span>
+              <span id="btn-start-label">开始突围</span>
+              <span class="deploy-code">DEPLOY</span>
+            </button>
+
+            <div class="title-secondary-row">
+              <button id="btn-open-challenge" class="tac-btn challenge-cta-btn" type="button" data-tip="配置战舰机体、主炮模组与极限挑战协议">
+                <span class="btn-icon" data-icon-slot="loadout"></span>
+                <span id="btn-challenge-label">出击配置</span>
+                <span id="btn-challenge-badge" class="title-cta-badge challenge-mult-badge hidden">×1.00</span>
+              </button>
+              <button id="btn-open-meta" class="tac-btn meta-cta-btn" type="button" data-tip="消耗潮晶点亮火控、工程、侦察三分支星港科技树">
+                <span class="btn-icon" data-icon-slot="starport"></span>
+                <span>星港科技树</span>
+                <span id="btn-meta-badge" class="affordable-badge hidden">0</span>
+              </button>
+            </div>
+
+            <nav class="title-util-bar" aria-label="系统与档案导航">
+              <button id="btn-open-codex" class="util-link-btn" type="button" data-tip="查阅 140 项敌群、首领、技能、奇物与异象档案">
+                <span class="btn-icon" data-icon-slot="codex"></span>
+                <span>图鉴</span>
+                <span id="btn-codex-badge" class="util-count">0/140</span>
+              </button>
+              <button id="btn-open-archive" class="util-link-btn" type="button" data-tip="查阅 36 项荣誉勋章与 16 份黑匣子密档">
+                <span class="btn-icon" data-icon-slot="medal"></span>
+                <span>勋章</span>
+                <span id="btn-archive-badge" class="util-count">0/36</span>
+              </button>
+              <button id="btn-open-leaderboard" class="util-link-btn" type="button" data-tip="查看本地 Top 50 历史战绩与构筑复盘">
+                <span class="btn-icon" data-icon-slot="trophy"></span>
+                <span>荣耀榜</span>
+              </button>
+              <button id="btn-open-settings" class="util-link-btn" type="button" data-tip="画面光效、音量主题与跨设备存档">
+                <span class="btn-icon" data-icon-slot="settings"></span>
+                <span>设置</span>
+              </button>
+            </nav>
           </div>
 
-          <div id="title-records" class="records-strip">
-            <div class="record-cell">
-              <span class="record-k">最高波次</span>
-              <span id="title-best-wave" class="record-v">第 0 波</span>
-            </div>
-            <div class="record-cell">
-              <span class="record-k">最高击破</span>
-              <span id="title-best-kills" class="record-v">0</span>
-            </div>
-            <div class="record-cell">
-              <span class="record-k">击破首领</span>
-              <span id="title-best-bosses" class="record-v">0</span>
-            </div>
-            <div class="record-cell">
-              <span class="record-k">星港强化</span>
-              <span id="title-meta-progress" class="record-v">0 / 41</span>
-            </div>
-          </div>
-
-          <div class="title-theme-bar">
-            <button id="btn-title-theme" class="title-theme-pill" type="button" data-tip="点击或按 F 循环切换视觉主题">
-              <span id="title-theme-swatch" class="theme-swatch" aria-hidden="true"></span>
-              <span id="title-theme-label" class="title-theme-label">当前主题：弦面</span>
-              <span class="title-theme-sep" aria-hidden="true">·</span>
-              <span class="title-theme-hint kbd-hint">按 <kbd>F</kbd> 循环切换</span>
-              <span class="title-theme-hint touch-hint">点击切换</span>
-            </button>
-          </div>
-
-          <div class="title-actions">
-            <button id="btn-start" class="primary-btn" type="button">开始突围</button>
-            <button id="btn-open-challenge" class="ghost-btn challenge-cta-btn" type="button" data-tip="选择战舰机体并叠加极限挑战协议，赢取高倍潮晶收益">
-              <span id="btn-challenge-label">出击配置</span>
-              <span id="btn-challenge-badge" class="title-cta-badge challenge-mult-badge hidden">×1.00</span>
-            </button>
-            <button id="btn-open-meta" class="meta-cta-btn" type="button">
-              <span>星港强化</span>
-              <span id="btn-meta-badge" class="affordable-badge hidden">可强化</span>
-            </button>
-            <button id="btn-open-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查阅敌群、首领、技能与融合进化实战档案">
-              <span>图鉴</span>
-              <span id="btn-codex-badge" class="title-cta-badge">0/79</span>
-            </button>
-            <button id="btn-open-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看本地 Top 50 历史战绩与构筑复盘">
-              荣耀榜
-            </button>
-            <button id="btn-open-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="画面与光效调校、音效主题及存档管理">
-              设置
-            </button>
-          </div>
-
+          <!-- Ultra-Minimal 1-Line Key Hint (Hidden on Touch/Mobile) -->
           <div class="controls-legend">
-            <span><kbd>WASD</kbd> / <kbd>方向键</kbd> 走位</span>
-            <span><kbd>R</kbd> 切换自瞄 / 手瞄</span>
-            <span><kbd>Space</kbd> / <kbd>右键</kbd> 棱镜冲刺</span>
-            <span><kbd>T</kbd> 棱镜过载</span>
+            <span><kbd>WASD</kbd> 移动</span>
+            <span><kbd>E</kbd>/<kbd>左键</kbd> 脉冲</span>
+            <span><kbd>SPACE</kbd> 冲刺</span>
+            <span><kbd>T</kbd> 过载</span>
+            <span><kbd>R</kbd> 自瞄</span>
             <span><kbd>F</kbd> 主题</span>
           </div>
-          <div class="title-footer-bar">
-            <span class="author-credit">
-              <span class="author-prism" aria-hidden="true">◈</span>
-              <span class="author-role">CRAFTED BY</span>
-              <span class="author-handle">ROMANTIC-WHITE</span>
-            </span>
+        </aside>
+
+        <!-- Bottom-Right Floating Frameless Telemetry & Direct 4-Theme Matrix -->
+        <div class="title-corner-telemetry" aria-label="战绩遥测与主题矩阵">
+          <div class="corner-records" id="title-records">
+            <span class="corner-stat"><em>BEST</em> <strong id="title-best-wave">W.00</strong></span>
+            <span class="corner-sep">/</span>
+            <span class="corner-stat"><em>KILLS</em> <strong id="title-best-kills">0</strong></span>
+            <span class="corner-sep">/</span>
+            <span class="corner-stat"><em>BOSS</em> <strong id="title-best-bosses">0</strong></span>
+            <span class="corner-sep">/</span>
+            <span class="corner-stat"><em>DOCK</em> <strong id="title-meta-progress">0/108</strong></span>
           </div>
+          <div id="title-theme-matrix" class="theme-matrix" role="group" aria-label="视觉主题直选"></div>
         </div>
       </div>
 
-      <!-- Starport Permanent Meta-Progression Modal -->
+      <!-- ==================== Starport 3-Branch Tech Tree Modal ==================== -->
       <div id="meta-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="meta-modal-title">
         <div class="modal-panel meta-panel">
           <div class="meta-header">
             <div>
-              <div class="modal-eyebrow">星港船坞 · 永久生效</div>
-              <h2 id="meta-modal-title" class="modal-title meta-title">星港强化</h2>
+              <div class="modal-eyebrow">STARPORT DOCK // PERMANENT TECH TREE</div>
+              <h2 id="meta-modal-title" class="modal-title meta-title">星港科技树</h2>
             </div>
             <div class="meta-header-right">
               <div class="wallet-pill wallet-pill-lg">
-                <span class="wallet-glyph">◈</span>
+                <span class="wallet-icon" data-icon-slot="shard"></span>
                 <strong id="meta-wallet-value">0</strong>
                 <span class="wallet-unit">潮晶</span>
               </div>
-              <button id="btn-close-meta" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭星港强化">
-                ✕
+              <button id="btn-close-meta" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭星港科技树">
+                <span class="hud-btn-icon" data-icon-slot="close"></span>
               </button>
             </div>
           </div>
 
-          <div id="meta-upgrade-grid" class="meta-upgrade-grid"></div>
+          <!-- 3-Branch Filter Tabs (ALL / COMBAT / ENGINEERING / RECON) -->
+          <div id="meta-branch-tabs" class="meta-branch-tabs" role="tablist" aria-label="星港科技分支"></div>
+
+          <div class="meta-body-scroll">
+            <div id="meta-upgrade-grid" class="meta-upgrade-grid"></div>
+          </div>
 
           <div class="meta-footer">
-            <div id="meta-summary-text" class="meta-summary-text">已激活 0 / 41 项星港强化</div>
+            <div id="meta-summary-text" class="meta-summary-text">已点亮 0 / 108 级星港科技</div>
             <div class="meta-footer-actions">
               <button id="btn-meta-start" class="primary-btn" type="button">开始突围</button>
               <button id="btn-meta-back" class="ghost-btn" type="button">返回</button>
@@ -377,23 +468,54 @@
         </div>
       </div>
 
-      <!-- Level-Up 3~6-Card Draft Modal -->
-      <div id="overlay-levelup" class="overlay overlay-modal hidden">
+      <!-- ==================== Level-Up 2~6-Card Tactical Draft Modal ==================== -->
+      <div id="overlay-levelup" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="draft-title">
         <div id="draft-panel" class="modal-panel draft-panel">
-          <div id="draft-eyebrow" class="modal-eyebrow">
-            <span class="kbd-hint">构筑升级 · 按 1 ~ 3 或点击选择</span>
-            <span class="touch-hint">构筑升级 · 点击选择强化</span>
+          <div class="draft-head">
+            <div class="draft-head-left">
+              <div id="draft-eyebrow" class="modal-eyebrow">
+                <span class="kbd-hint">PRISM PROTOCOL // 按 1 ~ 3 或点击选择</span>
+                <span class="touch-hint">PRISM PROTOCOL // 点击选择强化</span>
+              </div>
+              <h2 id="draft-title" class="modal-title">LV 2 棱镜协议</h2>
+            </div>
+            <div id="draft-banish-banner" class="draft-banish-banner hidden">
+              禁用模式已启动 · 点击任意协议将其永久移出本局抽池
+            </div>
           </div>
-          <h2 id="draft-title" class="modal-title">LV 2 棱镜协议</h2>
-          <div id="draft-cards" class="draft-cards" data-count="3"></div>
+
+          <!-- Live 7-Archetype Synergy Progress Strip -->
+          <div id="draft-synergy-bar" class="draft-synergy-bar" aria-label="流派羁绊进度"></div>
+
+          <div class="draft-cards-scroll">
+            <div id="draft-cards" class="draft-cards" data-count="3"></div>
+          </div>
+
+          <!-- Tactical Draft Actions: Reroll / Banish / Skip for Dust -->
+          <div id="draft-tactical-bar" class="draft-tactical-bar">
+            <button id="btn-draft-reroll" class="draft-tac-btn" type="button" data-tip="刷新全部候选协议 (R)">
+              <span class="btn-icon" data-icon-slot="reroll"></span>
+              <span>重随协议</span>
+              <span id="draft-reroll-count" class="draft-tac-count">1</span>
+            </button>
+            <button id="btn-draft-banish" class="draft-tac-btn draft-tac-banish" type="button" data-tip="进入禁用态，点击任意卡将其永久移出本局抽池">
+              <span class="btn-icon" data-icon-slot="banish"></span>
+              <span id="draft-banish-label">禁用模式</span>
+              <span id="draft-banish-count" class="draft-tac-count">0</span>
+            </button>
+            <button id="btn-draft-skip" class="draft-tac-btn draft-tac-skip" type="button" data-tip="放弃本次选择并转化为局内星尘碎屑">
+              <span class="btn-icon" data-icon-slot="dust"></span>
+              <span id="draft-skip-label">跳过换取 +25 星尘碎屑</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- Pause Modal -->
-      <div id="overlay-pause" class="overlay overlay-modal hidden">
+      <!-- ==================== Pause Modal ==================== -->
+      <div id="overlay-pause" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-panel compact-panel">
-          <div class="modal-eyebrow">棱镜狂潮</div>
-          <h2 class="modal-title">暂停</h2>
+          <div class="modal-eyebrow">SYSTEM PAUSED // TELEMETRY HOLD</div>
+          <h2 id="pause-title" class="modal-title">战斗暂停</h2>
           <div id="pause-stats-bar" class="pause-stats-bar" aria-label="当前实时战斗属性">
             <div class="pause-stat-cell"><span>生命</span><strong id="pause-stat-hp">100 / 100</strong></div>
             <div class="pause-stat-cell"><span>火力</span><strong id="pause-stat-dmg">23</strong></div>
@@ -405,8 +527,9 @@
           <div class="modal-btn-col">
             <button id="btn-resume" class="primary-btn" type="button">继续突围</button>
             <button id="btn-pause-autoaim" class="ghost-btn" type="button"><span>瞄准模式：自动索敌</span><span class="kbd-hint"> (R)</span></button>
-            <button id="btn-pause-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查看已点亮的敌群、首领与融合图鉴">图鉴</button>
-            <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开画面与光效、音效主题及存档管理">系统设置</button>
+            <button id="btn-pause-theme" class="ghost-btn" type="button" data-tip="循环切换 4 套视觉主题 (F)">主题：弦面 (F)</button>
+            <button id="btn-pause-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查看已点亮的敌群、首领与奇物图鉴">战区图鉴</button>
+            <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开画面光效、音量及存档管理">系统设置</button>
             <button id="btn-pause-fullscreen" class="ghost-btn fs-pause-btn hidden" type="button" data-tip="一键进入或退出全屏">
               <span class="fs-icon" aria-hidden="true"></span>
               <span class="fs-label">全屏</span>
@@ -417,17 +540,17 @@
         </div>
       </div>
 
-      <!-- Victory / Game Over Settlement Modal -->
-      <div id="overlay-end" class="overlay overlay-modal hidden">
+      <!-- ==================== Victory / Game Over Settlement Modal ==================== -->
+      <div id="overlay-end" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="end-title">
         <div class="modal-panel end-panel">
-          <div id="end-eyebrow" class="modal-eyebrow">航行结算</div>
+          <div id="end-eyebrow" class="modal-eyebrow">SORTIE DEBRIEF // 航行结算</div>
           <h2 id="end-title" class="modal-title">本局结束</h2>
           <p id="end-desc" class="end-desc"></p>
 
           <div id="end-shards-banner" class="end-shards-banner">
             <div class="end-shards-main">
               <span class="end-shards-label">本局收获潮晶</span>
-              <strong id="end-shards-earned" class="end-shards-value">◈ +0</strong>
+              <strong id="end-shards-earned" class="end-shards-value">+0</strong>
             </div>
             <div class="end-shards-wallet">
               当前结余 <strong id="end-shards-total">0</strong> 潮晶
@@ -437,32 +560,32 @@
           <div id="end-stats" class="end-stats-grid"></div>
 
           <div class="end-actions">
-            <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽狂潮</button>
+            <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽深潜</button>
             <button id="btn-restart" class="primary-btn" type="button">再战一局</button>
             <button id="btn-end-meta" class="meta-cta-btn" type="button">
-              <span>星港强化</span>
+              <span>星港科技树</span>
               <span id="btn-end-meta-badge" class="affordable-badge hidden">可强化</span>
             </button>
-            <button id="btn-end-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看战绩荣耀榜 Top 50、构筑复盘与保存战绩图">
-              战绩荣耀榜
+            <button id="btn-end-leaderboard" class="ghost-btn lb-cta-btn" type="button" data-tip="查看战绩荣耀榜 Top 50、构筑复盘与战报图">
+              荣耀榜复盘
             </button>
             <button id="btn-end-title" class="ghost-btn" type="button">返回首页</button>
           </div>
         </div>
       </div>
 
-      <!-- Top 50 Leaderboard & Build Replay Modal -->
+      <!-- ==================== Top 50 Leaderboard & Build Replay Modal ==================== -->
       <div id="leaderboard-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="lb-modal-title">
         <div class="modal-panel leaderboard-panel">
           <div class="lb-header">
             <div>
-              <div class="modal-eyebrow">棱镜档案库 · 本地 Top 50 最佳战绩</div>
+              <div class="modal-eyebrow">PRISM ARCHIVE // TOP 50 SORTIE RECORDS</div>
               <h2 id="lb-modal-title" class="modal-title lb-title">战绩荣耀榜</h2>
             </div>
             <div class="lb-header-right">
               <span id="lb-count-badge" class="lb-count-badge">0 / 50 条战绩</span>
               <button id="btn-close-leaderboard" class="hud-btn icon-btn meta-close-btn" type="button" aria-label="关闭荣耀榜">
-                ✕
+                <span class="hud-btn-icon" data-icon-slot="close"></span>
               </button>
             </div>
           </div>
@@ -476,10 +599,10 @@
         </div>
       </div>
 
-      <!-- Custom Prism-Themed Confirmation Modal (Zero Native confirm()) -->
+      <!-- ==================== Custom Prism Confirmation Modal ==================== -->
       <div id="confirm-overlay" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
         <div class="modal-panel confirm-panel">
-          <div id="confirm-eyebrow" class="modal-eyebrow">战术确认 · 潮晶自动结算</div>
+          <div id="confirm-eyebrow" class="modal-eyebrow">TACTICAL CONFIRM // 潮晶自动结算</div>
           <h2 id="confirm-title" class="modal-title confirm-title">返回首页</h2>
           <p id="confirm-body" class="confirm-body"></p>
           <div class="confirm-actions">
@@ -489,7 +612,7 @@
         </div>
       </div>
 
-      <!-- Floating Neon Toast Notice -->
+      <!-- Floating Tactical Toast Notice -->
       <div id="toast-notice" class="toast-notice hidden" role="status" aria-live="polite"></div>
     </div>
 

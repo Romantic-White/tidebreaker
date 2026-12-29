@@ -15,6 +15,9 @@ export interface VisualSettings {
   threatClarity: boolean;    // keep enemy silhouettes, bullets & warning beams razor-sharp
   screenShake: number;       // 0.00 .. 1.00 (camera trauma shake multiplier)
   cameraZoom: number;        // 0.60 .. 1.45 (user tactical camera zoom multiplier)
+  bgmVolume: number;         // 0.00 .. 1.00 (adaptive BGM volume)
+  sfxVolume: number;         // 0.00 .. 1.00 (procedural SFX volume)
+  showDamageNumbers: boolean; // toggle floating damage & crit numbers
 }
 
 export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
@@ -25,6 +28,9 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   threatClarity: true,
   screenShake: 0.75,
   cameraZoom: 1.0,
+  bgmVolume: 0.65,
+  sfxVolume: 0.85,
+  showDamageNumbers: true,
 };
 
 export const VISUAL_PRESETS: Record<
@@ -43,6 +49,9 @@ export const VISUAL_PRESETS: Record<
       threatClarity: true,
       screenShake: 0.35,
       cameraZoom: 1.0,
+      bgmVolume: 0.65,
+      sfxVolume: 0.85,
+      showDamageNumbers: true,
     },
   },
   balanced: {
@@ -57,6 +66,9 @@ export const VISUAL_PRESETS: Record<
       threatClarity: true,
       screenShake: 0.75,
       cameraZoom: 1.0,
+      bgmVolume: 0.65,
+      sfxVolume: 0.85,
+      showDamageNumbers: true,
     },
   },
   spectacle: {
@@ -71,15 +83,23 @@ export const VISUAL_PRESETS: Record<
       threatClarity: true,
       screenShake: 0.95,
       cameraZoom: 1.0,
+      bgmVolume: 0.65,
+      sfxVolume: 0.85,
+      showDamageNumbers: true,
     },
   },
 };
 
-const STORAGE_KEY = 'prism_surge_visual_settings_v1';
+export const VISUAL_SETTINGS_STORAGE_KEY = 'prism_surge_visual_settings_v1';
 
 function clamp(v: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(v)) return fallback;
   return Math.max(min, Math.min(max, v));
+}
+
+function clampRaw(rawVal: unknown, min: number, max: number, fallback: number): number {
+  if (rawVal === undefined || rawVal === null || rawVal === '') return fallback;
+  return clamp(Number(rawVal), min, max, fallback);
 }
 
 /**
@@ -114,24 +134,30 @@ export function computeEffectiveCameraZoom(
 export function sanitizeVisualSettings(raw: Partial<VisualSettings> | null | undefined): VisualSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_VISUAL_SETTINGS };
   return {
-    vfxBrightness: clamp(Number(raw.vfxBrightness), 0.3, 1.4, DEFAULT_VISUAL_SETTINGS.vfxBrightness),
-    vfxOpacity: clamp(Number(raw.vfxOpacity), 0.2, 1.0, DEFAULT_VISUAL_SETTINGS.vfxOpacity),
-    rippleStrength: clamp(Number(raw.rippleStrength), 0.0, 1.2, DEFAULT_VISUAL_SETTINGS.rippleStrength),
-    lightWaveStrength: clamp(Number(raw.lightWaveStrength), 0.0, 1.2, DEFAULT_VISUAL_SETTINGS.lightWaveStrength),
+    vfxBrightness: clampRaw(raw.vfxBrightness, 0.3, 1.4, DEFAULT_VISUAL_SETTINGS.vfxBrightness),
+    vfxOpacity: clampRaw(raw.vfxOpacity, 0.2, 1.0, DEFAULT_VISUAL_SETTINGS.vfxOpacity),
+    rippleStrength: clampRaw(raw.rippleStrength, 0.0, 1.2, DEFAULT_VISUAL_SETTINGS.rippleStrength),
+    lightWaveStrength: clampRaw(raw.lightWaveStrength, 0.0, 1.2, DEFAULT_VISUAL_SETTINGS.lightWaveStrength),
     threatClarity: typeof raw.threatClarity === 'boolean' ? raw.threatClarity : DEFAULT_VISUAL_SETTINGS.threatClarity,
-    screenShake: clamp(Number(raw.screenShake), 0.0, 1.0, DEFAULT_VISUAL_SETTINGS.screenShake),
-    cameraZoom: clamp(
-      Number(raw.cameraZoom),
+    screenShake: clampRaw(raw.screenShake, 0.0, 1.0, DEFAULT_VISUAL_SETTINGS.screenShake),
+    cameraZoom: clampRaw(
+      raw.cameraZoom,
       CAMERA_ZOOM_MIN,
       CAMERA_ZOOM_MAX,
       DEFAULT_VISUAL_SETTINGS.cameraZoom,
     ),
+    bgmVolume: clampRaw(raw.bgmVolume, 0.0, 1.0, DEFAULT_VISUAL_SETTINGS.bgmVolume),
+    sfxVolume: clampRaw(raw.sfxVolume, 0.0, 1.0, DEFAULT_VISUAL_SETTINGS.sfxVolume),
+    showDamageNumbers:
+      typeof raw.showDamageNumbers === 'boolean'
+        ? raw.showDamageNumbers
+        : DEFAULT_VISUAL_SETTINGS.showDamageNumbers,
   };
 }
 
 export function loadVisualSettings(): VisualSettings {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(VISUAL_SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_VISUAL_SETTINGS };
     return sanitizeVisualSettings(JSON.parse(raw) as Partial<VisualSettings>);
   } catch {
@@ -142,7 +168,7 @@ export function loadVisualSettings(): VisualSettings {
 export function saveVisualSettings(settings: VisualSettings): VisualSettings {
   const clean = sanitizeVisualSettings(settings);
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    window.localStorage.setItem(VISUAL_SETTINGS_STORAGE_KEY, JSON.stringify(clean));
   } catch {
     // Ignore storage quota / privacy errors
   }

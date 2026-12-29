@@ -1,28 +1,62 @@
+import { type AchievementStatKey } from '../config/achievements.ts';
 import {
   ChallengeId,
   HullId,
   isChallengeId,
   isHullId,
+  isWeaponModId,
   loadActiveChallenges,
   loadSelectedHull,
   loadUnlockedHulls,
   saveActiveChallenges,
   saveSelectedHull,
   saveUnlockedHulls,
+  syncMilestoneUnlockedHulls,
+  type WeaponModId,
 } from '../config/challenges.ts';
 import { createDefaultMetaLevels, META_UPGRADES } from '../config/metaUpgrades.ts';
+import { type GameModeId, isGameModeId } from '../config/modes.ts';
+import { type CurseId, isCurseId, isRelicId, type RelicId } from '../config/relics.ts';
 import { DEFAULT_THEME_INDEX, THEMES } from '../config/themes.ts';
-import { CodexState, loadCodex, sanitizeCodex, saveCodex } from './codex.ts';
+import {
+  ACHIEVEMENTS_STORAGE_KEY,
+  ALL_ACHIEVEMENT_STAT_KEYS,
+  type AchievementStoreState,
+  createEmptyAchievementState,
+  loadAchievementState,
+  sanitizeAchievementState,
+  saveAchievementState,
+} from './achievements.ts';
+import {
+  CODEX_STORAGE_KEY,
+  CodexState,
+  createEmptyCodexState,
+  loadCodex,
+  sanitizeCodex,
+  saveCodex,
+  seedCodexFromLeaderboard,
+} from './codex.ts';
 import {
   compareByCompositeRank,
+  LEADERBOARD_STORAGE_KEY,
   LeaderboardRunEntry,
   loadLeaderboard,
   MAX_LEADERBOARD_ENTRIES,
   saveLeaderboard,
 } from './leaderboard.ts';
 import {
+  createDefaultLoadoutPrefs,
+  LOADOUT_STORAGE_KEY,
+  type LoadoutPrefs,
+  loadLoadoutPrefs,
+  sanitizeLoadoutPrefs,
+  saveLoadoutPrefs,
+} from './loadouts.ts';
+import {
+  createDefaultMetaState,
   getMetaTotalProgress,
   loadMeta,
+  META_STORAGE_KEY,
   MetaState,
   saveMeta,
 } from './meta.ts';
@@ -32,6 +66,7 @@ import {
   loadVisualSettings,
   sanitizeVisualSettings,
   saveVisualSettings,
+  VISUAL_SETTINGS_STORAGE_KEY,
   VisualSettings,
 } from './visualSettings.ts';
 
@@ -42,9 +77,17 @@ export const SAVE_CODE_PREFIX_V2 = 'PRISM2:' as const;
 export const SAVE_CODE_PREFIX = SAVE_CODE_PREFIX_V1;
 
 export const SAVE_STORAGE_KEYS = {
-  meta: 'tidebreaker_v03_meta',
+  meta: META_STORAGE_KEY,
   records: 'tidebreaker_v01_records',
-  leaderboard: 'prism_surge_v02_leaderboard',
+  leaderboard: LEADERBOARD_STORAGE_KEY,
+  codex: CODEX_STORAGE_KEY,
+  visualSettings: VISUAL_SETTINGS_STORAGE_KEY,
+  activeChallenges: 'tidebreaker_v05_active_challenges',
+  selectedHull: 'tidebreaker_v05_selected_hull',
+  unlockedHulls: 'tidebreaker_v05_unlocked_hulls',
+  selectedWeaponMod: 'tidebreaker_v06_selected_weapon_mod',
+  achievements: ACHIEVEMENTS_STORAGE_KEY,
+  loadouts: LOADOUT_STORAGE_KEY,
 } as const;
 
 export interface SaveSummary {
@@ -65,6 +108,8 @@ export interface SavePayloadData {
   readonly selectedHull?: HullId;
   readonly unlockedHulls?: HullId[];
   readonly activeChallenges?: ChallengeId[];
+  readonly achievements?: AchievementStoreState;
+  readonly loadoutPrefs?: LoadoutPrefs;
 }
 
 export interface SaveEnvelope {
@@ -87,26 +132,80 @@ export type ParseSaveResult =
     }
   | { readonly ok: false; readonly code: ParseSaveErrorCode; readonly message: string };
 
-type SlimLeaderboardTuple = [
-  string, // 0: id
-  number, // 1: timestamp
-  number, // 2: wave
-  number, // 3: timeSec (1-decimal rounded)
-  number, // 4: kills
-  number, // 5: bossesDefeated
-  number, // 6: maxChain
-  number, // 7: level
-  number, // 8: flags (1=won, 2=endless)
-  number, // 9: themeIndex (0..3)
-  [number, number, number, number, number], // 10: finalStats [dmg, fireRate, critPct, speed, maxHp]
-  Record<string, number>, // 11: build (non-zero levels)
-];
+/**
+ * Optional v0.6 run metadata stored at index 12 of `SlimLeaderboardTuple`.
+ * Indices 0..11 are permanently frozen for 100% compatibility with legacy PRISM2 saves.
+ */
+interface SlimLeaderboardExtV2 {
+  h?: HullId;
+  wm?: WeaponModId;
+  md?: GameModeId;
+  ch?: ChallengeId[];
+  rl?: RelicId[];
+  cu?: CurseId[];
+  dk?: string;
+}
+
+type SlimLeaderboardTuple =
+  | [
+      string, // 0: id
+      number, // 1: timestamp
+      number, // 2: wave
+      number, // 3: timeSec (1-decimal rounded)
+      number, // 4: kills
+      number, // 5: bossesDefeated
+      number, // 6: maxChain
+      number, // 7: level
+      number, // 8: flags (1=won, 2=endless)
+      number, // 9: themeIndex (0..3)
+      [number, number, number, number, number], // 10: finalStats [dmg, fireRate, critPct, speed, maxHp]
+      Record<string, number>, // 11: build (non-zero levels)
+    ]
+  | [
+      string, // 0: id
+      number, // 1: timestamp
+      number, // 2: wave
+      number, // 3: timeSec (1-decimal rounded)
+      number, // 4: kills
+      number, // 5: bossesDefeated
+      number, // 6: maxChain
+      number, // 7: level
+      number, // 8: flags (1=won, 2=endless)
+      number, // 9: themeIndex (0..3)
+      [number, number, number, number, number], // 10: finalStats [dmg, fireRate, critPct, speed, maxHp]
+      Record<string, number>, // 11: build (non-zero levels)
+      SlimLeaderboardExtV2, // 12: optional v0.6 run metadata extension
+    ];
 
 interface SlimCodexV2 {
   e?: Record<string, [number, number]>;
   b?: Record<string, [number, number]>;
   u?: Record<string, number>;
   f?: Record<string, number>;
+  rl?: Record<string, number>;
+  cu?: Record<string, number>;
+  hl?: Record<string, number>;
+  an?: Record<string, number>;
+}
+
+interface SlimVisualSettingsV2 extends Partial<VisualSettings> {
+  cz?: number; // cameraZoom
+  bv?: number; // bgmVolume
+  sv?: number; // sfxVolume
+  dn?: boolean | 0 | 1; // showDamageNumbers
+}
+
+interface SlimAchievementsV2 {
+  u?: Record<string, number>;
+  c?: string[] | Record<string, boolean>;
+  s?: Partial<Record<AchievementStatKey, number>>;
+  d?: Record<string, [number, number, 0 | 1, number]>;
+  cm?: number[];
+}
+
+interface SlimLoadoutPrefsV2 {
+  md?: GameModeId;
+  wm?: WeaponModId;
 }
 
 interface SlimSaveV2 {
@@ -136,10 +235,12 @@ interface SlimSaveV2 {
   };
   lb?: SlimLeaderboardTuple[];
   cx?: SlimCodexV2;
-  vs?: Partial<VisualSettings>;
+  vs?: SlimVisualSettingsV2;
   h?: HullId;
   uh?: HullId[];
   ch?: ChallengeId[];
+  ac?: SlimAchievementsV2;
+  lp?: SlimLoadoutPrefsV2;
 }
 
 /**
@@ -347,6 +448,29 @@ function sanitizeRecords(raw: unknown): LocalRecords {
   };
 }
 
+function sanitizeOptionalIdList<T extends string>(
+  raw: unknown,
+  guard: (v: unknown) => v is T,
+): T[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<T>();
+  const out: T[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (guard(item) && !set.has(item)) {
+      set.add(item);
+      out.push(item);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeOptionalDailyKey(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 && trimmed.length <= 32 ? trimmed : undefined;
+}
+
 function sanitizeLeaderboardEntries(raw: unknown): LeaderboardRunEntry[] {
   if (!Array.isArray(raw)) return [];
   const clean: LeaderboardRunEntry[] = [];
@@ -371,6 +495,14 @@ function sanitizeLeaderboardEntries(raw: unknown): LeaderboardRunEntry[] {
         ? r.themeId
         : 'fibre';
 
+    const hullId = isHullId(r.hullId) ? r.hullId : undefined;
+    const weaponModId = isWeaponModId(r.weaponModId) ? r.weaponModId : undefined;
+    const mode = isGameModeId(r.mode) ? r.mode : undefined;
+    const challenges = sanitizeOptionalIdList(r.challenges, isChallengeId);
+    const relicIds = sanitizeOptionalIdList(r.relicIds, isRelicId);
+    const curseIds = sanitizeOptionalIdList(r.curseIds, isCurseId);
+    const dailyDateKey = sanitizeOptionalDailyKey(r.dailyDateKey);
+
     clean.push({
       id,
       timestamp: sanitizeNonNegInt(r.timestamp, Date.now()),
@@ -392,6 +524,13 @@ function sanitizeLeaderboardEntries(raw: unknown): LeaderboardRunEntry[] {
         maxHp: Math.max(1, sanitizeNonNegInt(rawStats.maxHp, 100)),
       },
       build,
+      ...(hullId !== undefined ? { hullId } : {}),
+      ...(weaponModId !== undefined ? { weaponModId } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+      ...(challenges !== undefined ? { challenges } : {}),
+      ...(relicIds !== undefined ? { relicIds } : {}),
+      ...(curseIds !== undefined ? { curseIds } : {}),
+      ...(dailyDateKey !== undefined ? { dailyDateKey } : {}),
     });
   }
   clean.sort(compareByCompositeRank);
@@ -444,6 +583,8 @@ export function readCurrentSaveData(): SavePayloadData {
     selectedHull: loadSelectedHull(),
     unlockedHulls: loadUnlockedHulls(),
     activeChallenges: loadActiveChallenges(),
+    achievements: loadAchievementState(),
+    loadoutPrefs: loadLoadoutPrefs(),
   };
 }
 
@@ -460,6 +601,8 @@ export function buildSaveEnvelope(
     ...(data.selectedHull ? { selectedHull: sanitizeOptionalHullId(data.selectedHull) ?? 'prism01' } : {}),
     ...(data.unlockedHulls ? { unlockedHulls: sanitizeOptionalHullList(data.unlockedHulls) ?? ['prism01'] } : {}),
     ...(data.activeChallenges ? { activeChallenges: sanitizeOptionalChallengeList(data.activeChallenges) ?? [] } : {}),
+    ...(data.achievements ? { achievements: sanitizeAchievementState(data.achievements) } : {}),
+    ...(data.loadoutPrefs ? { loadoutPrefs: sanitizeLoadoutPrefs(data.loadoutPrefs) } : {}),
   };
   const checksum = computeFnv1aHex(canonicalStringify(cleanData));
   return {
@@ -517,7 +660,7 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
   if (!d.records.autoAim) slim.r.aa = 0;
   if (d.records.visualIntensity !== 'surge') slim.r.vi = d.records.visualIntensity;
 
-  // Leaderboard: compact tuples (lossless across all Top 50 runs)
+  // Leaderboard: compact tuples (0..11 frozen; optional index 12 carries v0.6 run metadata)
   if (d.leaderboard.length > 0) {
     slim.lb = d.leaderboard.map((entry): SlimLeaderboardTuple => {
       const flags = (entry.won ? 1 : 0) | (entry.endless ? 2 : 0);
@@ -527,7 +670,30 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
       for (const [k, v] of Object.entries(entry.build)) {
         if (v > 0) nonZeroBuild[k] = Math.floor(v);
       }
-      return [
+
+      const ext: SlimLeaderboardExtV2 = {};
+      if (entry.hullId) ext.h = entry.hullId;
+      if (entry.weaponModId) ext.wm = entry.weaponModId;
+      if (entry.mode) ext.md = entry.mode;
+      if (entry.challenges && entry.challenges.length > 0) ext.ch = [...entry.challenges];
+      if (entry.relicIds && entry.relicIds.length > 0) ext.rl = [...entry.relicIds];
+      if (entry.curseIds && entry.curseIds.length > 0) ext.cu = [...entry.curseIds];
+      if (entry.dailyDateKey) ext.dk = entry.dailyDateKey;
+
+      const baseTuple: [
+        string,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+        [number, number, number, number, number],
+        Record<string, number>,
+      ] = [
         entry.id,
         entry.timestamp,
         entry.wave,
@@ -547,12 +713,27 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
         ],
         nonZeroBuild,
       ];
+
+      return Object.keys(ext).length > 0 ? [...baseTuple, ext] : baseTuple;
     });
   }
 
   // Codex: omit empty sub-maps & implied discovered=true boolean
   if (d.codex) {
     const cx: SlimCodexV2 = {};
+    const packPickMap = (
+      src: Record<string, { discovered: boolean; picks: number }> | undefined,
+    ): Record<string, number> | undefined => {
+      if (!src) return undefined;
+      const entries = Object.entries(src);
+      if (entries.length === 0) return undefined;
+      const packed: Record<string, number> = {};
+      for (const [k, rec] of entries) {
+        if (rec.discovered) packed[k] = rec.picks;
+      }
+      return Object.keys(packed).length > 0 ? packed : undefined;
+    };
+
     const eEntries = Object.entries(d.codex.enemies);
     if (eEntries.length > 0) {
       cx.e = {};
@@ -569,30 +750,27 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
       }
       if (Object.keys(cx.b).length === 0) delete cx.b;
     }
-    const uEntries = Object.entries(d.codex.upgrades);
-    if (uEntries.length > 0) {
-      cx.u = {};
-      for (const [k, rec] of uEntries) {
-        if (rec.discovered) cx.u[k] = rec.picks;
-      }
-      if (Object.keys(cx.u).length === 0) delete cx.u;
-    }
-    const fEntries = Object.entries(d.codex.fusions);
-    if (fEntries.length > 0) {
-      cx.f = {};
-      for (const [k, rec] of fEntries) {
-        if (rec.discovered) cx.f[k] = rec.picks;
-      }
-      if (Object.keys(cx.f).length === 0) delete cx.f;
-    }
-    if (cx.e || cx.b || cx.u || cx.f) {
+    const packedU = packPickMap(d.codex.upgrades);
+    if (packedU) cx.u = packedU;
+    const packedF = packPickMap(d.codex.fusions);
+    if (packedF) cx.f = packedF;
+    const packedRl = packPickMap(d.codex.relics);
+    if (packedRl) cx.rl = packedRl;
+    const packedCu = packPickMap(d.codex.curses);
+    if (packedCu) cx.cu = packedCu;
+    const packedHl = packPickMap(d.codex.hulls);
+    if (packedHl) cx.hl = packedHl;
+    const packedAn = packPickMap(d.codex.anomalies);
+    if (packedAn) cx.an = packedAn;
+
+    if (cx.e || cx.b || cx.u || cx.f || cx.rl || cx.cu || cx.hl || cx.an) {
       slim.cx = cx;
     }
   }
 
-  // Visual settings: omit keys equal to DEFAULT_VISUAL_SETTINGS
+  // Visual settings: omit keys equal to DEFAULT_VISUAL_SETTINGS (includes compact cz/bv/sv/dn keys)
   if (d.visualSettings) {
-    const vs: Partial<VisualSettings> = {};
+    const vs: SlimVisualSettingsV2 = {};
     const cur = d.visualSettings;
     if (Math.abs(cur.vfxBrightness - DEFAULT_VISUAL_SETTINGS.vfxBrightness) > 1e-4) {
       vs.vfxBrightness = Math.round(cur.vfxBrightness * 100) / 100;
@@ -612,6 +790,18 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
     if (Math.abs(cur.screenShake - DEFAULT_VISUAL_SETTINGS.screenShake) > 1e-4) {
       vs.screenShake = Math.round(cur.screenShake * 100) / 100;
     }
+    if (Math.abs(cur.cameraZoom - DEFAULT_VISUAL_SETTINGS.cameraZoom) > 1e-4) {
+      vs.cz = Math.round(cur.cameraZoom * 100) / 100;
+    }
+    if (Math.abs(cur.bgmVolume - DEFAULT_VISUAL_SETTINGS.bgmVolume) > 1e-4) {
+      vs.bv = Math.round(cur.bgmVolume * 100) / 100;
+    }
+    if (Math.abs(cur.sfxVolume - DEFAULT_VISUAL_SETTINGS.sfxVolume) > 1e-4) {
+      vs.sv = Math.round(cur.sfxVolume * 100) / 100;
+    }
+    if (cur.showDamageNumbers !== DEFAULT_VISUAL_SETTINGS.showDamageNumbers) {
+      vs.dn = cur.showDamageNumbers;
+    }
     if (Object.keys(vs).length > 0) {
       slim.vs = vs;
     }
@@ -629,6 +819,56 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
   }
   if (d.activeChallenges && d.activeChallenges.length > 0) {
     slim.ch = [...d.activeChallenges];
+  }
+
+  // Achievements: omit empty fields and zero stats
+  if (d.achievements) {
+    const ac: SlimAchievementsV2 = {};
+    if (Object.keys(d.achievements.unlocked).length > 0) {
+      ac.u = { ...d.achievements.unlocked };
+    }
+    const claimedIds = Object.entries(d.achievements.claimed)
+      .filter(([, flag]) => Boolean(flag))
+      .map(([id]) => id);
+    if (claimedIds.length > 0) {
+      ac.c = claimedIds;
+    }
+    const nonZeroStats: Partial<Record<AchievementStatKey, number>> = {};
+    for (let i = 0; i < ALL_ACHIEVEMENT_STAT_KEYS.length; i++) {
+      const k = ALL_ACHIEVEMENT_STAT_KEYS[i];
+      const v = d.achievements.stats[k];
+      if (v > 0) nonZeroStats[k] = v;
+    }
+    if (Object.keys(nonZeroStats).length > 0) {
+      ac.s = nonZeroStats;
+    }
+    const dailyEntries = Object.entries(d.achievements.dailyHistory);
+    if (dailyEntries.length > 0) {
+      ac.d = {};
+      for (const [dk, rec] of dailyEntries) {
+        ac.d[dk] = [rec.bestWave, rec.bestKills, rec.cleared ? 1 : 0, rec.timestamp];
+      }
+    }
+    if (d.achievements.claimedCodexMilestones.length > 0) {
+      ac.cm = [...d.achievements.claimedCodexMilestones];
+    }
+    if (ac.u || ac.c || ac.s || ac.d || ac.cm) {
+      slim.ac = ac;
+    }
+  }
+
+  // Loadout preferences: omit defaults
+  if (d.loadoutPrefs) {
+    const lp: SlimLoadoutPrefsV2 = {};
+    if (d.loadoutPrefs.selectedMode !== 'campaign') {
+      lp.md = d.loadoutPrefs.selectedMode;
+    }
+    if (d.loadoutPrefs.selectedWeaponMod !== 'calibrated') {
+      lp.wm = d.loadoutPrefs.selectedWeaponMod;
+    }
+    if (lp.md || lp.wm) {
+      slim.lp = lp;
+    }
   }
 
   return slim;
@@ -709,6 +949,10 @@ function hydrateSlimV2ToEnvelope(
       const tIdx = sanitizeNonNegInt(tuple[9], DEFAULT_THEME_INDEX);
       const theme = THEMES[tIdx] ?? THEMES[DEFAULT_THEME_INDEX];
       const fsArr = Array.isArray(tuple[10]) ? tuple[10] : [];
+      const ext =
+        tuple.length >= 13 && tuple[12] && typeof tuple[12] === 'object' && !Array.isArray(tuple[12])
+          ? (tuple[12] as SlimLeaderboardExtV2)
+          : undefined;
       rawLb.push({
         id: typeof tuple[0] === 'string' ? tuple[0] : '',
         timestamp: sanitizeNonNegInt(tuple[1], Date.now()),
@@ -733,17 +977,31 @@ function hydrateSlimV2ToEnvelope(
           tuple[11] && typeof tuple[11] === 'object' && !Array.isArray(tuple[11])
             ? (tuple[11] as Record<string, number>)
             : {},
+        ...(ext?.h !== undefined ? { hullId: ext.h } : {}),
+        ...(ext?.wm !== undefined ? { weaponModId: ext.wm } : {}),
+        ...(ext?.md !== undefined ? { mode: ext.md } : {}),
+        ...(ext?.ch !== undefined ? { challenges: ext.ch } : {}),
+        ...(ext?.rl !== undefined ? { relicIds: ext.rl } : {}),
+        ...(ext?.cu !== undefined ? { curseIds: ext.cu } : {}),
+        ...(ext?.dk !== undefined ? { dailyDateKey: ext.dk } : {}),
       });
     }
   }
   const leaderboard = sanitizeLeaderboardEntries(rawLb);
 
-  const rawCodexInput: {
-    enemies: Record<number, { discovered: boolean; kills: number; firstWave: number }>;
-    bosses: Record<string, { discovered: boolean; kills: number; firstWave: number }>;
-    upgrades: Record<string, { discovered: boolean; picks: number }>;
-    fusions: Record<string, { discovered: boolean; picks: number }>;
-  } = { enemies: {}, bosses: {}, upgrades: {}, fusions: {} };
+  const rawCodexInput = createEmptyCodexState();
+  const hydratePickBucket = (
+    src: Record<string, number> | undefined,
+    target: Record<string, { discovered: boolean; picks: number }>,
+  ): void => {
+    if (!src || typeof src !== 'object') return;
+    for (const [k, picks] of Object.entries(src)) {
+      target[k] = {
+        discovered: true,
+        picks: sanitizeNonNegInt(picks, 0),
+      };
+    }
+  };
 
   if (obj.cx && typeof obj.cx === 'object' && !Array.isArray(obj.cx)) {
     const cx = obj.cx as SlimCodexV2;
@@ -769,22 +1027,71 @@ function hydrateSlimV2ToEnvelope(
         }
       }
     }
-    if (cx.u && typeof cx.u === 'object') {
-      for (const [k, picks] of Object.entries(cx.u)) {
-        rawCodexInput.upgrades[k] = {
-          discovered: true,
-          picks: sanitizeNonNegInt(picks, 0),
+    hydratePickBucket(cx.u, rawCodexInput.upgrades);
+    hydratePickBucket(cx.f, rawCodexInput.fusions);
+    hydratePickBucket(cx.rl, rawCodexInput.relics);
+    hydratePickBucket(cx.cu, rawCodexInput.curses);
+    hydratePickBucket(cx.hl, rawCodexInput.hulls);
+    hydratePickBucket(cx.an, rawCodexInput.anomalies);
+  }
+
+  let hydratedVs: Partial<VisualSettings> | undefined;
+  if (obj.vs && typeof obj.vs === 'object' && !Array.isArray(obj.vs)) {
+    const rawVs = obj.vs as SlimVisualSettingsV2;
+    hydratedVs = {
+      ...rawVs,
+      ...(rawVs.cz !== undefined ? { cameraZoom: rawVs.cz } : {}),
+      ...(rawVs.bv !== undefined ? { bgmVolume: rawVs.bv } : {}),
+      ...(rawVs.sv !== undefined ? { sfxVolume: rawVs.sv } : {}),
+      ...(rawVs.dn !== undefined ? { showDamageNumbers: rawVs.dn === true || rawVs.dn === 1 } : {}),
+    };
+  }
+
+  let hydratedAchievements: AchievementStoreState | undefined;
+  if (obj.ac && typeof obj.ac === 'object' && !Array.isArray(obj.ac)) {
+    const ac = obj.ac as SlimAchievementsV2;
+    const claimedMap: Record<string, boolean> = {};
+    if (Array.isArray(ac.c)) {
+      for (let i = 0; i < ac.c.length; i++) {
+        const id = ac.c[i];
+        if (typeof id === 'string') claimedMap[id] = true;
+      }
+    } else if (ac.c && typeof ac.c === 'object') {
+      for (const [id, flag] of Object.entries(ac.c)) {
+        if (flag) claimedMap[id] = true;
+      }
+    }
+    const dailyMap: Record<
+      string,
+      { bestWave: number; bestKills: number; cleared: boolean; timestamp: number }
+    > = {};
+    if (ac.d && typeof ac.d === 'object' && !Array.isArray(ac.d)) {
+      for (const [dk, tuple] of Object.entries(ac.d)) {
+        if (!Array.isArray(tuple) || tuple.length < 4) continue;
+        dailyMap[dk] = {
+          bestWave: sanitizeNonNegInt(tuple[0], 1),
+          bestKills: sanitizeNonNegInt(tuple[1], 0),
+          cleared: tuple[2] === 1,
+          timestamp: sanitizeNonNegInt(tuple[3], Date.now()),
         };
       }
     }
-    if (cx.f && typeof cx.f === 'object') {
-      for (const [k, picks] of Object.entries(cx.f)) {
-        rawCodexInput.fusions[k] = {
-          discovered: true,
-          picks: sanitizeNonNegInt(picks, 0),
-        };
-      }
-    }
+    hydratedAchievements = sanitizeAchievementState({
+      unlocked: ac.u ?? {},
+      claimed: claimedMap,
+      stats: ac.s ?? {},
+      dailyHistory: dailyMap,
+      claimedCodexMilestones: Array.isArray(ac.cm) ? ac.cm : [],
+    });
+  }
+
+  let hydratedLoadoutPrefs: LoadoutPrefs | undefined;
+  if (obj.lp && typeof obj.lp === 'object' && !Array.isArray(obj.lp)) {
+    const lp = obj.lp as SlimLoadoutPrefsV2;
+    hydratedLoadoutPrefs = sanitizeLoadoutPrefs({
+      selectedMode: lp.md,
+      selectedWeaponMod: lp.wm,
+    });
   }
 
   const cleanData: SavePayloadData = {
@@ -792,12 +1099,12 @@ function hydrateSlimV2ToEnvelope(
     records,
     leaderboard,
     codex: sanitizeCodex(rawCodexInput),
-    visualSettings: sanitizeVisualSettings(
-      obj.vs && typeof obj.vs === 'object' ? (obj.vs as Partial<VisualSettings>) : undefined,
-    ),
+    visualSettings: sanitizeVisualSettings(hydratedVs),
     selectedHull: sanitizeOptionalHullId(obj.h) ?? 'prism01',
     unlockedHulls: sanitizeOptionalHullList(Array.isArray(obj.uh) ? ['prism01', ...obj.uh] : ['prism01']) ?? ['prism01'],
     activeChallenges: sanitizeOptionalChallengeList(Array.isArray(obj.ch) ? obj.ch : []) ?? [],
+    achievements: hydratedAchievements ?? createEmptyAchievementState(),
+    loadoutPrefs: hydratedLoadoutPrefs ?? createDefaultLoadoutPrefs(),
   };
 
   const tNum = Number(obj.t);
@@ -953,6 +1260,12 @@ function parseV1JsonEnvelope(
     ...(rawData.activeChallenges !== undefined
       ? { activeChallenges: sanitizeOptionalChallengeList(rawData.activeChallenges) ?? [] }
       : {}),
+    ...(rawData.achievements
+      ? { achievements: sanitizeAchievementState(rawData.achievements) }
+      : {}),
+    ...(rawData.loadoutPrefs
+      ? { loadoutPrefs: sanitizeLoadoutPrefs(rawData.loadoutPrefs) }
+      : {}),
   };
 
   const exportedAt =
@@ -1081,6 +1394,11 @@ export async function parseSaveInput(rawInput: string): Promise<ParseSaveResult>
 
 export const parseSaveCode = parseSaveInput;
 
+/**
+ * Applies a verified save envelope atomically across all storage domains.
+ * Explicitly resets any missing optional domain to its clean default first to prevent
+ * cross-save contamination from older PRISM1 / JSON saves, then backfills derived codex & hull milestones.
+ */
 export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
   const cleanMeta = sanitizeMetaState(envelope.data.meta);
   const cleanRecords = sanitizeRecords(envelope.data.records);
@@ -1090,21 +1408,102 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
   saveRecords(cleanRecords);
   saveLeaderboard(cleanLeaderboard);
 
-  if (envelope.data.codex) {
-    saveCodex(sanitizeCodex(envelope.data.codex));
+  // Reset missing optional domains to clean defaults before writing imported overrides
+  saveCodex(envelope.data.codex ? sanitizeCodex(envelope.data.codex) : createEmptyCodexState());
+  saveVisualSettings(
+    envelope.data.visualSettings
+      ? sanitizeVisualSettings(envelope.data.visualSettings)
+      : { ...DEFAULT_VISUAL_SETTINGS },
+  );
+  saveUnlockedHulls(
+    envelope.data.unlockedHulls
+      ? (sanitizeOptionalHullList(envelope.data.unlockedHulls) ?? ['prism01'])
+      : ['prism01'],
+  );
+  saveActiveChallenges(
+    envelope.data.activeChallenges
+      ? (sanitizeOptionalChallengeList(envelope.data.activeChallenges) ?? [])
+      : [],
+  );
+  const cleanAchievements = envelope.data.achievements
+    ? sanitizeAchievementState(envelope.data.achievements)
+    : createEmptyAchievementState();
+  saveAchievementState(cleanAchievements);
+  saveLoadoutPrefs(
+    envelope.data.loadoutPrefs
+      ? sanitizeLoadoutPrefs(envelope.data.loadoutPrefs)
+      : createDefaultLoadoutPrefs(),
+  );
+
+  // Derived backfills for legacy/partial saves
+  seedCodexFromLeaderboard(cleanLeaderboard);
+
+  const topLbWave = cleanLeaderboard.reduce((m, e) => Math.max(m, e.wave), 0);
+  const topLbKills = cleanLeaderboard.reduce((m, e) => Math.max(m, e.kills), 0);
+  const topLbBosses = cleanLeaderboard.reduce((m, e) => Math.max(m, e.bossesDefeated), 0);
+  const { unlocked: syncedHulls } = syncMilestoneUnlockedHulls({
+    totalKills: Math.max(cleanRecords.totalKills, cleanAchievements.stats.totalKills),
+    bestKills: Math.max(
+      cleanMeta.bestKills,
+      cleanRecords.bestKills,
+      topLbKills,
+      cleanAchievements.stats.bestKills,
+    ),
+    bestWave: Math.max(cleanMeta.bestWave, topLbWave, cleanAchievements.stats.bestWave),
+    totalBosses: Math.max(
+      cleanAchievements.stats.totalBosses,
+      cleanMeta.bestBosses,
+      topLbBosses,
+    ),
+    bestBosses: Math.max(
+      cleanMeta.bestBosses,
+      topLbBosses,
+      cleanAchievements.stats.bestBossesInRun,
+    ),
+  });
+
+  const requestedHull = envelope.data.selectedHull
+    ? (sanitizeOptionalHullId(envelope.data.selectedHull) ?? 'prism01')
+    : 'prism01';
+  saveSelectedHull(syncedHulls.includes(requestedHull) ? requestedHull : 'prism01');
+
+  return readCurrentSaveData();
+}
+
+/**
+ * Clears every registered key in `SAVE_STORAGE_KEYS` and writes clean initial defaults
+ * (ensuring in-memory caches like codex are also reset cleanly).
+ */
+export function resetAllLocalSaveData(): SavePayloadData {
+  try {
+    for (const key of Object.values(SAVE_STORAGE_KEYS)) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors
   }
-  if (envelope.data.visualSettings) {
-    saveVisualSettings(sanitizeVisualSettings(envelope.data.visualSettings));
-  }
-  if (envelope.data.unlockedHulls) {
-    saveUnlockedHulls(sanitizeOptionalHullList(envelope.data.unlockedHulls) ?? ['prism01']);
-  }
-  if (envelope.data.selectedHull) {
-    saveSelectedHull(sanitizeOptionalHullId(envelope.data.selectedHull) ?? 'prism01');
-  }
-  if (envelope.data.activeChallenges) {
-    saveActiveChallenges(sanitizeOptionalChallengeList(envelope.data.activeChallenges) ?? []);
-  }
+
+  saveMeta(createDefaultMetaState());
+  saveRecords({
+    bestKills: 0,
+    bestTimeSec: 0,
+    bestChain: 0,
+    bestCores: 0,
+    runsWon: 0,
+    totalKills: 0,
+    themeIndex: DEFAULT_THEME_INDEX,
+    muted: false,
+    autoAim: true,
+    visualIntensity: 'surge',
+  });
+  saveLeaderboard([]);
+  saveCodex(createEmptyCodexState());
+  saveVisualSettings({ ...DEFAULT_VISUAL_SETTINGS });
+  saveUnlockedHulls(['prism01']);
+  saveSelectedHull('prism01');
+  saveActiveChallenges([]);
+  saveAchievementState(createEmptyAchievementState());
+  saveLoadoutPrefs(createDefaultLoadoutPrefs());
 
   return readCurrentSaveData();
 }

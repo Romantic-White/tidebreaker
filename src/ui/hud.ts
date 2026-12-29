@@ -1,17 +1,36 @@
+import type { InterceptorHullDef } from '../config/challenges.ts';
 import {
   getMetaUpgradeCost,
+  META_BRANCHES,
   META_UPGRADES,
-  MetaUpgradeId,
+  META_UPGRADES_BY_BRANCH,
+  type MetaUpgradeBranch,
+  type MetaUpgradeId,
 } from '../config/metaUpgrades.ts';
-import { ThemePalette } from '../config/themes.ts';
-import { UPGRADE_MAP, UpgradeId } from '../config/upgrades.ts';
-import { VISUAL_INTENSITY_LABELS, VisualIntensity } from '../storage/records.ts';
-import { setRichText } from './richText.ts';
+import { getGameModeDef, type GameModeId } from '../config/modes.ts';
+import {
+  ALL_SYNERGY_IDS,
+  CURSE_MAP,
+  RELIC_MAP,
+  SYNERGY_MAP,
+  type SynergyId,
+} from '../config/relics.ts';
+import type { ThemePalette } from '../config/themes.ts';
+import { UPGRADE_MAP, type UpgradeId } from '../config/upgrades.ts';
+import type { ExtendedHudState } from '../sim/combatExtensions.ts';
 import {
   countAffordableMetaUpgrades,
   getMetaTotalProgress,
-  MetaState,
+  type MetaState,
 } from '../storage/meta.ts';
+import type { VisualIntensity } from '../storage/records.ts';
+import {
+  ARCHETYPE_ICON_MAP,
+  createIconElement,
+  createTitlePrismMarkElement,
+  type IconName,
+} from './icons.ts';
+import { appendRichText, stripRichMarkup } from './richText.ts';
 
 export type BannerVariant = 'default' | 'boss' | 'fusion' | 'anomaly';
 
@@ -88,6 +107,148 @@ export function formatNumber(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
 
+function pad2(n: number): string {
+  const v = Math.max(0, Math.floor(n));
+  return v < 10 ? `0${v}` : String(v);
+}
+
+/**
+ * Hydrates all static `[data-icon-slot]` placeholders and the title prism dispersion mark
+ * with razor-sharp inline SVG elements from `icons.ts` (zero innerHTML parsing).
+ */
+export function hydrateStaticIcons(): void {
+  const slots = document.querySelectorAll<HTMLElement>('[data-icon-slot]');
+  slots.forEach((slot) => {
+    const name = slot.dataset.iconSlot as IconName | undefined;
+    if (!name) return;
+    slot.textContent = '';
+    slot.appendChild(createIconElement(name));
+  });
+
+  const markHost = document.getElementById('title-prism-mark');
+  if (markHost) {
+    markHost.textContent = '';
+    markHost.appendChild(createTitlePrismMarkElement());
+  }
+}
+
+/**
+ * High-precision geometric 1:1 hull emblem fallback renderer for all 7 interceptor hulls.
+ * Used seamlessly if `buildHullEmblemSvg` is unavailable at call time.
+ */
+export function buildFallbackHullSvg(hull: InterceptorHullDef): SVGSVGElement {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 64 64');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const mk = (tag: string, attrs: Record<string, string>): SVGElement => {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+
+  svg.appendChild(
+    mk('polygon', {
+      points: '32,3 58,18 58,46 32,61 6,46 6,18',
+      fill: 'rgba(5, 11, 18, 0.85)',
+      stroke: hull.accentColor,
+      'stroke-opacity': '0.45',
+      'stroke-width': '1.2',
+    }),
+  );
+
+  const outlines: Record<string, string> = {
+    prism01: '32,10 39,27 52,48 48,51 40,42 32,45 24,42 16,51 12,48 25,27',
+    auroraX: '32,21 37,29 43,10 51,26 53,39 36,41 41,53 32,49 23,53 28,41 11,39 13,26 21,10 27,29',
+    heliosV: '22,12 28,12 28,25 36,25 36,12 42,12 52,28 50,49 41,52 38,44 26,44 23,52 14,49 12,28',
+    hyperOmega: '32,9 46,20 54,32 46,44 32,55 18,44 10,32 18,20',
+    valkyrieS: '32,12 41,22 55,34 49,42 40,38 38,51 32,47 26,51 24,38 15,42 9,34 23,22',
+    chronosK: '32,9 43,23 53,23 44,36 51,49 32,43 13,49 20,36 11,23 21,23',
+    reaperV: '32,10 39,24 54,19 46,38 39,52 32,45 25,52 18,38 10,19 25,24',
+  };
+
+  svg.appendChild(
+    mk('polygon', {
+      points: outlines[hull.id] ?? outlines.prism01,
+      fill: 'rgba(14, 24, 34, 0.94)',
+      stroke: hull.accentColor,
+      'stroke-width': '1.9',
+      'stroke-linejoin': 'miter',
+    }),
+  );
+
+  svg.appendChild(
+    mk('polygon', {
+      points: '32,26 37,32 32,38 27,32',
+      fill: hull.accentColor,
+    }),
+  );
+
+  return svg;
+}
+
+/**
+ * Renders the direct 4-theme swatch selector matrix in the bottom-right Title Hub corner.
+ */
+export function renderThemeMatrix(
+  container: HTMLElement,
+  themes: readonly ThemePalette[],
+  activeIndex: number,
+  onSelect: (index: number) => void,
+): void {
+  container.textContent = '';
+  for (let i = 0; i < themes.length; i++) {
+    const theme = themes[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `theme-chip-btn${i === activeIndex ? ' active' : ''}`;
+    btn.dataset.themeIndex = String(i);
+    btn.style.setProperty('--theme-c', theme.css.accent);
+    btn.setAttribute('data-tip', `切换主题：${theme.zhName} (${theme.enName}) · 快捷键 F`);
+
+    const swatch = document.createElement('span');
+    swatch.className = 'theme-chip-swatch';
+    const c1 = document.createElement('i');
+    c1.style.background = theme.css.accent;
+    const c2 = document.createElement('i');
+    c2.style.background = theme.css.accent2;
+    swatch.append(c1, c2);
+
+    const code = document.createElement('span');
+    code.className = 'theme-chip-code';
+    code.textContent = theme.code;
+
+    const name = document.createElement('span');
+    name.textContent = theme.zhName;
+
+    btn.append(swatch, code, name);
+    btn.addEventListener('click', () => onSelect(i));
+    container.appendChild(btn);
+  }
+}
+
+export function syncThemeMatrixActive(container: HTMLElement, activeIndex: number): void {
+  const buttons = container.querySelectorAll<HTMLButtonElement>('.theme-chip-btn');
+  buttons.forEach((btn) => {
+    const idx = Number(btn.dataset.themeIndex);
+    btn.classList.toggle('active', idx === activeIndex);
+    btn.setAttribute('aria-pressed', String(idx === activeIndex));
+  });
+}
+
+/**
+ * Backward-compatible theme indicator sync helper.
+ */
+export function syncTitleThemeIndicator(
+  swatchEl: HTMLElement | null,
+  labelEl: HTMLElement | null,
+  theme: ThemePalette,
+): void {
+  if (swatchEl) swatchEl.style.background = theme.css.accent;
+  if (labelEl) labelEl.textContent = `当前主题：${theme.zhName}`;
+}
+
 interface UpgradePillCache {
   readonly root: HTMLSpanElement;
   readonly dot: HTMLSpanElement;
@@ -98,6 +259,24 @@ interface UpgradePillCache {
   name: string;
   color: string;
 }
+
+const META_UPGRADE_ICONS: Readonly<Record<MetaUpgradeId, IconName>> = {
+  firepower: 'firepower',
+  fireRate: 'arch_barrage',
+  critCore: 'crit',
+  vfxAmp: 'synergy',
+  overclockResearch: 'overclock',
+  hullArmor: 'hp',
+  thruster: 'speed',
+  protocolSlots: 'loadout',
+  forgeDiscount: 'forge',
+  relicStarter: 'relic',
+  xpMagnet: 'shard',
+  starterDraft: 'play',
+  rerollStock: 'reroll',
+  banishStock: 'banish',
+  beaconBoost: 'beacon',
+};
 
 /**
  * Diff-checked DOM HUD updater. Never rebuilds innerHTML per frame and only
@@ -110,10 +289,15 @@ export class HudController {
   // Top-Left
   private readonly lvEl = document.getElementById('hud-lv')!;
   private readonly xpFill = document.getElementById('hud-xp-fill')!;
-  private readonly shardsEl = document.getElementById('hud-shards')!;
+  private readonly shardsNumEl = document.getElementById('hud-shards-num')!;
+  private readonly dustNumEl = document.getElementById('hud-dust-num');
   private readonly swarmEl = document.getElementById('hud-swarm-count')!;
+  private readonly grazeWrapEl = document.getElementById('hud-graze');
+  private readonly grazeNumEl = document.getElementById('hud-graze-num');
+  private readonly synergyStripEl = document.getElementById('hud-synergy-strip');
 
   // Top-Center: Wave & Boss Bar
+  private readonly modeTagEl = document.getElementById('hud-mode-tag');
   private readonly waveEl = document.getElementById('hud-wave')!;
   private readonly timerEl = document.getElementById('hud-timer')!;
   private readonly bossEtaEl = document.getElementById('hud-boss-eta')!;
@@ -122,6 +306,7 @@ export class HudController {
 
   private readonly bossWrap = document.getElementById('boss-bar-wrap')!;
   private readonly bossTitleEl = document.getElementById('boss-bar-title')!;
+  private readonly bossShieldPipsEl = document.getElementById('boss-bar-shield-pips');
   private readonly bossShieldEl = document.getElementById('boss-bar-shield')!;
   private readonly bossHpEl = document.getElementById('boss-bar-hp')!;
   private readonly bossGhostEl = document.getElementById('boss-bar-ghost')!;
@@ -134,10 +319,8 @@ export class HudController {
   private readonly killsEl = document.getElementById('hud-kills')!;
   private readonly btnAutoAim = document.getElementById('btn-autoaim')!;
   private readonly btnAutoAimLabel = document.getElementById('btn-autoaim-label');
-  private readonly btnOverdrive = document.getElementById('btn-overdrive')!;
-  private readonly btnTheme = document.getElementById('btn-theme')!;
-  private readonly btnVfxIntensity = document.getElementById('btn-vfx-intensity')!;
   private readonly btnMute = document.getElementById('btn-mute')!;
+  private readonly btnPauseTheme = document.getElementById('btn-pause-theme');
 
   // Mobile Top Vitals / Compact Skills / Landscape Stats Popover
   private readonly mobileHpBlockEl = document.getElementById('hud-mobile-hp');
@@ -164,33 +347,42 @@ export class HudController {
   private readonly pauseStatSpeedEl = document.getElementById('pause-stat-speed');
   private readonly pauseStatChainEl = document.getElementById('pause-stat-chain');
 
-  // Floating Banner
+  // Floating Banner & Zoom Pill
   private readonly bannerEl = document.getElementById('event-banner')!;
   private readonly bannerEyebrow = document.getElementById('event-banner-eyebrow')!;
   private readonly bannerTitle = document.getElementById('event-banner-title')!;
   private readonly bannerSub = document.getElementById('event-banner-sub')!;
   private bannerTimer = 0;
 
-  // Floating Zoom Indicator Pill (1.2s auto-fade)
   private readonly zoomPillEl = document.getElementById('zoom-indicator-pill');
   private zoomPillTimer = 0;
   private lastZoomPillText = '';
 
-  // Bottom-Center Player Command Dock
+  // Bottom Optical Vitals & Relic Strip
+  private readonly relicStripEl = document.getElementById('hud-relic-strip');
   private readonly buildStripEl = document.getElementById('hud-build-strip')!;
   private readonly hpBlockEl = document.getElementById('hud-hp-block')!;
   private readonly hpTextEl = document.getElementById('hud-hp-text')!;
+  private readonly tempShieldEl = document.getElementById('hud-temp-shield');
+  private readonly phaseShieldsEl = document.getElementById('hud-phase-shields');
   private readonly hpRegenEl = document.getElementById('hud-hp-regen')!;
   private readonly hpGhostEl = document.getElementById('hud-hp-ghost')!;
   private readonly hpFillEl = document.getElementById('hud-hp-fill')!;
+  private readonly shieldFillEl = document.getElementById('hud-shield-fill');
 
   private readonly dashLabel = document.getElementById('hud-dash-label')!;
   private readonly dashFill = document.getElementById('hud-dash-fill')!;
+  private readonly pulseLabel = document.getElementById('hud-pulse-label');
+  private readonly pulseFill = document.getElementById('hud-pulse-fill');
   private readonly odLabel = document.getElementById('hud-od-label')!;
   private readonly odFill = document.getElementById('hud-od-fill')!;
+
   private readonly touchDashBtn = document.getElementById('touch-dash');
   private readonly touchDashSub = document.getElementById('touch-dash-sub');
   private readonly touchDashCdMask = document.getElementById('touch-dash-cd-mask');
+  private readonly touchPulseBtn = document.getElementById('touch-pulse');
+  private readonly touchPulseSub = document.getElementById('touch-pulse-sub');
+  private readonly touchPulseCdMask = document.getElementById('touch-pulse-cd-mask');
   private readonly touchOdBtn = document.getElementById('touch-od');
   private readonly touchOdPct = document.getElementById('touch-od-pct');
 
@@ -206,7 +398,11 @@ export class HudController {
   private lastLv = -1;
   private lastXpPct = -1;
   private lastShards = -1;
+  private lastDust = -1;
   private lastSwarm = -1;
+  private lastGrazeCount = -1;
+  private lastGrazeFlash = false;
+  private lastModeId: GameModeId | '' = '';
   private lastWave = -1;
   private lastTimerSec = -1;
   private lastBossEtaStr = '';
@@ -220,6 +416,7 @@ export class HudController {
   private lastBossPct = -1;
   private lastBossAccent = '';
   private lastBossShield = -1;
+  private lastBossMaxShield = -1;
   private bossGhostPct = 100;
   private lastBossGhostTenths = -1;
 
@@ -231,6 +428,10 @@ export class HudController {
   private lastHpPct = -1;
   private lastHpLow = false;
   private lastHpRegenStr = '';
+  private lastTempShield = -1;
+  private lastTempShieldPct = -1;
+  private lastPhaseLayers = -1;
+  private lastPhaseMax = -1;
   private hpGhostPct = 100;
   private lastHpGhostTenths = -1;
   private lastRawHp = -1;
@@ -239,6 +440,9 @@ export class HudController {
   private lastDashReady: boolean | null = null;
   private lastDashPct = -1;
   private lastDashCdTenths = -1;
+  private lastPulseReady: boolean | null = null;
+  private lastPulsePct = -1;
+  private lastPulseCdTenths = -1;
   private lastOdPct = -1;
   private lastOdState = '';
   private lastOdLabel = '';
@@ -250,10 +454,11 @@ export class HudController {
   private lastStatChain = '';
   private lastLsInlineSummary = '';
 
+  private lastSynergySig = '';
+  private lastRelicCurseSig = '';
   private lastThemeName = '';
   private lastMuted: boolean | null = null;
   private lastAutoAim: boolean | null = null;
-  private lastVisualIntensity: VisualIntensity | null = null;
 
   private readonly upgradePills = new Map<string, UpgradePillCache>();
   private readonly mobileUpgradePills = new Map<string, UpgradePillCache>();
@@ -278,7 +483,8 @@ export class HudController {
     this.lastHpGhostTenths = -1;
     this.lastRawHp = -1;
     this.hpHitFlashTimer = 0;
-    this.hpBlockEl.classList.remove('hit-flash');
+    this.hpBlockEl.classList.remove('hit-flash', 'low');
+    this.hpFillEl.classList.remove('low');
     this.mobileHpBlockEl?.classList.remove('hit-flash', 'low');
     this.mobileHpFillEl?.classList.remove('low');
     if (this.lsPopoverEl && this.btnLandscapeStats) {
@@ -288,6 +494,8 @@ export class HudController {
     }
     this.lastBossId = '';
     this.lastBossActive = false;
+    this.lastBossShield = -1;
+    this.lastBossMaxShield = -1;
     this.bossWrap.classList.add('hidden');
     this.bannerTimer = 0;
     this.bannerEl.classList.add('hidden');
@@ -304,10 +512,33 @@ export class HudController {
       this.anomalyPillEl.textContent = '';
     }
     this.vignetteEl.classList.remove('active');
-    this.hpBlockEl.classList.remove('low');
-    this.hpFillEl.classList.remove('low');
     this.lastHpLow = false;
     this.lastDashCdTenths = -1;
+    this.lastPulseCdTenths = -1;
+    this.lastPulseReady = null;
+    this.lastPulsePct = -1;
+    this.lastDust = -1;
+    this.lastGrazeCount = -1;
+    this.lastGrazeFlash = false;
+    this.grazeWrapEl?.classList.add('hidden');
+    this.grazeWrapEl?.classList.remove('flash');
+    this.lastTempShield = -1;
+    this.lastTempShieldPct = -1;
+    this.lastPhaseLayers = -1;
+    this.lastPhaseMax = -1;
+    this.tempShieldEl?.classList.add('hidden');
+    this.phaseShieldsEl?.classList.add('hidden');
+    if (this.shieldFillEl) this.shieldFillEl.style.width = '0%';
+    this.lastSynergySig = '';
+    if (this.synergyStripEl) {
+      this.synergyStripEl.textContent = '';
+      this.synergyStripEl.classList.add('hidden');
+    }
+    this.lastRelicCurseSig = '';
+    if (this.relicStripEl) {
+      this.relicStripEl.textContent = '';
+      this.relicStripEl.classList.add('hidden');
+    }
   }
 
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
@@ -318,13 +549,13 @@ export class HudController {
     this.bannerEl.classList.toggle('fusion-alert', isFusion);
     this.bannerEl.classList.toggle('anomaly-alert', isAnomaly);
     if (isBoss) {
-      this.bannerEyebrow.textContent = '⚠ 首领降临';
+      this.bannerEyebrow.textContent = 'WARNING // BOSS ENTITY DETECTED';
       this.bannerEyebrow.classList.remove('hidden');
     } else if (isFusion) {
-      this.bannerEyebrow.textContent = '✦ 双技高阶融合达成';
+      this.bannerEyebrow.textContent = 'RESONANCE // SYNERGY & FUSION';
       this.bannerEyebrow.classList.remove('hidden');
     } else if (isAnomaly) {
-      this.bannerEyebrow.textContent = '⚡ 战场空间异象激活';
+      this.bannerEyebrow.textContent = 'ANOMALY // SECTOR DISTORTION';
       this.bannerEyebrow.classList.remove('hidden');
     } else {
       this.bannerEyebrow.textContent = '';
@@ -333,7 +564,7 @@ export class HudController {
     this.bannerTitle.textContent = title;
     this.bannerSub.textContent = subtitle;
     this.bannerEl.classList.remove('hidden');
-    this.bannerTimer = isFusion ? 3.5 : isBoss ? 3.2 : 2.6;
+    this.bannerTimer = isBoss ? 3.5 : isFusion ? 3.4 : 2.6;
   }
 
   setVisible(visible: boolean): void {
@@ -346,14 +577,20 @@ export class HudController {
   }
 
   syncThemeAndMute(theme: ThemePalette, muted: boolean): void {
-    const label = `${theme.zhName} · F`;
-    if (label !== this.lastThemeName) {
-      this.lastThemeName = label;
-      this.btnTheme.textContent = label;
+    const themeStr = `主题：${theme.zhName} (F)`;
+    if (themeStr !== this.lastThemeName) {
+      this.lastThemeName = themeStr;
+      if (this.btnPauseTheme) this.btnPauseTheme.textContent = themeStr;
     }
     if (muted !== this.lastMuted) {
       this.lastMuted = muted;
-      this.btnMute.textContent = muted ? '静' : '声';
+      const iconHost = this.btnMute.querySelector('.hud-btn-icon');
+      if (iconHost) {
+        iconHost.textContent = '';
+        iconHost.appendChild(createIconElement(muted ? 'sound_off' : 'sound_on'));
+      }
+      this.btnMute.setAttribute('aria-label', muted ? '取消静音' : '开启静音');
+      this.btnMute.setAttribute('data-tip', muted ? '已静音 · 点击或按 M 恢复音频' : '切换音频静音 (M)');
     }
   }
 
@@ -362,8 +599,11 @@ export class HudController {
     this.lastAutoAim = enabled;
     if (this.btnAutoAimLabel) {
       this.btnAutoAimLabel.textContent = enabled ? '自瞄' : '手瞄';
-    } else {
-      this.btnAutoAim.textContent = enabled ? '自瞄 · R' : '手瞄 · R';
+    }
+    const iconHost = this.btnAutoAim.querySelector('.hud-btn-icon');
+    if (iconHost) {
+      iconHost.textContent = '';
+      iconHost.appendChild(createIconElement(enabled ? 'aim_auto' : 'aim_manual'));
     }
     this.btnAutoAim.classList.toggle('active', enabled);
     this.btnAutoAim.setAttribute(
@@ -386,25 +626,14 @@ export class HudController {
     }
   }
 
-  syncVisualIntensity(level: VisualIntensity): void {
-    if (level === this.lastVisualIntensity) return;
-    this.lastVisualIntensity = level;
-    const label = VISUAL_INTENSITY_LABELS[level];
-    this.btnVfxIntensity.textContent = `光效：${label}`;
-    this.btnVfxIntensity.classList.toggle('active', level === 'surge');
-    const tip =
-      level === 'surge'
-        ? '光效：狂潮（极致棱镜炫光）· 点击切换'
-        : level === 'radiant'
-          ? '光效：璀璨（均衡高光）· 点击切换'
-          : '光效：标准（柔和低辉光）· 点击切换';
-    this.btnVfxIntensity.setAttribute('data-tip', tip);
+  syncVisualIntensity(_level: VisualIntensity): void {
+    // Visual intensity is now cleanly controlled via SettingsModal; kept as no-op for compatibility.
   }
 
   showZoomIndicator(userCameraZoom: number): void {
     if (!this.zoomPillEl) return;
     const pct = Math.round(userCameraZoom * 100);
-    const label = `视野缩放 ${pct}%`;
+    const label = `ZOOM ${pct}%`;
     if (label !== this.lastZoomPillText) {
       this.lastZoomPillText = label;
       this.zoomPillEl.textContent = label;
@@ -413,7 +642,7 @@ export class HudController {
     this.zoomPillTimer = 1.2;
   }
 
-  update(snapshot: HudSnapshot, dt: number): void {
+  update(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState): void {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) {
@@ -435,18 +664,22 @@ export class HudController {
 
     if (!this.lastVisible) return;
 
-    this.updateTopLeft(snapshot);
-    this.updateTopCenter(snapshot, dt);
+    this.updateTopLeft(snapshot, ext);
+    this.updateTopCenter(snapshot, dt, ext);
     this.updateTopRight(snapshot);
-    this.updatePlayerCommandBar(snapshot, dt);
+    this.updatePlayerCommandBar(snapshot, dt, ext);
     this.updateCombatStats(snapshot);
     this.updateBuildStrip(snapshot.activeUpgrades);
+    if (ext) {
+      this.updateSynergyIndicators(ext);
+      this.updateRelicAndCurseStrip(ext);
+    }
   }
 
-  private updateTopLeft(snapshot: HudSnapshot): void {
+  private updateTopLeft(snapshot: HudSnapshot, ext?: ExtendedHudState): void {
     if (snapshot.level !== this.lastLv) {
       this.lastLv = snapshot.level;
-      this.lvEl.textContent = `LV ${snapshot.level}`;
+      this.lvEl.textContent = `LV ${pad2(snapshot.level)}`;
     }
 
     const xpPct = Math.max(
@@ -461,7 +694,15 @@ export class HudController {
     const shards = Math.max(0, Math.floor(snapshot.shards));
     if (shards !== this.lastShards) {
       this.lastShards = shards;
-      this.shardsEl.textContent = `◈ ${formatNumber(shards)} 潮晶`;
+      this.shardsNumEl.textContent = formatNumber(shards);
+    }
+
+    if (ext && this.dustNumEl) {
+      const dust = Math.max(0, Math.floor(ext.aetherDust));
+      if (dust !== this.lastDust) {
+        this.lastDust = dust;
+        this.dustNumEl.textContent = formatNumber(dust);
+      }
     }
 
     if (snapshot.swarmCount !== undefined) {
@@ -471,12 +712,33 @@ export class HudController {
         this.swarmEl.textContent = `${formatNumber(snapshot.swarmCount)} 潮`;
       }
     }
+
+    if (ext && this.grazeWrapEl && this.grazeNumEl) {
+      const g = Math.max(0, Math.floor(ext.grazeCount));
+      if (g !== this.lastGrazeCount) {
+        this.lastGrazeCount = g;
+        this.grazeNumEl.textContent = formatNumber(g);
+        this.grazeWrapEl.classList.toggle('hidden', g <= 0);
+      }
+      const flashing = ext.grazeFlashTimer > 0;
+      if (flashing !== this.lastGrazeFlash) {
+        this.lastGrazeFlash = flashing;
+        this.grazeWrapEl.classList.toggle('flash', flashing);
+      }
+    }
   }
 
-  private updateTopCenter(snapshot: HudSnapshot, dt: number): void {
+  private updateTopCenter(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState): void {
+    if (ext && this.modeTagEl && ext.mode !== this.lastModeId) {
+      this.lastModeId = ext.mode;
+      const modeDef = getGameModeDef(ext.mode);
+      this.modeTagEl.textContent = modeDef.shortName;
+      this.modeTagEl.classList.toggle('hidden', ext.mode === 'campaign');
+    }
+
     if (snapshot.wave !== this.lastWave) {
       this.lastWave = snapshot.wave;
-      this.waveEl.textContent = `第 ${snapshot.wave} 波`;
+      this.waveEl.textContent = `W.${pad2(snapshot.wave)}`;
     }
 
     if (snapshot.runTime !== undefined) {
@@ -491,8 +753,8 @@ export class HudController {
     const bossActive = boss !== null;
 
     const etaStr = bossActive
-      ? '首领战进行中'
-      : `距首领还剩 ${Math.max(1, snapshot.wavesUntilBoss)} 波`;
+      ? 'BOSS ENGAGED'
+      : `BOSS -${Math.max(1, snapshot.wavesUntilBoss)}W`;
     if (etaStr !== this.lastBossEtaStr) {
       this.lastBossEtaStr = etaStr;
       this.bossEtaEl.textContent = etaStr;
@@ -516,15 +778,14 @@ export class HudController {
       this.waveFill.style.width = `${wavePct}%`;
     }
 
-    // Non-intrusive Wave Anomaly indicator pill
     const anomaly = snapshot.anomaly ?? null;
     const anomalyId = anomaly ? anomaly.id : '';
     if (anomalyId !== this.lastAnomalyId && this.anomalyPillEl) {
       this.lastAnomalyId = anomalyId;
       if (anomaly) {
-        this.anomalyPillEl.textContent = `${anomaly.glyph} 异象：${anomaly.name}`;
+        this.anomalyPillEl.textContent = `${anomaly.glyph} ${anomaly.name}`;
         this.anomalyPillEl.style.setProperty('--anomaly-c', anomaly.accentColor);
-        this.anomalyPillEl.setAttribute('data-tip', anomaly.plainSummary);
+        this.anomalyPillEl.setAttribute('data-tip', `战场异象 · ${anomaly.name}\n${anomaly.plainSummary}`);
         this.anomalyPillEl.classList.remove('hidden');
       } else {
         this.anomalyPillEl.classList.add('hidden');
@@ -539,13 +800,17 @@ export class HudController {
       this.bossGhostPct = 100;
       this.lastBossGhostTenths = -1;
       this.rebuildBossNotches(boss.phaseThresholds ?? [0.66, 0.33]);
-      this.showBanner(`【${boss.title}】`, `第 ${snapshot.wave} 波首领现身 · 集中火力击破`, 'boss');
+      // Preserve the loreQuote boss intro banner already emitted by Simulation.startBossIntro()
+      const alreadyShowingBossBanner =
+        this.bannerTimer > 0 && this.bannerEl.classList.contains('boss-alert');
+      if (!alreadyShowingBossBanner) {
+        this.showBanner(boss.title, `第 ${snapshot.wave} 波巨核降临 · 击破护盾锁定本体`, 'boss');
+      }
     }
 
-    const titleText = `【${boss.title}】`;
-    if (titleText !== this.lastBossTitle) {
-      this.lastBossTitle = titleText;
-      this.bossTitleEl.textContent = titleText;
+    if (boss.title !== this.lastBossTitle) {
+      this.lastBossTitle = boss.title;
+      this.bossTitleEl.textContent = boss.title;
     }
 
     if (boss.accentColor !== this.lastBossAccent) {
@@ -562,13 +827,28 @@ export class HudController {
     }
 
     const shield = Math.max(0, Math.floor(boss.shieldSegments));
-    if (shield !== this.lastBossShield) {
+    const maxShield = Math.max(shield, Math.floor(boss.maxShieldSegments ?? shield));
+    if (shield !== this.lastBossShield || maxShield !== this.lastBossMaxShield) {
       this.lastBossShield = shield;
+      this.lastBossMaxShield = maxShield;
       if (shield > 0) {
-        this.bossShieldEl.textContent = `护盾 ${shield}`;
+        this.bossShieldEl.textContent = `SHD ${shield}`;
         this.bossShieldEl.classList.remove('hidden');
       } else {
         this.bossShieldEl.classList.add('hidden');
+      }
+      if (this.bossShieldPipsEl) {
+        if (maxShield > 0 && maxShield <= 12) {
+          this.bossShieldPipsEl.classList.remove('hidden');
+          this.bossShieldPipsEl.textContent = '';
+          for (let i = 0; i < maxShield; i++) {
+            const pip = document.createElement('span');
+            pip.className = `boss-shield-pip${i >= shield ? ' broken' : ''}`;
+            this.bossShieldPipsEl.appendChild(pip);
+          }
+        } else {
+          this.bossShieldPipsEl.classList.add('hidden');
+        }
       }
     }
 
@@ -582,7 +862,10 @@ export class HudController {
     if (this.bossGhostPct < hpPct) {
       this.bossGhostPct = hpPct;
     } else if (this.bossGhostPct > hpPct) {
-      this.bossGhostPct = Math.max(hpPct, this.bossGhostPct - Math.max(14, (this.bossGhostPct - hpPct) * 2.6) * dt);
+      this.bossGhostPct = Math.max(
+        hpPct,
+        this.bossGhostPct - Math.max(14, (this.bossGhostPct - hpPct) * 2.6) * dt,
+      );
     }
     const ghostTenths = Math.round(this.bossGhostPct * 10);
     if (ghostTenths !== this.lastBossGhostTenths) {
@@ -607,7 +890,7 @@ export class HudController {
       snapshot.chainMultiplier ?? Math.max(1, 1 + Math.floor(snapshot.chainCount / 12));
     if (chainMult !== this.lastChainMult) {
       this.lastChainMult = chainMult;
-      this.chainEl.textContent = `连锁 x${chainMult}`;
+      this.chainEl.textContent = `CHAIN ×${chainMult}`;
     }
 
     const chainPct =
@@ -623,11 +906,11 @@ export class HudController {
 
     if (snapshot.kills !== this.lastKills) {
       this.lastKills = snapshot.kills;
-      this.killsEl.textContent = `击破 ${formatNumber(snapshot.kills)}`;
+      this.killsEl.textContent = `${formatNumber(snapshot.kills)} KILLS`;
     }
   }
 
-  private updatePlayerCommandBar(snapshot: HudSnapshot, dt: number): void {
+  private updatePlayerCommandBar(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState): void {
     // Player HP
     const curHp = Math.max(0, Math.ceil(snapshot.hp));
     const maxHp = Math.max(1, Math.round(snapshot.maxHp));
@@ -637,6 +920,44 @@ export class HudController {
       this.hpTextEl.textContent = hpStr;
       if (this.mobileHpTextEl) this.mobileHpTextEl.textContent = hpStr;
       if (this.pauseStatHpEl) this.pauseStatHpEl.textContent = hpStr;
+    }
+
+    // Temp Shield & Phase Shield Diamonds
+    if (ext) {
+      const tempShield = Math.max(0, Math.round(ext.tempShield));
+      if (tempShield !== this.lastTempShield) {
+        this.lastTempShield = tempShield;
+        if (this.tempShieldEl) {
+          this.tempShieldEl.textContent = `+${tempShield} 盾`;
+          this.tempShieldEl.classList.toggle('hidden', tempShield <= 0);
+        }
+      }
+      const shieldPct = Math.max(0, Math.min(100, Math.round((tempShield / maxHp) * 100)));
+      if (shieldPct !== this.lastTempShieldPct) {
+        this.lastTempShieldPct = shieldPct;
+        if (this.shieldFillEl) this.shieldFillEl.style.width = `${shieldPct}%`;
+      }
+
+      const layers = Math.max(0, Math.floor(ext.phaseShieldLayers));
+      const maxLayers = Math.max(layers, Math.floor(ext.phaseShieldMax));
+      if (layers !== this.lastPhaseLayers || maxLayers !== this.lastPhaseMax) {
+        this.lastPhaseLayers = layers;
+        this.lastPhaseMax = maxLayers;
+        if (this.phaseShieldsEl) {
+          if (maxLayers > 0) {
+            this.phaseShieldsEl.classList.remove('hidden');
+            this.phaseShieldsEl.textContent = '';
+            const cap = Math.min(maxLayers, 8);
+            for (let i = 0; i < cap; i++) {
+              const d = document.createElement('span');
+              d.className = `phase-diamond${i >= layers ? ' empty' : ''}`;
+              this.phaseShieldsEl.appendChild(d);
+            }
+          } else {
+            this.phaseShieldsEl.classList.add('hidden');
+          }
+        }
+      }
     }
 
     const regen = snapshot.hpRegen ?? 0;
@@ -663,7 +984,10 @@ export class HudController {
     if (this.hpGhostPct < hpPct) {
       this.hpGhostPct = hpPct;
     } else if (this.hpGhostPct > hpPct) {
-      this.hpGhostPct = Math.max(hpPct, this.hpGhostPct - Math.max(18, (this.hpGhostPct - hpPct) * 3.2) * dt);
+      this.hpGhostPct = Math.max(
+        hpPct,
+        this.hpGhostPct - Math.max(18, (this.hpGhostPct - hpPct) * 3.2) * dt,
+      );
     }
     const hpGhostTenths = Math.round(this.hpGhostPct * 10);
     if (hpGhostTenths !== this.lastHpGhostTenths) {
@@ -683,9 +1007,8 @@ export class HudController {
       this.vignetteEl.classList.toggle('active', hpLow);
     }
 
-    // Brief crimson hit-flash border pulse on the HP bar whenever player takes damage
     if (this.lastRawHp > 0 && snapshot.hp < this.lastRawHp - 0.1) {
-      this.hpHitFlashTimer = 0.36;
+      this.hpHitFlashTimer = 0.32;
       this.hpBlockEl.classList.add('hit-flash');
       this.mobileHpBlockEl?.classList.add('hit-flash');
     }
@@ -720,7 +1043,41 @@ export class HudController {
     if (dashCdTenths !== this.lastDashCdTenths) {
       this.lastDashCdTenths = dashCdTenths;
       if (this.touchDashSub) {
-        this.touchDashSub.textContent = dashCdTenths <= 0 ? '就绪' : `${(dashCdTenths / 10).toFixed(1)}s`;
+        this.touchDashSub.textContent =
+          dashCdTenths <= 0 ? '就绪' : `${(dashCdTenths / 10).toFixed(1)}s`;
+      }
+    }
+
+    // Tactical Pulse (E / Left Click)
+    if (ext) {
+      const pulseReady = ext.tacticalPulseReady;
+      const pulseMax = Math.max(0.1, ext.tacticalPulseMaxCooldown);
+      const pulsePct = pulseReady
+        ? 100
+        : Math.max(0, Math.min(100, Math.round((1 - ext.tacticalPulseCooldown / pulseMax) * 100)));
+      const pulseCdTenths = pulseReady
+        ? 0
+        : Math.max(1, Math.ceil(ext.tacticalPulseCooldown * 10));
+
+      if (pulseReady !== this.lastPulseReady) {
+        this.lastPulseReady = pulseReady;
+        if (this.pulseLabel) {
+          this.pulseLabel.textContent = pulseReady ? '脉冲就绪' : '脉冲充能';
+          this.pulseLabel.classList.toggle('ready', pulseReady);
+        }
+        this.touchPulseBtn?.classList.toggle('ready', pulseReady);
+      }
+      if (pulsePct !== this.lastPulsePct) {
+        this.lastPulsePct = pulsePct;
+        if (this.pulseFill) this.pulseFill.style.width = `${pulsePct}%`;
+        if (this.touchPulseCdMask) this.touchPulseCdMask.style.height = `${100 - pulsePct}%`;
+      }
+      if (pulseCdTenths !== this.lastPulseCdTenths) {
+        this.lastPulseCdTenths = pulseCdTenths;
+        if (this.touchPulseSub) {
+          this.touchPulseSub.textContent =
+            pulseCdTenths <= 0 ? '就绪' : `${(pulseCdTenths / 10).toFixed(1)}s`;
+        }
       }
     }
 
@@ -760,8 +1117,6 @@ export class HudController {
       this.odLabel.classList.toggle('active', isActive);
       this.odFill.classList.toggle('ready', isReady);
       this.odFill.classList.toggle('active', isActive);
-      this.btnOverdrive.classList.toggle('ready', isReady);
-      this.btnOverdrive.classList.toggle('active', isActive);
       this.touchOdBtn?.classList.toggle('ready', isReady);
       this.touchOdBtn?.classList.toggle('active', isActive);
     }
@@ -817,6 +1172,100 @@ export class HudController {
     }
   }
 
+  private updateSynergyIndicators(ext: ExtendedHudState): void {
+    if (!this.synergyStripEl) return;
+    let sig = '';
+    for (let i = 0; i < ALL_SYNERGY_IDS.length; i++) {
+      const id = ALL_SYNERGY_IDS[i];
+      const tier = ext.synergyTiers[id];
+      if (tier > 0) sig += `${id}:${tier},`;
+    }
+    if (sig === this.lastSynergySig) return;
+    this.lastSynergySig = sig;
+
+    this.synergyStripEl.textContent = '';
+    if (!sig) {
+      this.synergyStripEl.classList.add('hidden');
+      return;
+    }
+
+    this.synergyStripEl.classList.remove('hidden');
+    for (let i = 0; i < ALL_SYNERGY_IDS.length; i++) {
+      const synId: SynergyId = ALL_SYNERGY_IDS[i];
+      const tier = ext.synergyTiers[synId];
+      if (tier <= 0) continue;
+      const def = SYNERGY_MAP[synId];
+      const tierDef = def.tiers[tier - 1];
+      const badge = document.createElement('span');
+      badge.className = 'syn-badge';
+      badge.style.setProperty('--syn-c', def.accentColor);
+      badge.appendChild(createIconElement(ARCHETYPE_ICON_MAP[def.archetype]));
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = def.archetype;
+      const tierSpan = document.createElement('span');
+      tierSpan.className = 'syn-badge-tier';
+      tierSpan.textContent = `${tierDef.threshold}`;
+      badge.append(nameSpan, tierSpan);
+      badge.setAttribute(
+        'data-tip',
+        `${def.name} · ${tierDef.threshold}阶【${tierDef.title}】\n${tierDef.summary}`,
+      );
+      this.synergyStripEl.appendChild(badge);
+    }
+  }
+
+  private updateRelicAndCurseStrip(ext: ExtendedHudState): void {
+    if (!this.relicStripEl) return;
+    const sig = `${ext.ownedRelics.join(',')}|${ext.activeCurses.join(',')}`;
+    if (sig === this.lastRelicCurseSig) return;
+    this.lastRelicCurseSig = sig;
+
+    this.relicStripEl.textContent = '';
+    if (ext.ownedRelics.length === 0 && ext.activeCurses.length === 0) {
+      this.relicStripEl.classList.add('hidden');
+      return;
+    }
+
+    this.relicStripEl.classList.remove('hidden');
+    const maxRelicsShown = 6;
+    for (let i = 0; i < Math.min(ext.ownedRelics.length, maxRelicsShown); i++) {
+      const def = RELIC_MAP[ext.ownedRelics[i]];
+      if (!def) continue;
+      const pip = document.createElement('span');
+      pip.className = 'hud-relic-pip';
+      pip.dataset.tone = def.rarity;
+      pip.appendChild(createIconElement('relic'));
+      const txt = document.createElement('span');
+      txt.textContent = def.name;
+      pip.appendChild(txt);
+      pip.setAttribute('data-tip', `${def.name}\n${def.summary}`);
+      this.relicStripEl.appendChild(pip);
+    }
+    if (ext.ownedRelics.length > maxRelicsShown) {
+      const more = document.createElement('span');
+      more.className = 'hud-relic-pip';
+      more.dataset.tone = 'common';
+      more.textContent = `+${ext.ownedRelics.length - maxRelicsShown}`;
+      this.relicStripEl.appendChild(more);
+    }
+    for (let i = 0; i < ext.activeCurses.length; i++) {
+      const cdef = CURSE_MAP[ext.activeCurses[i]];
+      if (!cdef) continue;
+      const pip = document.createElement('span');
+      pip.className = 'hud-relic-pip';
+      pip.dataset.tone = 'curse';
+      pip.appendChild(createIconElement('curse'));
+      const txt = document.createElement('span');
+      txt.textContent = cdef.name;
+      pip.appendChild(txt);
+      pip.setAttribute(
+        'data-tip',
+        `禁忌契约 · ${cdef.name}\n收益：${cdef.upsideText}\n代价：${cdef.downsideText}`,
+      );
+      this.relicStripEl.appendChild(pip);
+    }
+  }
+
   private syncUpgradePillContainer(
     container: HTMLElement,
     cacheMap: Map<string, UpgradePillCache>,
@@ -857,7 +1306,7 @@ export class HudController {
       }
       if (pill.level !== u.level) {
         pill.level = u.level;
-        pill.lvEl.textContent = `Lv.${u.level}`;
+        pill.lvEl.textContent = `L${u.level}`;
       }
     }
 
@@ -870,7 +1319,6 @@ export class HudController {
   }
 
   private updateBuildStrip(upgrades: readonly HudActiveUpgrade[]): void {
-    // Fast check: count active (level > 0) and see if anything changed
     let activeCount = 0;
     let dirty = false;
 
@@ -879,7 +1327,12 @@ export class HudController {
       if (u.level <= 0) continue;
       activeCount++;
       const cached = this.upgradePills.get(u.id);
-      if (!cached || cached.level !== u.level || cached.name !== u.name || cached.color !== u.color) {
+      if (
+        !cached ||
+        cached.level !== u.level ||
+        cached.name !== u.name ||
+        cached.color !== u.color
+      ) {
         dirty = true;
       }
     }
@@ -905,24 +1358,15 @@ export class HudController {
   }
 }
 
-/**
- * Syncs the compact clickable theme indicator pill on the Title Hub.
- */
-export function syncTitleThemeIndicator(
-  swatchEl: HTMLElement,
-  labelEl: HTMLElement,
-  theme: ThemePalette,
-): void {
-  swatchEl.style.background = theme.css.accent;
-  labelEl.textContent = `当前主题：${theme.zhName}`;
-}
+type MetaBranchFilter = 'all' | MetaUpgradeBranch;
 
 /**
- * Event-driven controller for the Roguelite Title Hub wallet/records,
- * Starport Meta-Progression Modal (#meta-overlay), and End-of-Run shard banner.
+ * Event-driven controller for the Title Hub wallet/records,
+ * 3-Branch Starport Tech Tree Modal (#meta-overlay), and End-of-Run shard banner.
  */
 export class MetaHubController {
   private readonly metaOverlay = document.getElementById('meta-overlay')!;
+  private readonly metaBranchTabs = document.getElementById('meta-branch-tabs')!;
   private readonly metaGrid = document.getElementById('meta-upgrade-grid')!;
   private readonly metaWalletValue = document.getElementById('meta-wallet-value')!;
   private readonly metaSummaryText = document.getElementById('meta-summary-text')!;
@@ -941,40 +1385,45 @@ export class MetaHubController {
   private readonly btnEndMetaBadge = document.getElementById('btn-end-meta-badge')!;
 
   private onPurchaseCb: ((id: MetaUpgradeId) => void) | null = null;
+  private activeBranch: MetaBranchFilter = 'all';
+  private lastMeta: MetaState | null = null;
 
   syncTitleHub(meta: MetaState): void {
+    this.lastMeta = meta;
     const progress = getMetaTotalProgress(meta);
     const affordableCount = countAffordableMetaUpgrades(meta);
 
     this.titleShardsValue.textContent = formatNumber(meta.shards);
-    this.titleBestWave.textContent = `第 ${meta.bestWave} 波`;
+    this.titleBestWave.textContent = `W.${pad2(meta.bestWave)}`;
     this.titleBestKills.textContent = formatNumber(meta.bestKills);
-    this.titleBestBosses.textContent = `${formatNumber(meta.bestBosses)} 位`;
-    this.titleMetaProgress.textContent = `${progress.current} / ${progress.max}`;
+    this.titleBestBosses.textContent = formatNumber(meta.bestBosses);
+    this.titleMetaProgress.textContent = `${progress.current}/${progress.max}`;
 
     const hasAffordable = affordableCount > 0;
     this.btnOpenMeta.classList.toggle('affordable', hasAffordable);
     this.btnMetaBadge.classList.toggle('hidden', !hasAffordable);
     if (hasAffordable) {
-      this.btnMetaBadge.textContent = `${affordableCount} 项可强化`;
+      this.btnMetaBadge.textContent = String(affordableCount);
     }
   }
 
   syncEndSettlement(meta: MetaState, shardsEarned: number): void {
+    this.lastMeta = meta;
     const affordableCount = countAffordableMetaUpgrades(meta);
-    this.endShardsEarned.textContent = `◈ +${formatNumber(shardsEarned)}`;
+    this.endShardsEarned.textContent = `+${formatNumber(shardsEarned)}`;
     this.endShardsTotal.textContent = formatNumber(meta.shards);
 
     const hasAffordable = affordableCount > 0;
     this.btnEndMeta.classList.toggle('affordable', hasAffordable);
     this.btnEndMetaBadge.classList.toggle('hidden', !hasAffordable);
     if (hasAffordable) {
-      this.btnEndMetaBadge.textContent = `${affordableCount} 项可强化`;
+      this.btnEndMetaBadge.textContent = `${affordableCount} 项`;
     }
   }
 
   openMetaModal(meta: MetaState, onPurchase: (id: MetaUpgradeId) => void): void {
     this.onPurchaseCb = onPurchase;
+    this.lastMeta = meta;
     this.renderMetaModal(meta);
     this.metaOverlay.classList.remove('hidden');
   }
@@ -994,21 +1443,88 @@ export class MetaHubController {
     return !this.metaOverlay.classList.contains('hidden');
   }
 
+  private countBranchAffordable(meta: MetaState, branch: MetaBranchFilter): number {
+    const list = branch === 'all' ? META_UPGRADES : META_UPGRADES_BY_BRANCH[branch];
+    let n = 0;
+    for (let i = 0; i < list.length; i++) {
+      const def = list[i];
+      const cost = getMetaUpgradeCost(def.id, meta.levels[def.id] ?? 0);
+      if (cost !== null && meta.shards >= cost) n++;
+    }
+    return n;
+  }
+
+  private renderBranchTabs(meta: MetaState): void {
+    this.metaBranchTabs.textContent = '';
+
+    const tabs: readonly { id: MetaBranchFilter; label: string; color: string; count: number }[] = [
+      { id: 'all', label: '全部分支', color: 'var(--accent)', count: META_UPGRADES.length },
+      ...META_BRANCHES.map((b) => ({
+        id: b.id as MetaBranchFilter,
+        label: b.name,
+        color: b.accentColor,
+        count: META_UPGRADES_BY_BRANCH[b.id].length,
+      })),
+    ];
+
+    for (const t of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `meta-branch-tab${this.activeBranch === t.id ? ' active' : ''}`;
+      btn.style.setProperty('--branch-c', t.color);
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(this.activeBranch === t.id));
+
+      const dot = document.createElement('span');
+      dot.className = 'meta-branch-dot';
+      const lbl = document.createElement('span');
+      lbl.textContent = t.label;
+      const cnt = document.createElement('span');
+      cnt.className = 'meta-branch-count';
+      cnt.textContent = `(${t.count})`;
+      btn.append(dot, lbl, cnt);
+
+      const aff = this.countBranchAffordable(meta, t.id);
+      if (aff > 0) {
+        const pip = document.createElement('span');
+        pip.className = 'meta-branch-pip';
+        pip.textContent = String(aff);
+        btn.appendChild(pip);
+      }
+
+      btn.addEventListener('click', () => {
+        if (this.activeBranch === t.id) return;
+        this.activeBranch = t.id;
+        if (this.lastMeta) this.renderMetaModal(this.lastMeta);
+      });
+
+      this.metaBranchTabs.appendChild(btn);
+    }
+  }
+
   private renderMetaModal(meta: MetaState): void {
     const progress = getMetaTotalProgress(meta);
     this.metaWalletValue.textContent = formatNumber(meta.shards);
-    this.metaSummaryText.textContent = `已激活 ${progress.current} / ${progress.max} 项星港永久强化`;
+    this.metaSummaryText.textContent = `已点亮 ${progress.current} / ${progress.max} 级星港科技`;
+    this.renderBranchTabs(meta);
     this.metaGrid.textContent = '';
 
-    for (const def of META_UPGRADES) {
+    const items =
+      this.activeBranch === 'all'
+        ? META_UPGRADES
+        : META_UPGRADES_BY_BRANCH[this.activeBranch];
+
+    for (const def of items) {
       const level = meta.levels[def.id] ?? 0;
       const cost = getMetaUpgradeCost(def.id, level);
       const isMaxed = cost === null;
       const canBuy = !isMaxed && meta.shards >= cost;
+      const branchDef = META_BRANCHES.find((b) => b.id === def.branch);
 
       const card = document.createElement('div');
       card.className = `meta-card${isMaxed ? ' maxed' : canBuy ? ' can-buy' : ''}`;
       card.style.setProperty('--meta-color', def.accentColor);
+      card.setAttribute('data-tip', `${def.name}\n${stripRichMarkup(def.summary)}`);
 
       const top = document.createElement('div');
       top.className = 'meta-card-top';
@@ -1018,66 +1534,85 @@ export class MetaHubController {
 
       const glyph = document.createElement('div');
       glyph.className = 'meta-glyph';
-      glyph.textContent = def.glyph;
+      glyph.appendChild(createIconElement(META_UPGRADE_ICONS[def.id]));
 
-      const textWrap = document.createElement('div');
+      const titles = document.createElement('div');
+      titles.className = 'meta-card-titles';
       const nameEl = document.createElement('div');
       nameEl.className = 'meta-card-name';
       nameEl.textContent = def.name;
-      const summaryEl = document.createElement('div');
-      summaryEl.className = 'meta-card-summary';
-      setRichText(summaryEl, def.summary);
-      textWrap.append(nameEl, summaryEl);
+      const branchTag = document.createElement('div');
+      branchTag.className = 'meta-card-branch-tag';
+      branchTag.textContent = `${branchDef?.name ?? ''} // ${def.enName}`;
+      titles.append(nameEl, branchTag);
 
-      identity.append(glyph, textWrap);
+      identity.append(glyph, titles);
 
       const lvBadge = document.createElement('span');
       lvBadge.className = 'meta-level-badge';
-      lvBadge.textContent = `Lv.${level} / ${def.maxLevel}`;
+      lvBadge.textContent = `Lv.${level}/${def.maxLevel}`;
 
       top.append(identity, lvBadge);
 
-      const pips = document.createElement('div');
-      pips.className = 'meta-pips';
-      for (let i = 0; i < def.maxLevel; i++) {
-        const pip = document.createElement('span');
-        pip.className = `meta-pip${i < level ? ' filled' : ''}`;
-        pips.appendChild(pip);
+      // Segmented pips for <= 10 maxLevel; crisp continuous bar for 50-level Overclock Research
+      let progEl: HTMLElement;
+      if (def.maxLevel <= 10) {
+        const pips = document.createElement('div');
+        pips.className = 'meta-pips';
+        for (let i = 0; i < def.maxLevel; i++) {
+          const pip = document.createElement('span');
+          pip.className = `meta-pip${i < level ? ' filled' : ''}`;
+          pips.appendChild(pip);
+        }
+        progEl = pips;
+      } else {
+        const bar = document.createElement('div');
+        bar.className = 'meta-progress-bar';
+        const fill = document.createElement('div');
+        fill.className = 'meta-progress-fill';
+        fill.style.width = `${Math.min(100, (level / Math.max(1, def.maxLevel)) * 100).toFixed(1)}%`;
+        bar.appendChild(fill);
+        progEl = bar;
       }
 
       const bottom = document.createElement('div');
       bottom.className = 'meta-card-bottom';
 
-      const effectLines = document.createElement('div');
-      effectLines.className = 'meta-effect-lines';
-      const curLine = document.createElement('span');
-      curLine.className = 'meta-effect-cur';
-      setRichText(curLine, `当前：${def.describeCurrent(level)}`);
-      effectLines.appendChild(curLine);
-
-      if (!isMaxed) {
-        const nextLine = document.createElement('span');
-        nextLine.className = 'meta-effect-next';
-        setRichText(nextLine, `下级：${def.describeNext(level + 1)}`);
-        effectLines.appendChild(nextLine);
+      // Single concise current -> next comparison line (zero duplicated verbose copy)
+      const compareEl = document.createElement('div');
+      compareEl.className = 'meta-effect-compare';
+      if (isMaxed) {
+        appendRichText(compareEl, def.describeCurrent(level));
+      } else if (level <= 0) {
+        appendRichText(compareEl, def.describeNext(1));
+      } else {
+        appendRichText(compareEl, def.describeCurrent(level));
+        const arrow = document.createElement('span');
+        arrow.className = 'meta-arrow';
+        arrow.textContent = '→';
+        compareEl.appendChild(arrow);
+        appendRichText(compareEl, def.describeNext(level + 1));
       }
 
       const buyBtn = document.createElement('button');
       buyBtn.type = 'button';
       buyBtn.className = `meta-buy-btn${isMaxed ? ' maxed-btn' : ''}`;
       if (isMaxed) {
-        buyBtn.textContent = '已满级';
+        buyBtn.textContent = 'MAX';
         buyBtn.disabled = true;
       } else {
-        buyBtn.textContent = `◈ ${formatNumber(cost)}`;
+        buyBtn.appendChild(createIconElement('shard'));
+        const costSpan = document.createElement('span');
+        costSpan.textContent = formatNumber(cost);
+        buyBtn.appendChild(costSpan);
         buyBtn.disabled = !canBuy;
         buyBtn.addEventListener('click', () => {
           this.onPurchaseCb?.(def.id);
         });
       }
 
-      bottom.append(effectLines, buyBtn);
-      card.append(top, pips, bottom);
+      bottom.append(compareEl, buyBtn);
+      card.append(top, progEl, bottom);
       this.metaGrid.appendChild(card);
     }
   }

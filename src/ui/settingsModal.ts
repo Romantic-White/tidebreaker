@@ -1,18 +1,24 @@
-import { ThemePalette } from '../config/themes.ts';
+import {
+  applyThemeCss,
+  DEFAULT_THEME_INDEX,
+  THEMES,
+  type ThemePalette,
+} from '../config/themes.ts';
 import {
   VISUAL_INTENSITY_LABELS,
-  VisualIntensity,
+  type VisualIntensity,
 } from '../storage/records.ts';
-import { SavePayloadData } from '../storage/saveTransfer.ts';
+import { type SavePayloadData } from '../storage/saveTransfer.ts';
 import {
   DEFAULT_VISUAL_SETTINGS,
   loadVisualSettings,
   sanitizeVisualSettings,
   saveVisualSettings,
   VISUAL_PRESETS,
-  VisualPresetId,
-  VisualSettings,
+  type VisualPresetId,
+  type VisualSettings,
 } from '../storage/visualSettings.ts';
+import { createIconElement } from './icons.ts';
 import { SavePanelController } from './saveModal.ts';
 
 export type SettingsTabId = 'visual' | 'save';
@@ -26,6 +32,7 @@ export interface SettingsModalOptions {
   readonly onChange?: SettingsChangeCallback;
   readonly onToggleMute?: () => void;
   readonly onCycleTheme?: () => void;
+  readonly onSelectTheme?: (themeIndex: number) => void;
   readonly onSaveApplied?: (applied: SavePayloadData) => void;
   readonly onSaveReset?: (fresh: SavePayloadData) => void;
   readonly onToast?: (msg: string) => void;
@@ -41,68 +48,919 @@ export interface SettingsOpenOptions {
   readonly onChange?: SettingsChangeCallback;
 }
 
-type NumericSettingKey = Exclude<keyof VisualSettings, 'threatClarity'>;
+type NumericSettingKey = Exclude<keyof VisualSettings, 'threatClarity' | 'showDamageNumbers'>;
 
 interface SliderSpec {
   readonly key: NumericSettingKey;
   readonly label: string;
-  readonly hint: string;
+  readonly tip: string;
   readonly minPct: number;
   readonly maxPct: number;
 }
 
+interface SliderControls {
+  readonly spec: SliderSpec;
+  readonly input: HTMLInputElement;
+  readonly valueEl: HTMLElement;
+  readonly rowEl: HTMLElement;
+}
+
+const STYLE_ID = 'ps-settings-modal-styles';
 const PRESET_ORDER: readonly VisualPresetId[] = ['clarity', 'balanced', 'spectacle'];
 const INTENSITY_DISPLAY_ORDER: readonly VisualIntensity[] = ['standard', 'radiant', 'surge'];
 
-const SLIDER_SPECS: readonly SliderSpec[] = [
+const AUDIO_SLIDER_SPECS: readonly SliderSpec[] = [
+  {
+    key: 'bgmVolume',
+    label: '配乐音量 BGM',
+    tip: '配乐音量 BGM|控制星港与战斗自适应合成配乐输出（0% ~ 100%）',
+    minPct: 0,
+    maxPct: 100,
+  },
+  {
+    key: 'sfxVolume',
+    label: '音效音量 SFX',
+    tip: '音效音量 SFX|控制武器开火、击破、警告与界面反馈音效（0% ~ 100%）',
+    minPct: 0,
+    maxPct: 100,
+  },
+];
+
+const VISUAL_SLIDER_SPECS: readonly SliderSpec[] = [
   {
     key: 'cameraZoom',
-    label: '战场视野缩放',
-    hint: '调节战场镜头视野倍率（移动端双指捏合 / 鼠标滚轮亦可实时缩放）',
+    label: '视野缩放',
+    tip: '视野缩放|调节战场镜头倍率，支持滚轮与双指缩放（60% ~ 145%）',
     minPct: 60,
     maxPct: 145,
   },
   {
     key: 'vfxBrightness',
     label: '特效亮度',
-    hint: '调节技能辉光、激光与爆炸高亮强度',
+    tip: '特效亮度|调节激光、技能辉光与核心高亮强度（30% ~ 140%）',
     minPct: 30,
     maxPct: 140,
   },
   {
     key: 'vfxOpacity',
     label: '特效透明度',
-    hint: '调节叠加粒子、冲击波与残光的不透明度',
+    tip: '特效透明度|调节粒子、冲击波与残光叠加不透明度（20% ~ 100%）',
     minPct: 20,
     maxPct: 100,
   },
   {
     key: 'rippleStrength',
-    label: '冲击折射波强度',
-    hint: '控制冲刺、爆炸与范围技能触发的真实冲击波折射强度',
+    label: '空间折射波',
+    tip: '空间折射波|控制冲刺、爆破与范围技触发的空间扭曲强度（0% ~ 120%）',
     minPct: 0,
     maxPct: 120,
   },
   {
     key: 'lightWaveStrength',
-    label: '范围光环强度',
-    hint: '控制共鸣环、冰环、时停环等功能性技能光环的视觉强度',
+    label: '网格光波动',
+    tip: '网格光波动|控制背景光格涟漪与技能共鸣光环显示强度（0% ~ 120%）',
     minPct: 0,
     maxPct: 120,
   },
   {
     key: 'screenShake',
     label: '镜头震动',
-    hint: '控制爆炸、首领破盾与受击时的镜头震动幅度',
+    tip: '镜头震动|控制受击、重炮爆炸与首领破盾的画面震幅（0% ~ 100%）',
     minPct: 0,
     maxPct: 100,
   },
 ];
 
-interface SliderControls {
-  readonly spec: SliderSpec;
-  readonly input: HTMLInputElement;
-  readonly valueEl: HTMLElement;
+const SETTINGS_MODAL_STYLES = `
+#settings-overlay.settings-overlay {
+  z-index: 42;
+  background: rgba(2, 5, 10, 0.72);
+  backdrop-filter: none;
+  padding: calc(16px + var(--safe-top, 0px)) calc(16px + var(--safe-right, 0px))
+    calc(16px + var(--safe-bottom, 0px)) calc(16px + var(--safe-left, 0px));
+}
+
+#settings-overlay .settings-frame {
+  width: min(860px, 100%);
+  max-height: min(740px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  padding: 1px;
+  background: var(--border);
+  clip-path: polygon(
+    16px 0,
+    100% 0,
+    100% calc(100% - 16px),
+    calc(100% - 16px) 100%,
+    0 100%,
+    0 16px
+  );
+}
+
+#settings-overlay .settings-panel {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  max-height: min(738px, calc(100dvh - 34px));
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--surface, rgba(6, 20, 26, 0.96));
+  box-shadow: none;
+  backdrop-filter: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  clip-path: polygon(
+    15px 0,
+    100% 0,
+    100% calc(100% - 15px),
+    calc(100% - 15px) 100%,
+    0 100%,
+    0 15px
+  );
+}
+
+#settings-overlay .settings-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--accent-bright, var(--accent)) 0%,
+    var(--accent) 34%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+#settings-overlay .settings-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px 12px;
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  border-bottom: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+}
+
+#settings-overlay .settings-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+#settings-overlay .modal-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+#settings-overlay .modal-eyebrow svg {
+  width: 13px;
+  height: 13px;
+}
+
+#settings-overlay .settings-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+#settings-overlay .settings-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#settings-overlay .settings-mode-badge {
+  padding: 4px 9px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated, rgba(11, 32, 40, 0.96));
+  color: var(--accent-bright, var(--accent));
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+#settings-overlay .settings-close-btn {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated, rgba(11, 32, 40, 0.96));
+  color: var(--text);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+#settings-overlay .settings-close-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+#settings-overlay .settings-close-btn:hover {
+  border-color: var(--accent-bright, var(--accent));
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+#settings-overlay .settings-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 0 20px;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+}
+
+#settings-overlay .settings-tab {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+
+#settings-overlay .settings-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+#settings-overlay .settings-tab.active {
+  color: var(--accent-bright, var(--accent));
+  border-bottom-color: var(--accent-bright, var(--accent));
+  background: transparent;
+  box-shadow: none;
+}
+
+#settings-overlay .settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+#settings-overlay .settings-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+#settings-overlay .settings-body::-webkit-scrollbar-thumb {
+  border-radius: 0;
+  background: var(--border);
+}
+
+#settings-overlay .settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#settings-overlay .settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#settings-overlay .settings-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#settings-overlay .settings-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+#settings-overlay .settings-section-code {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+/* ==================== Audio Control Strip ==================== */
+#settings-overlay .settings-audio-grid {
+  display: grid;
+  grid-template-columns: minmax(172px, 0.78fr) 1fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+#settings-overlay .settings-mute-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+#settings-overlay .settings-mute-btn:hover {
+  border-color: var(--accent-bright, var(--accent));
+  background: var(--surface-elevated);
+}
+
+#settings-overlay .settings-mute-btn.muted {
+  border-color: color-mix(in srgb, var(--rarity-curse, var(--danger)) 58%, transparent);
+}
+
+#settings-overlay .settings-mute-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#settings-overlay .settings-mute-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-elevated);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-bright, var(--accent));
+  flex-shrink: 0;
+}
+
+#settings-overlay .settings-mute-btn.muted .settings-mute-icon {
+  color: var(--rarity-curse, var(--danger));
+  border-color: color-mix(in srgb, var(--rarity-curse, var(--danger)) 45%, transparent);
+}
+
+#settings-overlay .settings-mute-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+#settings-overlay .settings-mute-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#settings-overlay .settings-mute-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+#settings-overlay .settings-mute-sub {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+#settings-overlay .settings-mute-pill {
+  padding: 2px 7px;
+  border-radius: 2px;
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10.5px;
+  font-weight: 800;
+  border: 1px solid var(--border);
+  background: var(--accent-soft);
+  color: var(--accent-bright, var(--accent));
+  flex-shrink: 0;
+}
+
+#settings-overlay .settings-mute-btn.muted .settings-mute-pill {
+  border-color: color-mix(in srgb, var(--rarity-curse, var(--danger)) 60%, transparent);
+  background: color-mix(in srgb, var(--rarity-curse, var(--danger)) 14%, transparent);
+  color: var(--rarity-curse, var(--danger));
+}
+
+/* ==================== Theme Swatch Direct Selector ==================== */
+#settings-overlay .settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#settings-overlay .settings-theme-swatch {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+#settings-overlay .settings-theme-swatch:hover {
+  border-color: var(--sw-accent, var(--accent));
+  background: var(--surface-elevated);
+}
+
+#settings-overlay .settings-theme-swatch.active {
+  border-color: var(--sw-accent, var(--accent));
+  background: var(--surface-elevated);
+}
+
+#settings-overlay .settings-theme-swatch.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--sw-accent, var(--accent));
+}
+
+#settings-overlay .settings-swatch-bar {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 0.9fr;
+  height: 6px;
+  gap: 2px;
+}
+
+#settings-overlay .settings-swatch-seg {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+}
+
+#settings-overlay .settings-swatch-info {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#settings-overlay .settings-swatch-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+#settings-overlay .settings-swatch-code {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sw-accent, var(--muted));
+}
+
+/* ==================== Presets & Intensity ==================== */
+#settings-overlay .settings-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#settings-overlay .settings-preset-btn {
+  appearance: none;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+#settings-overlay .settings-preset-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-elevated);
+}
+
+#settings-overlay .settings-preset-btn.active {
+  border-color: var(--accent-bright, var(--accent));
+  border-left: 2px solid var(--accent-bright, var(--accent));
+  background: var(--surface-elevated);
+  box-shadow: none;
+}
+
+#settings-overlay .settings-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#settings-overlay .settings-preset-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+#settings-overlay .settings-preset-tier {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  color: var(--accent-bright, var(--accent));
+  background: var(--surface-sunk);
+}
+
+#settings-overlay .settings-preset-desc {
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--muted);
+}
+
+#settings-overlay .settings-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 2px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--hairline);
+}
+
+#settings-overlay .settings-seg-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+#settings-overlay .settings-seg-btn:hover {
+  color: var(--text);
+}
+
+#settings-overlay .settings-seg-btn.active {
+  color: var(--ink-on-accent, #021316);
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* ==================== Core Combat Switches (2-col) ==================== */
+#settings-overlay .settings-toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#settings-overlay .settings-toggle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+}
+
+#settings-overlay .settings-toggle-info {
+  flex: 1;
+  min-width: 0;
+}
+
+#settings-overlay .settings-toggle-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#settings-overlay .settings-toggle-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+#settings-overlay .settings-toggle-state {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: var(--muted);
+  border: 1px solid var(--hairline);
+  background: var(--surface-elevated);
+}
+
+#settings-overlay .settings-toggle-state.on {
+  color: var(--accent-bright, var(--accent));
+  border-color: var(--border);
+  background: var(--accent-soft);
+}
+
+#settings-overlay .settings-toggle-desc {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.36;
+  color: var(--muted);
+}
+
+#settings-overlay .settings-switch {
+  appearance: none;
+  position: relative;
+  width: 42px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-elevated);
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+#settings-overlay .settings-switch.active {
+  background: var(--accent);
+  border-color: var(--accent-bright, var(--accent));
+  box-shadow: none;
+}
+
+#settings-overlay .settings-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--text);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+#settings-overlay .settings-switch.active .settings-switch-thumb {
+  transform: translateX(20px);
+  background: var(--ink-on-accent, #021316);
+}
+
+/* ==================== Precision Sliders (2-col compact grid) ==================== */
+#settings-overlay .settings-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#settings-overlay .settings-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 11px 9px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  transition: opacity 0.14s, border-color 0.12s;
+}
+
+#settings-overlay .settings-slider-row:hover {
+  border-color: var(--border);
+}
+
+#settings-overlay .settings-slider-row.is-muted {
+  opacity: 0.56;
+}
+
+#settings-overlay .settings-slider-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#settings-overlay .settings-slider-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  cursor: pointer;
+}
+
+#settings-overlay .settings-slider-val {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--accent-bright, var(--accent));
+}
+
+#settings-overlay .settings-range-wrap {
+  display: flex;
+  align-items: center;
+  height: 16px;
+}
+
+#settings-overlay .settings-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0%,
+    var(--accent) var(--slider-pct, 50%),
+    var(--surface-elevated, rgba(255, 255, 255, 0.16)) var(--slider-pct, 50%),
+    var(--surface-elevated, rgba(255, 255, 255, 0.16)) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+#settings-overlay .settings-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 15px;
+  border-radius: 1px;
+  background: var(--accent-bright, var(--accent));
+  border: 1px solid var(--ink-on-accent, #021316);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+#settings-overlay .settings-range::-moz-range-thumb {
+  width: 10px;
+  height: 15px;
+  border-radius: 1px;
+  background: var(--accent-bright, var(--accent));
+  border: 1px solid var(--ink-on-accent, #021316);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+/* ==================== Footer ==================== */
+#settings-overlay .settings-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 20px;
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
+  border-top: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
+}
+
+#settings-overlay .settings-footer-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+#settings-overlay .settings-reset-btn {
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: none;
+}
+
+#settings-overlay .settings-reset-btn:hover {
+  border-color: var(--accent-bright, var(--accent));
+  background: var(--accent-soft);
+}
+
+#settings-overlay .settings-done-btn {
+  min-height: 34px;
+  padding: 6px 20px;
+  border-radius: 2px;
+  border: 1px solid var(--accent-bright, var(--accent));
+  background: var(--accent);
+  color: var(--ink-on-accent, #021316);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  box-shadow: none;
+  clip-path: polygon(
+    7px 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%,
+    0 7px
+  );
+}
+
+#settings-overlay .settings-done-btn:hover {
+  background: var(--accent-bright, var(--accent));
+  transform: none;
+  box-shadow: none;
+}
+
+@media (max-width: 780px) {
+  #settings-overlay .settings-audio-grid {
+    grid-template-columns: 1fr;
+  }
+  #settings-overlay .settings-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #settings-overlay .settings-preset-grid {
+    grid-template-columns: 1fr;
+  }
+  #settings-overlay .settings-toggles-grid {
+    grid-template-columns: 1fr;
+  }
+  #settings-overlay .settings-sliders-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  #settings-overlay .settings-header {
+    padding: 12px 14px 10px;
+  }
+  #settings-overlay .settings-tabs {
+    padding: 0 14px;
+  }
+  #settings-overlay .settings-body {
+    padding: 12px 14px;
+  }
+  #settings-overlay .settings-footer {
+    padding: 10px 14px;
+  }
+  #settings-overlay .settings-mode-badge {
+    display: none;
+  }
+}
+`;
+
+function ensureSettingsStyles(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = SETTINGS_MODAL_STYLES;
+  document.head.appendChild(style);
 }
 
 function approxEq(a: number, b: number): boolean {
@@ -141,17 +999,20 @@ export class SettingsModal {
   private readonly savePane: HTMLElement;
   private readonly savePanel: SavePanelController;
 
-  private readonly muteQuickBtn: HTMLButtonElement;
-  private readonly muteQuickStateEl: HTMLElement;
-  private readonly themeQuickBtn: HTMLButtonElement;
-  private readonly themeQuickSwatchEl: HTMLElement;
-  private readonly themeQuickLabelEl: HTMLElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly muteIconWrap: HTMLElement;
+  private readonly muteStateEl: HTMLElement;
 
+  private readonly themeBtns = new Map<number, HTMLButtonElement>();
   private readonly presetBtns = new Map<VisualPresetId, HTMLButtonElement>();
   private readonly intensityBtns = new Map<VisualIntensity, HTMLButtonElement>();
   private readonly sliders = new Map<NumericSettingKey, SliderControls>();
+
   private readonly threatToggleBtn: HTMLButtonElement;
   private readonly threatStateEl: HTMLElement;
+  private readonly dmgNumToggleBtn: HTMLButtonElement;
+  private readonly dmgNumStateEl: HTMLElement;
+
   private readonly presetModeBadgeEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
   private readonly saveFooterHintEl: HTMLElement;
@@ -160,6 +1021,7 @@ export class SettingsModal {
   private readonly defaultOnChange: SettingsChangeCallback | null;
   private readonly onToggleMuteCb: (() => void) | null;
   private readonly onCycleThemeCb: (() => void) | null;
+  private readonly onSelectThemeCb: ((themeIndex: number) => void) | null;
   private readonly onCloseCb: (() => void) | null;
   private readonly handleKeyDown: (e: KeyboardEvent) => void;
 
@@ -167,14 +1029,15 @@ export class SettingsModal {
   private activeOnChange: SettingsChangeCallback | null = null;
   private settings: VisualSettings = loadVisualSettings();
   private intensity: VisualIntensity = 'surge';
-  private currentThemeName = '弦面';
-  private currentThemeAccent = '#20e3d0';
+  private currentThemeIndex: number = DEFAULT_THEME_INDEX;
   private isMuted = false;
 
   constructor(options?: SettingsModalOptions) {
+    ensureSettingsStyles();
     this.defaultOnChange = options?.onChange ?? null;
     this.onToggleMuteCb = options?.onToggleMute ?? null;
     this.onCycleThemeCb = options?.onCycleTheme ?? null;
+    this.onSelectThemeCb = options?.onSelectTheme ?? null;
     this.onCloseCb = options?.onClose ?? null;
 
     this.overlay = document.createElement('div');
@@ -184,18 +1047,22 @@ export class SettingsModal {
     this.overlay.setAttribute('aria-modal', 'true');
     this.overlay.setAttribute('aria-labelledby', 'settings-modal-title');
 
+    const frame = document.createElement('div');
+    frame.className = 'settings-frame';
+
     this.panel = document.createElement('div');
     this.panel.className = 'modal-panel settings-panel';
     this.panel.dataset.tab = 'visual';
 
-    // Header
+    // ==================== Header ====================
     const header = document.createElement('div');
     header.className = 'settings-header';
 
     const titleWrap = document.createElement('div');
+    titleWrap.className = 'settings-title-wrap';
     const eyebrow = document.createElement('div');
     eyebrow.className = 'modal-eyebrow';
-    eyebrow.textContent = '系统调校 · 画面、音频与跨设备存档';
+    eyebrow.append(createIconElement('settings'), document.createTextNode('SYSTEM CALIBRATION'));
     const title = document.createElement('h2');
     title.id = 'settings-modal-title';
     title.className = 'modal-title settings-title';
@@ -210,18 +1077,18 @@ export class SettingsModal {
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'hud-btn icon-btn meta-close-btn settings-close-btn';
     this.closeBtn.setAttribute('aria-label', '关闭系统设置');
-    this.closeBtn.textContent = '✕';
+    this.closeBtn.appendChild(createIconElement('close'));
     headerRight.append(this.presetModeBadgeEl, this.closeBtn);
     header.append(titleWrap, headerRight);
 
-    // 2 Segmented Top Tabs: 画面与光效 | 存档管理
+    // ==================== 2 Top Tabs ====================
     const tabsBar = document.createElement('div');
     tabsBar.className = 'settings-tabs';
     tabsBar.setAttribute('role', 'tablist');
     tabsBar.setAttribute('aria-label', '设置分类');
 
     const tabSpecs: readonly { id: SettingsTabId; label: string }[] = [
-      { id: 'visual', label: '画面与光效' },
+      { id: 'visual', label: '画面与音频' },
       { id: 'save', label: '存档管理' },
     ];
     for (const spec of tabSpecs) {
@@ -238,74 +1105,137 @@ export class SettingsModal {
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'settings-body';
 
-    // ==================== Tab 1: 画面与光效 ====================
+    // ==================== Tab 1: 画面与音频 ====================
     this.visualPane = document.createElement('div');
     this.visualPane.className = 'settings-pane settings-visual-pane';
     this.visualPane.setAttribute('role', 'tabpanel');
 
-    // Quick row: Audio Mute Toggle + Visual Theme Cycle
-    const quickRow = document.createElement('section');
-    quickRow.className = 'settings-quick-row';
+    // Group 1: Audio Mixer (Mute Toggle + Independent BGM & SFX Sliders)
+    const audioGroup = document.createElement('section');
+    audioGroup.className = 'settings-group';
+    const audioHead = document.createElement('div');
+    audioHead.className = 'settings-group-head';
+    const audioLabel = document.createElement('div');
+    audioLabel.className = 'settings-section-label';
+    const audioCode = document.createElement('span');
+    audioCode.className = 'settings-section-code';
+    audioCode.textContent = '01 AUDIO';
+    audioLabel.append(audioCode, document.createTextNode('音频混音'));
+    audioHead.appendChild(audioLabel);
 
-    this.muteQuickBtn = document.createElement('button');
-    this.muteQuickBtn.type = 'button';
-    this.muteQuickBtn.className = 'settings-quick-card';
-    const muteHead = document.createElement('span');
-    muteHead.className = 'settings-quick-k';
-    muteHead.append(document.createTextNode('音效开关'));
-    const muteKbd = document.createElement('span');
-    muteKbd.className = 'kbd-hint';
-    muteKbd.textContent = ' · 按 M 切换';
-    muteHead.appendChild(muteKbd);
-    const muteValRow = document.createElement('span');
-    muteValRow.className = 'settings-quick-v-row';
+    const audioGrid = document.createElement('div');
+    audioGrid.className = 'settings-audio-grid';
+
+    this.muteBtn = document.createElement('button');
+    this.muteBtn.type = 'button';
+    this.muteBtn.className = 'settings-mute-btn';
+    this.muteBtn.setAttribute('data-tip', '全域静音切换|快捷键 M，同时静音 BGM 与 SFX');
+
+    const muteLeft = document.createElement('span');
+    muteLeft.className = 'settings-mute-left';
+    this.muteIconWrap = document.createElement('span');
+    this.muteIconWrap.className = 'settings-mute-icon';
+    const muteMeta = document.createElement('span');
+    muteMeta.className = 'settings-mute-meta';
     const muteTitle = document.createElement('strong');
-    muteTitle.className = 'settings-quick-v';
-    muteTitle.textContent = '程序化音效';
-    this.muteQuickStateEl = document.createElement('span');
-    this.muteQuickStateEl.className = 'settings-quick-pill';
-    muteValRow.append(muteTitle, this.muteQuickStateEl);
-    this.muteQuickBtn.append(muteHead, muteValRow);
-    this.muteQuickBtn.addEventListener('click', () => {
+    muteTitle.className = 'settings-mute-title';
+    muteTitle.textContent = '全域音频';
+    const muteSub = document.createElement('span');
+    muteSub.className = 'settings-mute-sub kbd-hint';
+    muteSub.textContent = '快捷键 M';
+    muteMeta.append(muteTitle, muteSub);
+    muteLeft.append(this.muteIconWrap, muteMeta);
+
+    this.muteStateEl = document.createElement('span');
+    this.muteStateEl.className = 'settings-mute-pill';
+    this.muteBtn.append(muteLeft, this.muteStateEl);
+    this.muteBtn.addEventListener('click', () => {
       this.onToggleMuteCb?.();
     });
+    audioGrid.appendChild(this.muteBtn);
 
-    this.themeQuickBtn = document.createElement('button');
-    this.themeQuickBtn.type = 'button';
-    this.themeQuickBtn.className = 'settings-quick-card';
-    const themeHead = document.createElement('span');
-    themeHead.className = 'settings-quick-k';
-    themeHead.append(document.createTextNode('视觉主题'));
-    const themeKbd = document.createElement('span');
-    themeKbd.className = 'kbd-hint';
-    themeKbd.textContent = ' · 点击 / 按 F 切换';
-    const themeTouch = document.createElement('span');
-    themeTouch.className = 'touch-hint';
-    themeTouch.textContent = ' · 点击切换';
-    themeHead.append(themeKbd, themeTouch);
-    const themeValRow = document.createElement('span');
-    themeValRow.className = 'settings-quick-v-row';
-    this.themeQuickSwatchEl = document.createElement('span');
-    this.themeQuickSwatchEl.className = 'theme-swatch';
-    this.themeQuickLabelEl = document.createElement('strong');
-    this.themeQuickLabelEl.className = 'settings-quick-v';
-    const themeCycleTag = document.createElement('span');
-    themeCycleTag.className = 'settings-quick-pill';
-    themeCycleTag.textContent = '循环切换';
-    themeValRow.append(this.themeQuickSwatchEl, this.themeQuickLabelEl, themeCycleTag);
-    this.themeQuickBtn.append(themeHead, themeValRow);
-    this.themeQuickBtn.addEventListener('click', () => {
-      this.onCycleThemeCb?.();
-    });
+    for (const spec of AUDIO_SLIDER_SPECS) {
+      audioGrid.appendChild(this.buildSliderControl(spec));
+    }
+    audioGroup.append(audioHead, audioGrid);
 
-    quickRow.append(this.muteQuickBtn, this.themeQuickBtn);
+    // Group 2: Core Presets, 4 Direct Theme Swatches & 2 Combat Switches
+    const coreGroup = document.createElement('section');
+    coreGroup.className = 'settings-group';
 
-    // 1. One-click Presets
-    const presetSection = document.createElement('section');
-    presetSection.className = 'settings-section';
-    const presetLabel = document.createElement('div');
-    presetLabel.className = 'settings-section-label';
-    presetLabel.textContent = '一键方案预设';
+    const themeHead = document.createElement('div');
+    themeHead.className = 'settings-group-head';
+    const themeLabel = document.createElement('div');
+    themeLabel.className = 'settings-section-label';
+    const themeCode = document.createElement('span');
+    themeCode.className = 'settings-section-code';
+    themeCode.textContent = '02 CORE';
+    themeLabel.append(themeCode, document.createTextNode('主题与核心预设'));
+
+    const intensityGroup = document.createElement('div');
+    intensityGroup.className = 'settings-segmented';
+    intensityGroup.setAttribute('role', 'radiogroup');
+    intensityGroup.setAttribute('aria-label', '光效档位');
+    for (const tier of INTENSITY_DISPLAY_ORDER) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'settings-seg-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = VISUAL_INTENSITY_LABELS[tier];
+      btn.addEventListener('click', () => {
+        if (this.intensity === tier) return;
+        this.intensity = tier;
+        this.commitAndNotify();
+      });
+      this.intensityBtns.set(tier, btn);
+      intensityGroup.appendChild(btn);
+    }
+    themeHead.append(themeLabel, intensityGroup);
+
+    // 4 Theme Direct Swatches (点击即切)
+    const themeGrid = document.createElement('div');
+    themeGrid.className = 'settings-theme-grid';
+    themeGrid.setAttribute('role', 'radiogroup');
+    themeGrid.setAttribute('aria-label', '视觉主题');
+
+    for (const theme of THEMES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'settings-theme-swatch';
+      btn.setAttribute('role', 'radio');
+      btn.style.setProperty('--sw-accent', theme.css.accent);
+      btn.setAttribute('data-tip', `${theme.zhName} ${theme.enName}|快捷键 F 循环切换视觉光谱`);
+
+      const bar = document.createElement('span');
+      bar.className = 'settings-swatch-bar';
+      const segBg = document.createElement('span');
+      segBg.className = 'settings-swatch-seg';
+      segBg.style.background = theme.css.surfaceElevated;
+      const segA = document.createElement('span');
+      segA.className = 'settings-swatch-seg';
+      segA.style.background = theme.css.accent;
+      const segB = document.createElement('span');
+      segB.className = 'settings-swatch-seg';
+      segB.style.background = theme.css.accent2;
+      bar.append(segBg, segA, segB);
+
+      const info = document.createElement('span');
+      info.className = 'settings-swatch-info';
+      const nm = document.createElement('strong');
+      nm.className = 'settings-swatch-name';
+      nm.textContent = theme.zhName;
+      const cd = document.createElement('span');
+      cd.className = 'settings-swatch-code';
+      cd.textContent = `${theme.code} ${theme.enName}`;
+      info.append(nm, cd);
+
+      btn.append(bar, info);
+      btn.addEventListener('click', () => this.selectTheme(theme.index));
+      this.themeBtns.set(theme.index, btn);
+      themeGrid.appendChild(btn);
+    }
+
+    // 3 One-Click Quality Presets
     const presetGrid = document.createElement('div');
     presetGrid.className = 'settings-preset-grid';
 
@@ -335,132 +1265,104 @@ export class SettingsModal {
       this.presetBtns.set(id, btn);
       presetGrid.appendChild(btn);
     }
-    presetSection.append(presetLabel, presetGrid);
 
-    // 2. Visual Intensity Tier
-    const intensitySection = document.createElement('section');
-    intensitySection.className = 'settings-section settings-intensity-row';
-    const intensityLabel = document.createElement('div');
-    intensityLabel.className = 'settings-section-label';
-    intensityLabel.textContent = '光效档位';
-    const intensityGroup = document.createElement('div');
-    intensityGroup.className = 'settings-segmented';
-    intensityGroup.setAttribute('role', 'radiogroup');
-    intensityGroup.setAttribute('aria-label', '光效档位');
+    // 2 Combat Toggle Switches: Threat Clarity + Floating Damage Numbers
+    const togglesGrid = document.createElement('div');
+    togglesGrid.className = 'settings-toggles-grid';
 
-    for (const tier of INTENSITY_DISPLAY_ORDER) {
+    const buildToggleCard = (
+      titleText: string,
+      descText: string,
+      ariaLabel: string,
+      onToggle: () => void,
+    ): { card: HTMLElement; btn: HTMLButtonElement; stateEl: HTMLElement } => {
+      const card = document.createElement('div');
+      card.className = 'settings-toggle-card';
+
+      const info = document.createElement('div');
+      info.className = 'settings-toggle-info';
+      const head = document.createElement('div');
+      head.className = 'settings-toggle-head';
+      const titleEl = document.createElement('strong');
+      titleEl.className = 'settings-toggle-title';
+      titleEl.textContent = titleText;
+      const stateEl = document.createElement('span');
+      stateEl.className = 'settings-toggle-state';
+      head.append(titleEl, stateEl);
+
+      const desc = document.createElement('p');
+      desc.className = 'settings-toggle-desc';
+      desc.textContent = descText;
+      info.append(head, desc);
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'settings-seg-btn';
-      btn.setAttribute('role', 'radio');
-      btn.textContent = VISUAL_INTENSITY_LABELS[tier];
-      btn.addEventListener('click', () => {
-        if (this.intensity === tier) return;
-        this.intensity = tier;
-        this.commitAndNotify();
-      });
-      this.intensityBtns.set(tier, btn);
-      intensityGroup.appendChild(btn);
-    }
-    intensitySection.append(intensityLabel, intensityGroup);
+      btn.className = 'settings-switch';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-label', ariaLabel);
+      const thumb = document.createElement('span');
+      thumb.className = 'settings-switch-thumb';
+      btn.appendChild(thumb);
+      btn.addEventListener('click', onToggle);
 
-    // 3. Threat Clarity Toggle Switch
-    const toggleSection = document.createElement('section');
-    toggleSection.className = 'settings-toggle-card';
+      card.append(info, btn);
+      return { card, btn, stateEl };
+    };
 
-    const toggleInfo = document.createElement('div');
-    toggleInfo.className = 'settings-toggle-info';
-    const toggleHead = document.createElement('div');
-    toggleHead.className = 'settings-toggle-head';
-    const toggleTitle = document.createElement('strong');
-    toggleTitle.className = 'settings-toggle-title';
-    toggleTitle.textContent = '威胁清晰优先（默认开启）';
-    this.threatStateEl = document.createElement('span');
-    this.threatStateEl.className = 'settings-toggle-state';
-    toggleHead.append(toggleTitle, this.threatStateEl);
-
-    const toggleDesc = document.createElement('p');
-    toggleDesc.className = 'settings-toggle-desc';
-    toggleDesc.textContent =
-      '自动压暗背景光波动、保持敌舰、敌弹与预警线最高对比度，避免花哨特效干扰躲弹。';
-    toggleInfo.append(toggleHead, toggleDesc);
-
-    this.threatToggleBtn = document.createElement('button');
-    this.threatToggleBtn.type = 'button';
-    this.threatToggleBtn.className = 'settings-switch';
-    this.threatToggleBtn.setAttribute('role', 'switch');
-    this.threatToggleBtn.setAttribute('aria-label', '威胁清晰优先');
-    const thumb = document.createElement('span');
-    thumb.className = 'settings-switch-thumb';
-    this.threatToggleBtn.appendChild(thumb);
-    this.threatToggleBtn.addEventListener('click', () => {
-      this.settings = {
-        ...this.settings,
-        threatClarity: !this.settings.threatClarity,
-      };
-      this.commitAndNotify();
-    });
-
-    toggleSection.append(toggleInfo, this.threatToggleBtn);
-
-    // 4. Live Interactive Range Sliders
-    const slidersSection = document.createElement('section');
-    slidersSection.className = 'settings-sliders';
-
-    for (const spec of SLIDER_SPECS) {
-      const row = document.createElement('div');
-      row.className = 'settings-slider-row';
-
-      const meta = document.createElement('div');
-      meta.className = 'settings-slider-meta';
-      const labelGroup = document.createElement('div');
-      labelGroup.className = 'settings-slider-label-group';
-      const labelEl = document.createElement('label');
-      labelEl.className = 'settings-slider-label';
-      labelEl.htmlFor = `settings-slider-${spec.key}`;
-      labelEl.textContent = spec.label;
-      const hintEl = document.createElement('span');
-      hintEl.className = 'settings-slider-hint';
-      hintEl.textContent = spec.hint;
-      labelGroup.append(labelEl, hintEl);
-
-      const valueEl = document.createElement('strong');
-      valueEl.className = 'settings-slider-val';
-      meta.append(labelGroup, valueEl);
-
-      const rangeWrap = document.createElement('div');
-      rangeWrap.className = 'settings-range-wrap';
-      const input = document.createElement('input');
-      input.id = `settings-slider-${spec.key}`;
-      input.type = 'range';
-      input.className = 'settings-range';
-      input.min = String(spec.minPct);
-      input.max = String(spec.maxPct);
-      input.step = '1';
-
-      input.addEventListener('input', () => {
-        const pct = Number(input.value);
-        const normalized = Math.round(pct) / 100;
-        this.settings = sanitizeVisualSettings({
+    const threatToggle = buildToggleCard(
+      '威胁清晰优先',
+      '压暗背景波动，突出敌弹与预警线对比度',
+      '威胁清晰优先',
+      () => {
+        this.settings = {
           ...this.settings,
-          [spec.key]: normalized,
-        });
+          threatClarity: !this.settings.threatClarity,
+        };
         this.commitAndNotify();
-      });
-
-      rangeWrap.appendChild(input);
-      row.append(meta, rangeWrap);
-      slidersSection.appendChild(row);
-      this.sliders.set(spec.key, { spec, input, valueEl });
-    }
-
-    this.visualPane.append(
-      quickRow,
-      presetSection,
-      intensitySection,
-      toggleSection,
-      slidersSection,
+      },
     );
+    this.threatToggleBtn = threatToggle.btn;
+    this.threatStateEl = threatToggle.stateEl;
+
+    const dmgToggle = buildToggleCard(
+      '战斗伤害飘字',
+      '显示命中伤害、暴击与处决数值反馈',
+      '战斗伤害飘字',
+      () => {
+        this.settings = {
+          ...this.settings,
+          showDamageNumbers: !this.settings.showDamageNumbers,
+        };
+        this.commitAndNotify();
+      },
+    );
+    this.dmgNumToggleBtn = dmgToggle.btn;
+    this.dmgNumStateEl = dmgToggle.stateEl;
+
+    togglesGrid.append(threatToggle.card, dmgToggle.card);
+    coreGroup.append(themeHead, themeGrid, presetGrid, togglesGrid);
+
+    // Group 3: Advanced Optical Tuning (2x3 compact precision slider grid)
+    const tuningGroup = document.createElement('section');
+    tuningGroup.className = 'settings-group';
+    const tuningHead = document.createElement('div');
+    tuningHead.className = 'settings-group-head';
+    const tuningLabel = document.createElement('div');
+    tuningLabel.className = 'settings-section-label';
+    const tuningCode = document.createElement('span');
+    tuningCode.className = 'settings-section-code';
+    tuningCode.textContent = '03 OPTICAL';
+    tuningLabel.append(tuningCode, document.createTextNode('进阶画面微调'));
+    tuningHead.appendChild(tuningLabel);
+
+    const slidersGrid = document.createElement('div');
+    slidersGrid.className = 'settings-sliders-grid';
+    for (const spec of VISUAL_SLIDER_SPECS) {
+      slidersGrid.appendChild(this.buildSliderControl(spec));
+    }
+    tuningGroup.append(tuningHead, slidersGrid);
+
+    this.visualPane.append(audioGroup, coreGroup, tuningGroup);
 
     // ==================== Tab 2: 存档管理 ====================
     this.savePane = document.createElement('div');
@@ -481,7 +1383,7 @@ export class SettingsModal {
 
     this.bodyEl.append(this.visualPane, this.savePane);
 
-    // Footer
+    // ==================== Footer ====================
     const footer = document.createElement('div');
     footer.className = 'settings-footer';
 
@@ -497,7 +1399,7 @@ export class SettingsModal {
 
     this.saveFooterHintEl = document.createElement('span');
     this.saveFooterHintEl.className = 'settings-footer-hint hidden';
-    this.saveFooterHintEl.textContent = '所有覆盖导入与重置操作均需二次确认';
+    this.saveFooterHintEl.textContent = '覆盖导入与清空存档均需二次确认';
 
     this.doneBtn = document.createElement('button');
     this.doneBtn.type = 'button';
@@ -507,7 +1409,8 @@ export class SettingsModal {
 
     footer.append(this.resetBtn, this.saveFooterHintEl, this.doneBtn);
     this.panel.append(header, tabsBar, this.bodyEl, footer);
-    this.overlay.appendChild(this.panel);
+    frame.appendChild(this.panel);
+    this.overlay.appendChild(frame);
 
     const mountRoot = document.getElementById('app') ?? document.body;
     mountRoot.appendChild(this.overlay);
@@ -532,6 +1435,76 @@ export class SettingsModal {
     this.renderState();
   }
 
+  private buildSliderControl(spec: SliderSpec): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'settings-slider-row';
+    row.setAttribute('data-tip', spec.tip);
+
+    const meta = document.createElement('div');
+    meta.className = 'settings-slider-meta';
+
+    const labelEl = document.createElement('label');
+    labelEl.className = 'settings-slider-label';
+    labelEl.htmlFor = `settings-slider-${spec.key}`;
+    labelEl.textContent = spec.label;
+
+    const valueEl = document.createElement('strong');
+    valueEl.className = 'settings-slider-val';
+    meta.append(labelEl, valueEl);
+
+    const rangeWrap = document.createElement('div');
+    rangeWrap.className = 'settings-range-wrap';
+
+    const input = document.createElement('input');
+    input.id = `settings-slider-${spec.key}`;
+    input.type = 'range';
+    input.className = 'settings-range';
+    input.min = String(spec.minPct);
+    input.max = String(spec.maxPct);
+    input.step = '1';
+
+    input.addEventListener('input', () => {
+      const pct = Number(input.value);
+      const normalized = Math.round(pct) / 100;
+      this.settings = sanitizeVisualSettings({
+        ...this.settings,
+        [spec.key]: normalized,
+      });
+      this.commitAndNotify();
+    });
+
+    rangeWrap.appendChild(input);
+    row.append(meta, rangeWrap);
+    this.sliders.set(spec.key, { spec, input, valueEl, rowEl: row });
+    return row;
+  }
+
+  private selectTheme(targetIndex: number): void {
+    const safeIdx = ((targetIndex % THEMES.length) + THEMES.length) % THEMES.length;
+    if (safeIdx === this.currentThemeIndex) return;
+
+    if (this.onSelectThemeCb) {
+      this.onSelectThemeCb(safeIdx);
+      this.currentThemeIndex = safeIdx;
+      this.renderQuickControls();
+      return;
+    }
+
+    if (this.onCycleThemeCb) {
+      const steps = (safeIdx - this.currentThemeIndex + THEMES.length) % THEMES.length;
+      for (let i = 0; i < steps; i++) {
+        this.onCycleThemeCb();
+      }
+      this.currentThemeIndex = safeIdx;
+      this.renderQuickControls();
+      return;
+    }
+
+    this.currentThemeIndex = safeIdx;
+    applyThemeCss(THEMES[safeIdx]);
+    this.renderQuickControls();
+  }
+
   isOpen(): boolean {
     return !this.overlay.classList.contains('hidden');
   }
@@ -550,8 +1523,7 @@ export class SettingsModal {
       this.intensity = options.intensity;
     }
     if (options?.theme) {
-      this.currentThemeName = options.theme.zhName;
-      this.currentThemeAccent = options.theme.css.accent;
+      this.currentThemeIndex = options.theme.index;
     }
     if (options?.muted !== undefined) {
       this.isMuted = options.muted;
@@ -583,8 +1555,7 @@ export class SettingsModal {
   }
 
   syncThemeAndMute(theme: ThemePalette, muted: boolean): void {
-    this.currentThemeName = theme.zhName;
-    this.currentThemeAccent = theme.css.accent;
+    this.currentThemeIndex = theme.index;
     this.isMuted = muted;
     this.renderQuickControls();
   }
@@ -611,7 +1582,13 @@ export class SettingsModal {
 
   private applyPreset(id: VisualPresetId): void {
     const preset = VISUAL_PRESETS[id];
-    this.settings = { ...preset.settings, cameraZoom: this.settings.cameraZoom };
+    this.settings = {
+      ...preset.settings,
+      cameraZoom: this.settings.cameraZoom,
+      bgmVolume: this.settings.bgmVolume,
+      sfxVolume: this.settings.sfxVolume,
+      showDamageNumbers: this.settings.showDamageNumbers,
+    };
     this.intensity = preset.intensity;
     this.commitAndNotify();
   }
@@ -624,12 +1601,24 @@ export class SettingsModal {
   }
 
   private renderQuickControls(): void {
-    this.muteQuickStateEl.textContent = this.isMuted ? '静音' : '开启';
-    this.muteQuickStateEl.classList.toggle('on', !this.isMuted);
-    this.muteQuickBtn.classList.toggle('active', !this.isMuted);
+    this.muteBtn.classList.toggle('muted', this.isMuted);
+    this.muteBtn.setAttribute('aria-pressed', String(this.isMuted));
+    this.muteIconWrap.textContent = '';
+    this.muteIconWrap.appendChild(createIconElement(this.isMuted ? 'sound_off' : 'sound_on'));
+    this.muteStateEl.textContent = this.isMuted ? '静音' : '开启';
 
-    this.themeQuickSwatchEl.style.background = this.currentThemeAccent;
-    this.themeQuickLabelEl.textContent = `当前：${this.currentThemeName}`;
+    for (const key of ['bgmVolume', 'sfxVolume'] as const) {
+      const ctrl = this.sliders.get(key);
+      if (ctrl) {
+        ctrl.rowEl.classList.toggle('is-muted', this.isMuted);
+      }
+    }
+
+    for (const [idx, btn] of this.themeBtns) {
+      const active = idx === this.currentThemeIndex;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    }
   }
 
   private renderState(): void {
@@ -652,7 +1641,7 @@ export class SettingsModal {
 
     const matched = matchPreset(this.settings, this.intensity);
     this.presetModeBadgeEl.textContent = matched
-      ? `预设：${VISUAL_PRESETS[matched].label}`
+      ? VISUAL_PRESETS[matched].label
       : '自定义调校';
 
     for (const [id, btn] of this.presetBtns) {
@@ -670,8 +1659,14 @@ export class SettingsModal {
     const clarityOn = this.settings.threatClarity;
     this.threatToggleBtn.classList.toggle('active', clarityOn);
     this.threatToggleBtn.setAttribute('aria-checked', String(clarityOn));
-    this.threatStateEl.textContent = clarityOn ? '已开启' : '已关闭';
+    this.threatStateEl.textContent = clarityOn ? '开' : '关';
     this.threatStateEl.classList.toggle('on', clarityOn);
+
+    const dmgOn = this.settings.showDamageNumbers;
+    this.dmgNumToggleBtn.classList.toggle('active', dmgOn);
+    this.dmgNumToggleBtn.setAttribute('aria-checked', String(dmgOn));
+    this.dmgNumStateEl.textContent = dmgOn ? '开' : '关';
+    this.dmgNumStateEl.classList.toggle('on', dmgOn);
 
     for (const { spec, input, valueEl } of this.sliders.values()) {
       const pct = Math.round(this.settings[spec.key] * 100);
