@@ -16,6 +16,7 @@ import {
   CODEX_UPGRADES,
   type CodexAnomalyEntry,
   type CodexBossEntry,
+  type CodexCategoryId,
   type CodexCurseEntry,
   type CodexEnemyEntry,
   type CodexFusionEntry,
@@ -24,6 +25,7 @@ import {
   type CodexRelicEntry,
   type CodexUpgradeEntry,
   computeCodexMilestoneBonuses,
+  getCodexCategoryGuide,
 } from '../config/codexCatalog.ts';
 import { type RelicId, type RelicRarity } from '../config/relics.ts';
 import { UPGRADE_MAP } from '../config/upgrades.ts';
@@ -75,18 +77,19 @@ const STYLE_ELEMENT_ID = 'ps-codex-modal-styles';
 
 const TAB_DEFS: readonly {
   readonly id: CodexTabId;
+  readonly categoryId: CodexCategoryId;
   readonly label: string;
   readonly icon: IconName;
   readonly progressKey: keyof Omit<CodexProgress, 'discovered' | 'total'>;
 }[] = [
-  { id: 'enemies', label: '敌群', icon: 'crit', progressKey: 'enemies' },
-  { id: 'bosses', label: '首领', icon: 'mode_bossRush', progressKey: 'bosses' },
-  { id: 'upgrades', label: '强化超频', icon: 'overclock', progressKey: 'upgrades' },
-  { id: 'fusions', label: '融合进化', icon: 'fusion', progressKey: 'fusions' },
-  { id: 'relics', label: '棱镜奇物', icon: 'relic', progressKey: 'relics' },
-  { id: 'curses', label: '禁忌契约', icon: 'curse', progressKey: 'curses' },
-  { id: 'hulls', label: '战舰机体', icon: 'loadout', progressKey: 'hulls' },
-  { id: 'anomalies', label: '空间异象', icon: 'rift', progressKey: 'anomalies' },
+  { id: 'enemies', categoryId: 'enemy', label: '敌群', icon: 'crit', progressKey: 'enemies' },
+  { id: 'bosses', categoryId: 'boss', label: '首领', icon: 'mode_bossRush', progressKey: 'bosses' },
+  { id: 'upgrades', categoryId: 'upgrade', label: '强化超频', icon: 'overclock', progressKey: 'upgrades' },
+  { id: 'fusions', categoryId: 'fusion', label: '融合进化', icon: 'fusion', progressKey: 'fusions' },
+  { id: 'relics', categoryId: 'relic', label: '棱镜奇物', icon: 'relic', progressKey: 'relics' },
+  { id: 'curses', categoryId: 'curse', label: '禁忌契约', icon: 'curse', progressKey: 'curses' },
+  { id: 'hulls', categoryId: 'hull', label: '战舰机体', icon: 'loadout', progressKey: 'hulls' },
+  { id: 'anomalies', categoryId: 'anomaly', label: '空间异象', icon: 'rift', progressKey: 'anomalies' },
 ];
 
 const RELIC_ICONS: Readonly<Record<RelicId, IconName>> = {
@@ -1394,6 +1397,100 @@ const CODEX_MODAL_STYLES = `
   background: var(--border);
 }
 
+/* ==================== Category Acquisition & Usage Guide Strip ==================== */
+.cx-guide-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 9px 13px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-sunk);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.cx-guide-bar[data-tab='curses'] {
+  border-left-color: var(--rarity-curse, var(--danger));
+}
+
+.cx-guide-bar[data-tab='relics'],
+.cx-guide-bar[data-tab='fusions'] {
+  border-left-color: var(--shard, var(--accent-2));
+}
+
+.cx-guide-icon {
+  width: 34px;
+  height: 34px;
+  align-self: center;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--hairline));
+  background: var(--surface-elevated);
+  color: var(--accent-bright, var(--accent));
+}
+
+.cx-guide-bar[data-tab='curses'] .cx-guide-icon {
+  border-color: color-mix(in srgb, var(--rarity-curse, var(--danger)) 50%, var(--hairline));
+  color: var(--rarity-curse, var(--danger));
+}
+
+.cx-guide-bar[data-tab='relics'] .cx-guide-icon,
+.cx-guide-bar[data-tab='fusions'] .cx-guide-icon {
+  border-color: color-mix(in srgb, var(--shard, var(--accent-2)) 50%, var(--hairline));
+  color: var(--shard, var(--accent-2));
+}
+
+.cx-guide-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.cx-guide-rows {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.cx-guide-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text);
+}
+
+.cx-guide-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 46%, var(--hairline));
+  background: var(--surface-elevated);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--accent-bright, var(--accent));
+}
+
+.cx-guide-tag.is-use {
+  border-color: color-mix(in srgb, var(--shard, var(--accent-2)) 48%, var(--hairline));
+  color: var(--shard, var(--accent-2));
+}
+
+@media (max-width: 820px) {
+  .cx-guide-rows {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}
+
 .cx-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2202,6 +2299,7 @@ export class CodexModal {
   private readonly msFillEl: HTMLElement;
   private readonly tabsEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
+  private readonly guideBarEl: HTMLElement;
   private readonly gridEl: HTMLElement;
   private readonly footerBonusEl: HTMLElement;
   private readonly footerRightEl: HTMLElement;
@@ -2303,12 +2401,15 @@ export class CodexModal {
     this.tabsEl.setAttribute('role', 'tablist');
     this.tabsEl.setAttribute('aria-label', '图鉴分类');
 
-    // Scrollable Body + Grid
+    // Scrollable Body + Category Guide Strip + Grid
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'cx-body';
+    this.guideBarEl = document.createElement('div');
+    this.guideBarEl.className = 'cx-guide-bar';
+    this.guideBarEl.setAttribute('aria-label', '本分类获取途径与玩法说明');
     this.gridEl = document.createElement('div');
     this.gridEl.className = 'cx-grid';
-    this.bodyEl.appendChild(this.gridEl);
+    this.bodyEl.append(this.guideBarEl, this.gridEl);
 
     // Footer
     const footer = document.createElement('div');
@@ -2387,8 +2488,45 @@ export class CodexModal {
 
     this.renderMilestones(progress);
     this.renderTabs(progress);
+    this.renderCategoryGuide();
     this.renderGrid();
     this.renderFooter(progress);
+  }
+
+  private renderCategoryGuide(): void {
+    const tabDef = TAB_DEFS.find((t) => t.id === this.activeTab) ?? TAB_DEFS[0];
+    const guide = getCodexCategoryGuide(tabDef.categoryId);
+
+    this.guideBarEl.textContent = '';
+    this.guideBarEl.dataset.tab = this.activeTab;
+
+    const iconBox = document.createElement('div');
+    iconBox.className = 'cx-guide-icon';
+    iconBox.appendChild(createIconElement(tabDef.icon));
+
+    const rows = document.createElement('div');
+    rows.className = 'cx-guide-rows';
+
+    const getItem = document.createElement('div');
+    getItem.className = 'cx-guide-item';
+    const getTag = document.createElement('span');
+    getTag.className = 'cx-guide-tag';
+    getTag.textContent = '获取途径';
+    const getText = document.createElement('span');
+    getText.textContent = guide.whereToGet;
+    getItem.append(getTag, getText);
+
+    const useItem = document.createElement('div');
+    useItem.className = 'cx-guide-item';
+    const useTag = document.createElement('span');
+    useTag.className = 'cx-guide-tag is-use';
+    useTag.textContent = '玩法说明';
+    const useText = document.createElement('span');
+    useText.textContent = guide.howToUse;
+    useItem.append(useTag, useText);
+
+    rows.append(getItem, useItem);
+    this.guideBarEl.append(iconBox, rows);
   }
 
   private renderMilestones(progress: CodexProgress): void {

@@ -5,12 +5,15 @@ import { CAMPAIGN_FINAL_WAVE } from './config/bosses.ts';
 import {
   type ChallengeId,
   computeChallengeModifiers,
+  getDailyTrialHullId,
   getHullDef,
   getWeaponModDef,
   type HullId,
+  isHullPlayable,
   loadActiveChallenges,
   loadSelectedHull,
   loadUnlockedHulls,
+  saveSelectedHull,
   syncMilestoneUnlockedHulls,
   type WeaponModId,
 } from './config/challenges.ts';
@@ -27,6 +30,11 @@ import {
   getWeaponEvolutionDef,
 } from './config/evolutions.ts';
 import type { MetaUpgradeId } from './config/metaUpgrades.ts';
+import {
+  formatMissionProgress,
+  getMissionDef,
+  type MissionId,
+} from './config/missions.ts';
 import {
   buildDailyConfig,
   type GameModeId,
@@ -113,6 +121,14 @@ import {
   saveMeta,
 } from './storage/meta.ts';
 import {
+  applyRunProgressToMissions,
+  claimMissionReward,
+  countClaimableMissions,
+  loadMissionState,
+  type MissionProgressDelta,
+  type MissionStoreState,
+} from './storage/missions.ts';
+import {
   commitRunStats,
   loadRecords,
   saveRecords,
@@ -137,6 +153,7 @@ import {
 import { CodexModal } from './ui/codexModal.ts';
 import { EncounterModal, type EncounterView } from './ui/encounterModal.ts';
 import { EvolutionModal } from './ui/evolutionModal.ts';
+import { GuideModal, type GuideTabId } from './ui/guideModal.ts';
 import {
   formatNumber,
   formatTime,
@@ -167,6 +184,14 @@ import {
   toggleFullscreen,
 } from './utils/fullscreen.ts';
 
+type SimV3Extensions = GameSimulation & {
+  onContextualTip?: ((tipId: string, headline: string, actionHint: string) => void) | null;
+  runSlipstreamsPassed?: number;
+  runEncountersCompleted?: number;
+  runShopRelicsBought?: number;
+  runOverdriveActivations?: number;
+};
+
 function main(): void {
   hydrateStaticIcons();
 
@@ -179,6 +204,11 @@ function main(): void {
   let achievementState: AchievementStoreState = loadAchievementState();
   let loadoutPrefs = loadLoadoutPrefs();
   let masteryState: MasteryStoreState = loadMasteryState();
+  let missionState: MissionStoreState = loadMissionState();
+
+  function getBestChainRecord(): number {
+    return Math.max(records.bestChain, achievementState.stats.bestChain ?? 0);
+  }
 
   let themeIndex = records.themeIndex;
   let currentTheme = THEMES[themeIndex] ?? THEMES[0];
@@ -191,6 +221,7 @@ function main(): void {
     bestKills: metaState.bestKills,
     bestWave: metaState.bestWave,
     bestBosses: metaState.bestBosses,
+    bestChain: getBestChainRecord(),
   });
 
   let selectedHull: HullId = loadSelectedHull();
@@ -271,8 +302,41 @@ function main(): void {
 
   const challengeModal = new ChallengeModal();
 
+  let syncMissionUiRef = (): void => {};
+  let openChallengeModalRef = (): void => {};
+
+  const guideModal = new GuideModal({
+    onClaimMission: (missionId: MissionId) => {
+      audio.unlock();
+      const res = claimMissionReward(missionId);
+      if (!res.ok) return;
+      missionState = res.state;
+      applyEarnedMetaShards(res.shardsReward);
+      audio.playAchievement();
+      showToast(`悬赏领奖成功：+${formatNumber(res.shardsReward)} 潮晶已入账！`);
+      syncMissionUiRef();
+    },
+    onOpenLoadout: () => {
+      guideModal.close();
+      if (sim.mode === 'title') {
+        openChallengeModalRef();
+      } else {
+        showToast('返回首页后，在【出击配置】可更换战舰或免费试飞今日轮换机体');
+      }
+    },
+    onClose: () => {
+      if (autoPausedByModal && sim.mode === 'paused') {
+        autoPausedByModal = false;
+        sim.mode = 'playing';
+      }
+      syncOverlaysRef();
+    },
+  });
+
   // Intermission Relic Pick & Astral Shop / Forge Modals
   let currentShopCurseOffers: CurseId[] = [];
+  let localRunShopRelicsBought = 0;
+  let localRunEncountersCompleted = 0;
 
   function buildShopSnapshot(): ShopModalSnapshot {
     const relicOffers: ShopOfferView[] = sim.shopRelicOffers.map((r) => ({
@@ -339,6 +403,7 @@ function main(): void {
       audio.unlock();
       const ok = sim.buyShopRelic(relicId);
       if (ok) {
+        localRunShopRelicsBought += 1;
         handleRelicDiscovered(relicId);
         shopModal.update(buildShopSnapshot());
         evaluateProgressRewards(false, false);
@@ -438,6 +503,9 @@ function main(): void {
       audio.unlock();
       const encId = sim.pendingEncounterId;
       const outcome = sim.resolveEncounterChoice(choiceIndex);
+      if (outcome.ok) {
+        localRunEncountersCompleted += 1;
+      }
       if (outcome.summary.trim().length > 0) {
         showToast(outcome.summary.trim());
       } else if (encId) {
@@ -644,6 +712,7 @@ function main(): void {
       isConfirmOpen() ||
       settingsModal.isOpen() ||
       codexModal.isOpen() ||
+      guideModal.isOpen() ||
       archiveModal.isOpen() ||
       challengeModal.isOpen() ||
       leaderboardModal.isOpen() ||
@@ -721,6 +790,8 @@ function main(): void {
 
   // ==================== Title Hub DOM Refs & Synchronizers ====================
   const versionBadge = document.getElementById('version-badge')!;
+  const btnOpenGuide = document.getElementById('btn-open-guide');
+  const btnGuideBadge = document.getElementById('btn-guide-badge');
   const btnCodexBadge = document.getElementById('btn-codex-badge')!;
   const btnArchiveBadge = document.getElementById('btn-archive-badge')!;
   const btnChallengeLabel = document.getElementById('btn-challenge-label')!;
@@ -730,10 +801,17 @@ function main(): void {
   const titleLoadoutPlate = document.getElementById('title-loadout-plate')!;
   const titleHullEmblem = document.getElementById('title-hull-emblem')!;
   const titleHullName = document.getElementById('title-hull-name')!;
+  const titleHullTrialEl = document.getElementById('title-hull-trial');
   const titleHullMasteryEl = document.getElementById('title-hull-mastery');
   const titleWeaponModEl = document.getElementById('title-weapon-mod')!;
   const titleChallengeTag = document.getElementById('title-challenge-tag')!;
   const titleChallengeSummary = document.getElementById('title-challenge-summary')!;
+  const titleMissionStrip = document.getElementById('title-mission-strip');
+  const titleMissionTag = document.getElementById('title-mission-tag');
+  const titleMissionName = document.getElementById('title-mission-name');
+  const titleMissionReward = document.getElementById('title-mission-reward');
+  const titleMissionFill = document.getElementById('title-mission-fill');
+  const titleMissionProg = document.getElementById('title-mission-prog');
   const titleModeSwitcher = document.getElementById('title-mode-switcher')!;
   const titleModeDesc = document.getElementById('title-mode-desc')!;
   const titleModeMult = document.getElementById('title-mode-mult')!;
@@ -742,6 +820,9 @@ function main(): void {
   const titleDailyStatus = document.getElementById('title-daily-status')!;
   const titleDailyLoadout = document.getElementById('title-daily-loadout')!;
   const themeMatrixEl = document.getElementById('title-theme-matrix')!;
+  const endMissionBanner = document.getElementById('end-mission-banner');
+  const endMissionText = document.getElementById('end-mission-text');
+  const endShardsTotalEl = document.getElementById('end-shards-total');
 
   versionBadge.textContent = `[v${APP_VERSION}]`;
 
@@ -770,6 +851,94 @@ function main(): void {
     btnArchiveBadge.textContent = `${unlockedCount}/${ACHIEVEMENT_DEFS.length}`;
   }
 
+  function syncEndMissionBanner(): void {
+    if (!endMissionBanner || !endMissionText) return;
+    let claimableCount = 0;
+    let totalShards = 0;
+    for (let i = 0; i < missionState.active.length; i++) {
+      const slot = missionState.active[i];
+      const def = getMissionDef(slot.id);
+      if (slot.completed || slot.progress >= def.target) {
+        claimableCount++;
+        totalShards += def.rewardShards;
+      }
+    }
+    if (claimableCount > 0) {
+      endMissionBanner.classList.remove('hidden');
+      endMissionText.textContent =
+        claimableCount === 1
+          ? `星港悬赏已完成，前往领取 +${formatNumber(totalShards)} 潮晶！`
+          : `${claimableCount} 项星港悬赏已完成，前往领取 +${formatNumber(totalShards)} 潮晶！`;
+    } else {
+      endMissionBanner.classList.add('hidden');
+    }
+    if (endShardsTotalEl) {
+      endShardsTotalEl.textContent = formatNumber(metaState.shards);
+    }
+  }
+
+  function syncMissionUi(): void {
+    const claimable = countClaimableMissions(missionState);
+    if (btnOpenGuide) {
+      btnOpenGuide.classList.toggle('has-claimable', claimable > 0);
+    }
+    if (btnGuideBadge) {
+      btnGuideBadge.classList.toggle('hidden', claimable <= 0);
+      if (claimable > 0) {
+        btnGuideBadge.textContent = `可领 ${claimable}`;
+      }
+    }
+
+    if (titleMissionStrip && missionState.active.length > 0) {
+      let featured = missionState.active[0];
+      let bestScore = -1;
+      for (let i = 0; i < missionState.active.length; i++) {
+        const slot = missionState.active[i];
+        const def = getMissionDef(slot.id);
+        const ready = slot.completed || slot.progress >= def.target;
+        const score = ready ? 2 + (10 - i) * 0.01 : slot.progress / Math.max(1, def.target);
+        if (score > bestScore) {
+          bestScore = score;
+          featured = slot;
+        }
+      }
+      const def = getMissionDef(featured.id);
+      const isReady = featured.completed || featured.progress >= def.target;
+      const pct = Math.max(
+        0,
+        Math.min(100, Math.round((featured.progress / Math.max(1, def.target)) * 100)),
+      );
+      titleMissionStrip.classList.toggle('is-claimable', isReady);
+      if (titleMissionTag) {
+        titleMissionTag.textContent = isReady
+          ? claimable > 1
+            ? `可领 ${claimable} 项`
+            : '点击领奖'
+          : '星港悬赏';
+      }
+      if (titleMissionName) {
+        titleMissionName.textContent = def.name;
+      }
+      if (titleMissionReward) {
+        titleMissionReward.textContent = `+${formatNumber(def.rewardShards)} 潮晶`;
+      }
+      if (titleMissionFill) {
+        titleMissionFill.style.width = `${pct}%`;
+      }
+      if (titleMissionProg) {
+        titleMissionProg.textContent = isReady
+          ? '已完成 · 直达领奖'
+          : formatMissionProgress(def, featured.progress);
+      }
+    }
+
+    if (guideModal.isOpen()) {
+      guideModal.update(missionState, metaState.shards);
+    }
+    syncEndMissionBanner();
+  }
+  syncMissionUiRef = syncMissionUi;
+
   function syncChallengeAndLoadoutUi(): void {
     const isDaily = selectedMode === 'daily';
     const modeDef = getGameModeDef(selectedMode);
@@ -790,9 +959,15 @@ function main(): void {
     const isMaster = masteryLv >= HULL_MASTERY_MAX_LEVEL;
 
     // Current Sortie Nameplate
+    const unlockedHulls = loadUnlockedHulls();
+    const isTrialActive =
+      !isDaily && !unlockedHulls.includes(displayHullId) && displayHullId === getDailyTrialHullId();
     titleHullEmblem.textContent = '';
     titleHullEmblem.appendChild(buildHullEmblemSvg(hull));
     titleHullName.textContent = isDaily ? `${hull.name} [每日指定]` : hull.name;
+    if (titleHullTrialEl) {
+      titleHullTrialEl.classList.toggle('hidden', !isTrialActive);
+    }
     if (titleHullMasteryEl) {
       titleHullMasteryEl.textContent = isMaster ? '★ 宗师 Lv.10' : `Lv.${masteryLv}`;
       titleHullMasteryEl.classList.toggle('is-master', isMaster);
@@ -1008,6 +1183,7 @@ function main(): void {
       metaHub.isMetaModalOpen() ||
       leaderboardModal.isOpen() ||
       codexModal.isOpen() ||
+      guideModal.isOpen() ||
       archiveModal.isOpen() ||
       settingsModal.isOpen() ||
       challengeModal.isOpen() ||
@@ -1099,6 +1275,7 @@ function main(): void {
     const hidePauseForSubModal =
       settingsModal.isOpen() ||
       codexModal.isOpen() ||
+      guideModal.isOpen() ||
       archiveModal.isOpen() ||
       tacticalModal.isOpen();
     overlayTitle.classList.toggle('hidden', m !== 'title');
@@ -1139,6 +1316,21 @@ function main(): void {
     abyssBossHighRiskKills: 0,
   };
 
+  let missionSubmittedAdd = {
+    beaconsCaptured: 0,
+    polarityAbsorbs: 0,
+    bossesDefeated: 0,
+    riftsDestroyed: 0,
+    slipstreamsPassed: 0,
+    weaponEvolutions: 0,
+    fusionsUnlocked: 0,
+    encountersCompleted: 0,
+    elitesKilled: 0,
+    shopRelicsBought: 0,
+    overdriveActivations: 0,
+    hullSubmitted: false,
+  };
+
   function resetSubmittedRunAdd(): void {
     runSubmittedAdd = {
       totalRuns: 0,
@@ -1157,6 +1349,20 @@ function main(): void {
       curseClearCount: 0,
       abyssBossHighRiskKills: 0,
     };
+    missionSubmittedAdd = {
+      beaconsCaptured: 0,
+      polarityAbsorbs: 0,
+      bossesDefeated: 0,
+      riftsDestroyed: 0,
+      slipstreamsPassed: 0,
+      weaponEvolutions: 0,
+      fusionsUnlocked: 0,
+      encountersCompleted: 0,
+      elitesKilled: 0,
+      shopRelicsBought: 0,
+      overdriveActivations: 0,
+      hullSubmitted: false,
+    };
   }
 
   function applyEarnedMetaShards(amount: number): void {
@@ -1167,6 +1373,83 @@ function main(): void {
     if (metaHub.isMetaModalOpen()) {
       metaHub.refreshMetaModal(metaState);
     }
+    if (!overlayEnd.classList.contains('hidden')) {
+      metaHub.syncEndSettlement(metaState, lastEndShardsEarned);
+    } else if (endShardsTotalEl) {
+      endShardsTotalEl.textContent = formatNumber(metaState.shards);
+    }
+  }
+
+  function syncRunMissionsProgress(): void {
+    if (getGameModeDef(sim.activeMode).rules.isSandbox) return;
+    const ext = sim.getExtendedHudState();
+    const rs = ext.runStats;
+    const simExt = sim as SimV3Extensions;
+
+    const curBeacons = Math.max(sim.runBeaconsCaptured, rs.beaconsCaptured);
+    const curPolarity = sim.polarityAbsorbCount;
+    const curBosses = Math.max(sim.bossesDefeated, rs.bossesDefeated);
+    const curRifts = Math.max(sim.runRiftsDestroyed, rs.riftsDestroyed);
+    const curSlipstreams = simExt.runSlipstreamsPassed ?? 0;
+    const curWeaponEvos = sim.ownedEvolutions.length;
+    const curFusions = Math.max(sim.runFusionsUnlocked, rs.fusionsUnlocked);
+    const curEncounters = Math.max(simExt.runEncountersCompleted ?? 0, localRunEncountersCompleted);
+    const curElites = Math.max(sim.runElitesKilled, rs.elitesKilled);
+    const curShopRelics = Math.max(simExt.runShopRelicsBought ?? 0, localRunShopRelicsBought);
+    const curOverdrives = Math.max(simExt.runOverdriveActivations ?? 0, rs.overdriveActivations);
+
+    const dBeacons = Math.max(0, curBeacons - missionSubmittedAdd.beaconsCaptured);
+    const dPolarity = Math.max(0, curPolarity - missionSubmittedAdd.polarityAbsorbs);
+    const dBosses = Math.max(0, curBosses - missionSubmittedAdd.bossesDefeated);
+    const dRifts = Math.max(0, curRifts - missionSubmittedAdd.riftsDestroyed);
+    const dSlipstreams = Math.max(0, curSlipstreams - missionSubmittedAdd.slipstreamsPassed);
+    const dWeaponEvos = Math.max(0, curWeaponEvos - missionSubmittedAdd.weaponEvolutions);
+    const dFusions = Math.max(0, curFusions - missionSubmittedAdd.fusionsUnlocked);
+    const dEncounters = Math.max(0, curEncounters - missionSubmittedAdd.encountersCompleted);
+    const dElites = Math.max(0, curElites - missionSubmittedAdd.elitesKilled);
+    const dShopRelics = Math.max(0, curShopRelics - missionSubmittedAdd.shopRelicsBought);
+    const dOverdrives = Math.max(0, curOverdrives - missionSubmittedAdd.overdriveActivations);
+
+    missionSubmittedAdd.beaconsCaptured += dBeacons;
+    missionSubmittedAdd.polarityAbsorbs += dPolarity;
+    missionSubmittedAdd.bossesDefeated += dBosses;
+    missionSubmittedAdd.riftsDestroyed += dRifts;
+    missionSubmittedAdd.slipstreamsPassed += dSlipstreams;
+    missionSubmittedAdd.weaponEvolutions += dWeaponEvos;
+    missionSubmittedAdd.fusionsUnlocked += dFusions;
+    missionSubmittedAdd.encountersCompleted += dEncounters;
+    missionSubmittedAdd.elitesKilled += dElites;
+    missionSubmittedAdd.shopRelicsBought += dShopRelics;
+    missionSubmittedAdd.overdriveActivations += dOverdrives;
+
+    const delta: MissionProgressDelta = {
+      beaconsCaptured: dBeacons,
+      polarityAbsorbs: dPolarity,
+      bossesDefeated: dBosses,
+      riftsDestroyed: dRifts,
+      slipstreamsPassed: dSlipstreams,
+      weaponEvolutions: dWeaponEvos,
+      fusionsUnlocked: dFusions,
+      encountersCompleted: dEncounters,
+      hullIdUsed: missionSubmittedAdd.hullSubmitted ? undefined : sim.selectedHullId,
+      grazesInRun: Math.max(sim.grazeCount, rs.grazes),
+      elitesKilled: dElites,
+      maxSynergyTierReached: rs.maxSynergyTierReached,
+      shopRelicsBought: dShopRelics,
+      waveReached: sim.wave,
+      overdriveActivations: dOverdrives,
+    };
+    missionSubmittedAdd.hullSubmitted = true;
+
+    const res = applyRunProgressToMissions(delta);
+    missionState = res.state;
+    if (res.newlyCompleted.length > 0) {
+      const rewardSum = res.newlyCompleted.reduce((acc, m) => acc + m.rewardShards, 0);
+      const names = res.newlyCompleted.map((m) => `「${m.name}」`).join('、');
+      audio.playAchievement();
+      showToast(`星港悬赏已完成：${names} · 前往手册领取 +${formatNumber(rewardSum)} 潮晶！`);
+    }
+    syncMissionUi();
   }
 
   function evaluateProgressRewards(isRunEnd: boolean, won: boolean): void {
@@ -1338,6 +1621,7 @@ function main(): void {
   let activeRunClaimedShards = 0;
   let activeRunClaimedBonusShards = 0;
   let activeRunClaimedMasteryXp = 0;
+  let lastEndShardsEarned = 0;
   let activeRunId = createRunId();
   let lastSettledEntry: LeaderboardRunEntry | null = null;
   let lastMasteryResult: GrantHullMasteryXpResult | null = null;
@@ -1443,6 +1727,7 @@ function main(): void {
       bestKills: metaState.bestKills,
       bestWave: metaState.bestWave,
       bestBosses: metaState.bestBosses,
+      bestChain: getBestChainRecord(),
     });
     if (syncedHulls.newlyUnlocked.length > 0) {
       const names = syncedHulls.newlyUnlocked.map((id) => getHullDef(id).name).join('、');
@@ -1457,6 +1742,7 @@ function main(): void {
     if (modeRules.countsForAchievements) {
       evaluateProgressRewards(true, won);
     }
+    syncRunMissionsProgress();
     flushCodex();
     metaHub.syncTitleHub(metaState);
     syncCodexTitleBadge();
@@ -1475,6 +1761,7 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    guideModal.close();
     archiveModal.close();
     settingsModal.close();
     challengeModal.close();
@@ -1485,6 +1772,8 @@ function main(): void {
     evolutionModal.close();
     tacticalModal.close();
     currentShopCurseOffers = [];
+    localRunShopRelicsBought = 0;
+    localRunEncountersCompleted = 0;
     banishModeActive = false;
     autoPausedByModal = false;
     autoPausedByTactical = false;
@@ -1496,6 +1785,15 @@ function main(): void {
     lastSettledEntry = null;
     lastMasteryResult = null;
     hud.reset();
+
+    if (selectedMode !== 'daily') {
+      const unlockedNow = loadUnlockedHulls();
+      if (!isHullPlayable(selectedHull, unlockedNow, getDailyTrialHullId())) {
+        selectedHull = 'prism01';
+        saveSelectedHull('prism01');
+        syncChallengeAndLoadoutUi();
+      }
+    }
 
     masteryState = loadMasteryState();
     const bonuses = computeMetaBonuses(metaState);
@@ -1539,10 +1837,28 @@ function main(): void {
   }
 
   // ==================== Modal Openers ====================
+  function openGuideModal(initialTab?: GuideTabId): void {
+    audio.unlock();
+    metaHub.closeMetaModal();
+    leaderboardModal.close();
+    codexModal.close();
+    archiveModal.close();
+    settingsModal.close();
+    challengeModal.close();
+    if (sim.mode === 'playing') {
+      autoPausedByModal = true;
+      sim.mode = 'paused';
+    }
+    missionState = loadMissionState();
+    guideModal.open(missionState, metaState.shards, initialTab);
+    syncOverlays();
+  }
+
   function openCodexModal(): void {
     audio.unlock();
     metaHub.closeMetaModal();
     leaderboardModal.close();
+    guideModal.close();
     archiveModal.close();
     settingsModal.close();
     challengeModal.close();
@@ -1559,6 +1875,7 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    guideModal.close();
     settingsModal.close();
     challengeModal.close();
     achievementState = loadAchievementState();
@@ -1571,6 +1888,7 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    guideModal.close();
     archiveModal.close();
     challengeModal.close();
     if (sim.mode === 'playing') {
@@ -1602,16 +1920,20 @@ function main(): void {
     metaHub.closeMetaModal();
     leaderboardModal.close();
     codexModal.close();
+    guideModal.close();
     archiveModal.close();
     settingsModal.close();
 
+    const bestChain = getBestChainRecord();
     const modalState: ChallengeModalState = {
       meta: metaState,
+      bestChain,
       progress: {
         totalKills: records.totalKills,
         bestKills: metaState.bestKills,
         bestWave: metaState.bestWave,
         bestBosses: metaState.bestBosses,
+        bestChain,
       },
       selectedHull,
       selectedWeaponMod,
@@ -1647,6 +1969,7 @@ function main(): void {
     });
     syncAudioMuffle();
   }
+  openChallengeModalRef = openChallengeModal;
 
   function openLeaderboardModal(focusId?: string | null): void {
     audio.unlock();
@@ -1666,6 +1989,7 @@ function main(): void {
     achievementState = loadAchievementState();
     loadoutPrefs = loadLoadoutPrefs();
     masteryState = loadMasteryState();
+    missionState = loadMissionState();
     selectedMode = loadoutPrefs.selectedMode;
     selectedWeaponMod = loadoutPrefs.selectedWeaponMod;
     selectedHull = loadSelectedHull();
@@ -1691,6 +2015,7 @@ function main(): void {
     syncCodexTitleBadge();
     syncArchiveTitleBadge();
     syncChallengeAndLoadoutUi();
+    syncMissionUi();
 
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
@@ -2004,7 +2329,9 @@ function main(): void {
   // ==================== End-of-Run Settlement Modal ====================
   function showEndModal(won: boolean): void {
     const shardsEarned = settleActiveRun(won);
+    lastEndShardsEarned = shardsEarned;
     metaHub.syncEndSettlement(metaState, shardsEarned);
+    syncEndMissionBanner();
 
     const modeDef = getGameModeDef(sim.activeMode);
     const isSandbox = modeDef.rules.isSandbox;
@@ -2278,6 +2605,9 @@ function main(): void {
   };
   sim.onRunEnded = showEndModal;
   sim.onBanner = (title, sub, variant) => hud.showBanner(title, sub, variant);
+  (sim as SimV3Extensions).onContextualTip = (tipId, headline, actionHint) => {
+    hud.showContextualTip(tipId, headline, actionHint);
+  };
   sim.onDistortion = (x, y, r, s) => renderer.triggerDistortion(x, y, r, s);
   sim.onSpaceRipple = (wx, wy, maxR, str, hue) => renderer.triggerSpaceRipple(wx, wy, maxR, str, hue);
   sim.onChroma = (amt) => renderer.triggerChroma(amt);
@@ -2326,6 +2656,12 @@ function main(): void {
   document.getElementById('btn-start')!.addEventListener('click', startRunWithMeta);
   titleLoadoutPlate.addEventListener('click', openChallengeModal);
   document.getElementById('btn-open-challenge')!.addEventListener('click', openChallengeModal);
+  btnOpenGuide?.addEventListener('click', () => openGuideModal());
+  titleMissionStrip?.addEventListener('click', () => openGuideModal('missions'));
+  document.getElementById('btn-pause-guide')?.addEventListener('click', () => openGuideModal());
+  document.getElementById('btn-end-claim-missions')?.addEventListener('click', () =>
+    openGuideModal('missions'),
+  );
   document.getElementById('btn-open-codex')!.addEventListener('click', openCodexModal);
   document.getElementById('btn-open-archive')!.addEventListener('click', openArchiveModal);
   document.getElementById('btn-open-settings')!.addEventListener('click', () => openSettingsModal('visual'));
@@ -2530,7 +2866,13 @@ function main(): void {
       return;
     }
 
-    if (codexModal.isOpen() || challengeModal.isOpen() || archiveModal.isOpen() || shopModal.isOpen()) {
+    if (
+      codexModal.isOpen() ||
+      guideModal.isOpen() ||
+      challengeModal.isOpen() ||
+      archiveModal.isOpen() ||
+      shopModal.isOpen()
+    ) {
       return;
     }
 
@@ -2603,6 +2945,19 @@ function main(): void {
       e.preventDefault();
       toggleMute();
       return;
+    }
+    if (code === 'KeyH') {
+      if (
+        sim.mode === 'title' ||
+        sim.mode === 'playing' ||
+        sim.mode === 'paused' ||
+        sim.mode === 'gameover' ||
+        sim.mode === 'victory'
+      ) {
+        e.preventDefault();
+        openGuideModal();
+        return;
+      }
     }
 
     if (sim.mode === 'levelup') {
@@ -2742,6 +3097,7 @@ function main(): void {
       isConfirmOpen() ||
       settingsModal.isOpen() ||
       codexModal.isOpen() ||
+      guideModal.isOpen() ||
       archiveModal.isOpen() ||
       challengeModal.isOpen() ||
       leaderboardModal.isOpen() ||
@@ -3016,6 +3372,7 @@ function main(): void {
   syncCodexTitleBadge();
   syncArchiveTitleBadge();
   syncChallengeAndLoadoutUi();
+  syncMissionUi();
   syncMuteLabels();
   syncAutoAimLabels();
   syncVisualIntensityLabels();

@@ -5,6 +5,7 @@ import {
   ChallengeModifiers,
   computeChallengeModifiers,
   formatHullMilestoneProgress,
+  getDailyTrialHullId,
   getHullDef,
   getWeaponModDef,
   HullId,
@@ -12,6 +13,7 @@ import {
   INTERCEPTOR_HULLS,
   InterceptorHullDef,
   isHullMilestoneMet,
+  isHullPlayable,
   isWeaponModId,
   loadActiveChallenges,
   loadSelectedHull,
@@ -46,6 +48,8 @@ export interface ChallengeModalState {
   readonly meta?: MetaState;
   /** Optional milestone progress override (defaults to `meta` fields). */
   readonly progress?: HullMilestoneProgress;
+  /** Optional best single-run chain record for `reaperV` milestone tracking. */
+  readonly bestChain?: number;
   /** Optional explicit unlocked hulls list (defaults to persisted storage). */
   readonly unlockedHulls?: readonly HullId[];
   /** Optional explicit selected hull (defaults to persisted storage). */
@@ -137,7 +141,7 @@ function describeArcWedgePath(
 }
 
 /**
- * Builds a 1:1 high-precision 3D faceted vector emblem SVG for any of the 7 Interceptor Hulls.
+ * Builds a 1:1 high-precision 3D faceted vector emblem SVG for any of the 11 Interceptor Hulls.
  * Exported for shared reuse in the Title Lobby nameplate, Loadout Modal, and Codex Modal.
  */
 export function buildHullEmblemSvg(hull: InterceptorHullDef): SVGSVGElement {
@@ -1147,6 +1151,529 @@ export function buildHullEmblemSvg(hull: InterceptorHullDef): SVGSVGElement {
       );
       break;
     }
+
+    case 'tempestR': {
+      // 1:1 TEMPEST-R Forward-Forked Twin-Rail Thunder Interceptor
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#193b5e'],
+        ['50%', '#10243d'],
+        ['100%', '#091426'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '0%', '100%', [
+        ['0%', '#fde047'],
+        ['45%', '#38bdf8'],
+        ['100%', '#0284c7'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['45%', '#fde047', '0.94'],
+        ['100%', '#38bdf8', '0'],
+      ]);
+
+      // Twin high-voltage plasma afterburners
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.62, s * 0.22],
+              [-1.12, s * 0.32],
+              [-0.62, s * 0.44],
+            ]),
+            fill: '#38bdf8',
+            'fill-opacity': '0.86',
+          }),
+        );
+      }
+
+      // Jagged gold-white arc lightning crackling between the forward twin-rail prongs
+      svg.appendChild(
+        mk('polyline', {
+          points: poly([
+            [0.86, -0.25],
+            [0.74, -0.11],
+            [0.82, 0.02],
+            [0.68, 0.13],
+            [0.86, 0.25],
+          ]),
+          fill: 'none',
+          stroke: '#fde047',
+          'stroke-width': '1.7',
+          'stroke-linejoin': 'miter',
+        }),
+      );
+      svg.appendChild(
+        mk('polyline', {
+          points: poly([
+            [0.54, -0.23],
+            [0.6, -0.04],
+            [0.5, 0.1],
+            [0.54, 0.23],
+          ]),
+          fill: 'none',
+          stroke: '#e0f2fe',
+          'stroke-width': '1.1',
+          'stroke-opacity': '0.88',
+        }),
+      );
+
+      // Forward-forked twin-rail storm chassis + swept stabilizer wings
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.34, 0],
+            [0.24, 0.2],
+            [1.0, 0.26],
+            [0.88, 0.44],
+            [0.26, 0.42],
+            [-0.14, 0.94],
+            [-0.58, 0.88],
+            [-0.44, 0.48],
+            [-0.86, 0.48],
+            [-0.64, 0.22],
+            [-0.78, 0],
+            [-0.64, -0.22],
+            [-0.86, -0.48],
+            [-0.44, -0.48],
+            [-0.58, -0.88],
+            [-0.14, -0.94],
+            [0.26, -0.42],
+            [0.88, -0.44],
+            [1.0, -0.26],
+            [0.24, -0.2],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.8',
+          'stroke-linejoin': 'miter',
+        }),
+      );
+
+      // 3D right bevel highlight facet
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.98, 0.27],
+            [0.86, 0.42],
+            [0.26, 0.4],
+            [-0.14, 0.91],
+            [-0.54, 0.85],
+            [-0.36, 0.42],
+          ]),
+          fill: '#38bdf8',
+          'fill-opacity': '0.2',
+        }),
+      );
+
+      // Rail conductor coil strips on both forward prongs
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('line', {
+            x1: (32 + s * 0.34 * scale).toFixed(1),
+            y1: (32 - 0.86 * scale).toFixed(1),
+            x2: (32 + s * 0.34 * scale).toFixed(1),
+            y2: (32 - 0.26 * scale).toFixed(1),
+            stroke: '#fde047',
+            'stroke-width': '1.6',
+            'stroke-linecap': 'square',
+          }),
+        );
+      }
+
+      // Central storm capacitor core
+      svg.appendChild(mk('circle', { cx: '32', cy: '33.5', r: '8', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.24, 0],
+            [-0.06, 0.22],
+            [-0.38, 0],
+            [-0.06, -0.22],
+          ]),
+          fill: '#38bdf8',
+          stroke: '#fef9c3',
+          'stroke-width': '1.0',
+        }),
+      );
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.1, 0],
+            [-0.06, 0.1],
+            [-0.22, 0],
+            [-0.06, -0.1],
+          ]),
+          fill: '#ffffff',
+        }),
+      );
+      break;
+    }
+
+    case 'bastionM': {
+      // 1:1 BASTION-M Heavy Octagonal Armored Twin-Wing Fortress
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#4a3d20'],
+        ['52%', '#292318'],
+        ['100%', '#151411'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '0%', '100%', [
+        ['0%', '#fef08a'],
+        ['48%', '#fbbf24'],
+        ['100%', '#34d399'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['45%', '#34d399', '0.94'],
+        ['100%', '#fbbf24', '0'],
+      ]);
+
+      // Broad heavy rear thruster bar
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [-0.78, -0.34],
+            [-1.08, -0.2],
+            [-1.08, 0.2],
+            [-0.78, 0.34],
+          ]),
+          fill: '#fbbf24',
+          'fill-opacity': '0.78',
+        }),
+      );
+
+      // Symmetrical deployable heavy bunker wings + octagonal citadel silhouette
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.84, 0.26],
+            [0.54, 0.56],
+            [0.64, 0.74],
+            [0.32, 0.98],
+            [-0.38, 0.98],
+            [-0.7, 0.74],
+            [-0.58, 0.52],
+            [-0.84, 0.32],
+            [-0.84, -0.32],
+            [-0.58, -0.52],
+            [-0.7, -0.74],
+            [-0.38, -0.98],
+            [0.32, -0.98],
+            [0.64, -0.74],
+            [0.54, -0.56],
+            [0.84, -0.26],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.9',
+          'stroke-linejoin': 'miter',
+        }),
+      );
+
+      // Armored right wing bevel & inner octagonal bastion bulkhead
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.62, 0.73],
+            [0.31, 0.95],
+            [-0.36, 0.95],
+            [-0.67, 0.73],
+            [-0.48, 0.52],
+            [0.48, 0.52],
+          ]),
+          fill: '#fbbf24',
+          'fill-opacity': '0.18',
+        }),
+      );
+
+      // 4 Quad-Turret Pylon Pods mounted on the twin fortress wings
+      for (const s of [-1, 1]) {
+        for (const px of [0.24, -0.3]) {
+          svg.appendChild(
+            mk('polygon', {
+              points: poly([
+                [px + 0.16, s * 0.76],
+                [px, s * 0.88],
+                [px - 0.16, s * 0.76],
+                [px, s * 0.64],
+              ]),
+              fill: '#1b2620',
+              stroke: '#34d399',
+              'stroke-width': '1.25',
+            }),
+          );
+          svg.appendChild(
+            mk('line', {
+              x1: (32 + s * 0.76 * scale).toFixed(1),
+              y1: (32 - (px + 0.14) * scale).toFixed(1),
+              x2: (32 + s * 0.76 * scale).toFixed(1),
+              y2: (32 - (px + 0.32) * scale).toFixed(1),
+              stroke: '#fef08a',
+              'stroke-width': '1.5',
+            }),
+          );
+        }
+      }
+
+      // Regenerating emerald-gold octagonal shield reactor core
+      svg.appendChild(mk('circle', { cx: '32', cy: '32', r: '9.5', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: '28,23.5 36,23.5 40.5,28 40.5,36 36,40.5 28,40.5 23.5,36 23.5,28',
+          fill: '#17261f',
+          stroke: '#34d399',
+          'stroke-width': '1.6',
+        }),
+      );
+      svg.appendChild(
+        mk('polygon', {
+          points: '32,27.2 36.8,32 32,36.8 27.2,32',
+          fill: '#fef08a',
+          stroke: '#ffffff',
+          'stroke-width': '0.8',
+        }),
+      );
+      break;
+    }
+
+    case 'mirageN': {
+      // 1:1 MIRAGE-N Split Butterfly Twin-Mirror Prism Frame
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#421a56'],
+        ['52%', '#24143e'],
+        ['100%', '#111830'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '100%', '100%', [
+        ['0%', '#38e8ff'],
+        ['50%', '#e879f9'],
+        ['100%', '#f472b6'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#ffffff', '1'],
+        ['42%', '#e879f9', '0.94'],
+        ['100%', '#38e8ff', '0'],
+      ]);
+
+      // Cross-refracting optical hard-light links to detached mirror wings
+      for (const s of [-1, 1]) {
+        svg.appendChild(
+          mk('line', {
+            x1: (32 + s * 0.24 * scale).toFixed(1),
+            y1: (32 - 0.12 * scale).toFixed(1),
+            x2: (32 + s * 0.54 * scale).toFixed(1),
+            y2: (32 - 0.34 * scale).toFixed(1),
+            stroke: '#38e8ff',
+            'stroke-width': '1.6',
+          }),
+        );
+        svg.appendChild(
+          mk('line', {
+            x1: (32 + s * 0.22 * scale).toFixed(1),
+            y1: (32 + 0.22 * scale).toFixed(1),
+            x2: (32 + s * 0.52 * scale).toFixed(1),
+            y2: (32 + 0.34 * scale).toFixed(1),
+            stroke: '#e879f9',
+            'stroke-width': '1.6',
+          }),
+        );
+      }
+
+      // Sleek twin-helix optical central needle fuselage
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [1.02, 0],
+            [0.36, 0.24],
+            [-0.1, 0.3],
+            [-0.92, 0.14],
+            [-0.72, 0],
+            [-0.92, -0.14],
+            [-0.1, -0.3],
+            [0.36, -0.24],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.75',
+          'stroke-linejoin': 'miter',
+        }),
+      );
+
+      // Detached butterfly double-mirror upper & lower folded wings on each side
+      for (const s of [-1, 1]) {
+        // Upper prism butterfly mirror plate
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [0.74, s * 0.42],
+              [0.44, s * 0.98],
+              [-0.02, s * 0.84],
+              [0.14, s * 0.4],
+            ]),
+            fill: `url(#${gid}-body)`,
+            stroke: s > 0 ? '#e879f9' : '#38e8ff',
+            'stroke-width': '1.65',
+            'stroke-linejoin': 'miter',
+          }),
+        );
+        // Reflective mirror sheen facet on upper wing
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [0.68, s * 0.46],
+              [0.42, s * 0.92],
+              [0.18, s * 0.58],
+            ]),
+            fill: s > 0 ? '#f0abfc' : '#67e8f9',
+            'fill-opacity': '0.26',
+          }),
+        );
+        // Lower swept mirror fin
+        svg.appendChild(
+          mk('polygon', {
+            points: poly([
+              [-0.1, s * 0.42],
+              [-0.22, s * 0.86],
+              [-0.86, s * 0.64],
+              [-0.56, s * 0.34],
+            ]),
+            fill: `url(#${gid}-body)`,
+            stroke: s > 0 ? '#38e8ff' : '#e879f9',
+            'stroke-width': '1.55',
+            'stroke-linejoin': 'miter',
+          }),
+        );
+      }
+
+      // Kaleidoscopic diamond optical lens core
+      svg.appendChild(mk('circle', { cx: '32', cy: '31', r: '7.5', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.32, 0],
+            [0.04, 0.18],
+            [-0.24, 0],
+            [0.04, -0.18],
+          ]),
+          fill: '#ffffff',
+          stroke: '#e879f9',
+          'stroke-width': '0.95',
+        }),
+      );
+      break;
+    }
+
+    case 'novaX': {
+      // 1:1 NOVA-X Eclipse Gravity-Ring Singularity Flagship
+      addLinGrad(`${gid}-body`, '0%', '0%', '100%', '100%', [
+        ['0%', '#3b155e'],
+        ['52%', '#1e0d36'],
+        ['100%', '#11061c'],
+      ]);
+      addLinGrad(`${gid}-trim`, '0%', '0%', '100%', '100%', [
+        ['0%', '#fde047'],
+        ['45%', '#ff5d8f'],
+        ['100%', '#a855f7'],
+      ]);
+      addRadGrad(`${gid}-core`, [
+        ['0%', '#05020a', '1'],
+        ['55%', '#19062b', '1'],
+        ['78%', '#ff5d8f', '0.98'],
+        ['92%', '#a855f7', '0.72'],
+        ['100%', '#a855f7', '0'],
+      ]);
+
+      // Outer segmented gravitational accretion ring (3 arcs framing the flagship)
+      for (let k = 0; k < 3; k++) {
+        const a0 = -Math.PI * 0.5 + (k * Math.PI * 2) / 3 + 0.22;
+        const a1 = a0 + (Math.PI * 2) / 3 - 0.44;
+        svg.appendChild(
+          mk('path', {
+            d: describeArcWedgePath(32, 33, 24.4, 21.0, a0, a1),
+            fill: `url(#${gid}-body)`,
+            stroke: `url(#${gid}-trim)`,
+            'stroke-width': '1.35',
+            'stroke-linejoin': 'miter',
+          }),
+        );
+      }
+
+      // Swept triple-pronged star-crown flagship hull cradling the eclipse core
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [1.04, 0],
+            [0.44, 0.2],
+            [0.72, 0.54],
+            [0.12, 0.78],
+            [-0.58, 0.88],
+            [-0.92, 0.54],
+            [-0.5, 0.3],
+            [-0.96, 0],
+            [-0.5, -0.3],
+            [-0.92, -0.54],
+            [-0.58, -0.88],
+            [0.12, -0.78],
+            [0.72, -0.54],
+            [0.44, -0.2],
+          ]),
+          fill: `url(#${gid}-body)`,
+          stroke: `url(#${gid}-trim)`,
+          'stroke-width': '1.85',
+          'stroke-linejoin': 'miter',
+        }),
+      );
+
+      // 3D crown bevel highlight facet
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [1.0, 0],
+            [0.44, 0.2],
+            [0.7, 0.52],
+            [0.12, 0.75],
+            [-0.54, 0.84],
+            [-0.36, 0.36],
+          ]),
+          fill: '#ff5d8f',
+          'fill-opacity': '0.18',
+        }),
+      );
+
+      // Blazing eclipse corona & obsidian event-horizon singularity core
+      svg.appendChild(mk('circle', { cx: '32', cy: '33', r: '11.8', fill: `url(#${gid}-core)` }));
+      svg.appendChild(
+        mk('circle', {
+          cx: '32',
+          cy: '33',
+          r: '7.6',
+          fill: '#06020d',
+          stroke: '#fde047',
+          'stroke-width': '1.5',
+        }),
+      );
+      svg.appendChild(
+        mk('circle', {
+          cx: '32',
+          cy: '33',
+          r: '10.4',
+          fill: 'none',
+          stroke: '#ff5d8f',
+          'stroke-width': '1.1',
+          'stroke-dasharray': '4 3',
+        }),
+      );
+      // Forward photon spear tip
+      svg.appendChild(
+        mk('polygon', {
+          points: poly([
+            [0.92, 0],
+            [0.66, 0.09],
+            [0.52, 0],
+            [0.66, -0.09],
+          ]),
+          fill: '#fde047',
+        }),
+      );
+      break;
+    }
   }
 
   return svg;
@@ -1473,6 +2000,54 @@ const CHALLENGE_MODAL_STYLES = `
   font-size: 10.5px;
   font-weight: 800;
   color: var(--accent-bright, var(--accent));
+}
+
+.ch-banner-loadout-trial {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--shard, var(--accent-2));
+  color: var(--ink-on-accent, #041016);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.ch-source-strip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 22px;
+  border-bottom: 1px solid var(--hairline, rgba(255, 255, 255, 0.12));
+  background: var(--surface-sunk, rgba(3, 11, 16, 0.94));
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ch-source-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-source-item svg {
+  width: 13px;
+  height: 13px;
+  color: var(--shard, var(--accent-2));
+}
+
+.ch-source-trial-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--shard, var(--accent-2)) 60%, var(--hairline));
+  background: color-mix(in srgb, var(--shard, var(--accent-2)) 12%, var(--surface-elevated));
+  color: var(--shard, var(--accent-2));
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .ch-banner-mods {
@@ -1885,6 +2460,86 @@ const CHALLENGE_MODAL_STYLES = `
 
 .ch-hull-card.locked.milestone-ready {
   border-left-color: var(--shard, var(--accent-bright));
+}
+
+.ch-hull-card.locked.milestone-ready {
+  border-left-color: var(--shard, var(--accent-bright));
+}
+
+.ch-hull-card.daily-trial {
+  cursor: pointer;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--shard, var(--accent-2)) 62%, var(--hairline));
+  border-left: 3px solid var(--shard, var(--accent-2));
+  background: color-mix(in srgb, var(--shard, var(--accent-2)) 7%, var(--surface-elevated));
+}
+
+.ch-hull-card.daily-trial:hover {
+  border-color: var(--shard, var(--accent-2));
+  transform: translateY(-1px);
+}
+
+.ch-hull-card.daily-trial.selected {
+  border-color: var(--shard, var(--accent-2));
+  background: color-mix(in srgb, var(--shard, var(--accent-2)) 14%, var(--surface-elevated));
+}
+
+.ch-hull-card.daily-trial .ch-bullet-list li,
+.ch-hull-card.daily-trial .ch-hull-od-desc {
+  color: var(--text);
+}
+
+.ch-hull-trial-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: var(--shard, var(--accent-2));
+  color: var(--ink-on-accent, #041016);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.ch-hull-unlock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ch-trial-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 2px;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  border: 1px solid var(--accent-bright, var(--accent));
+  background: var(--accent);
+  color: var(--ink-on-accent, #041016);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ch-trial-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ch-trial-btn:hover:not(:disabled) {
+  background: var(--accent-bright, var(--accent));
+}
+
+.ch-trial-btn.is-active {
+  border-color: var(--shard, var(--accent-2));
+  background: color-mix(in srgb, var(--shard, var(--accent-2)) 22%, var(--surface-sunk));
+  color: var(--shard, var(--accent-2));
+  cursor: default;
 }
 
 .ch-hull-top {
@@ -2839,6 +3494,7 @@ export class ChallengeModal {
   private readonly riskBadgeEl: HTMLElement;
   private readonly bannerLoadoutEl: HTMLElement;
   private readonly bannerModsEl: HTMLElement;
+  private readonly sourceTrialTagEl: HTMLElement;
   private readonly tabsEl: HTMLElement;
   private readonly hullSectionEl: HTMLElement;
   private readonly wmodComboEl: HTMLElement;
@@ -2859,6 +3515,7 @@ export class ChallengeModal {
   private shards = 0;
   private progress: HullMilestoneProgress | null = null;
   private unlockedHulls: HullId[] = loadUnlockedHulls();
+  private dailyTrialHullId: HullId = getDailyTrialHullId();
   private selectedHull: HullId = loadSelectedHull();
   private selectedWeaponMod: WeaponModId = loadSelectedWeaponMod();
   private activeChallenges: ChallengeId[] = loadActiveChallenges();
@@ -2972,6 +3629,21 @@ export class ChallengeModal {
 
     this.bannerEl.append(metricsRow, this.bannerModsEl);
 
+    // Compact 1-Line Shard Source & Daily Free Trial Notice Strip
+    const sourceStrip = document.createElement('div');
+    sourceStrip.className = 'ch-source-strip';
+
+    const sourceItem = document.createElement('span');
+    sourceItem.className = 'ch-source-item';
+    sourceItem.append(
+      createIconElement('shard'),
+      document.createTextNode('潮晶来源：每局结算 / 星港悬赏 / 成就与图鉴里程碑'),
+    );
+
+    this.sourceTrialTagEl = document.createElement('span');
+    this.sourceTrialTagEl.className = 'ch-source-trial-tag';
+    sourceStrip.append(sourceItem, this.sourceTrialTagEl);
+
     // Tabs Bar
     this.tabsEl = document.createElement('div');
     this.tabsEl.className = 'ch-tabs';
@@ -3026,7 +3698,7 @@ export class ChallengeModal {
     this.hullCountBadgeEl.className = 'ch-section-count';
     const hullSub = document.createElement('span');
     hullSub.className = 'ch-section-sub';
-    hullSub.textContent = '达成里程碑自动解锁，或消耗潮晶提前激活';
+    hullSub.textContent = '11 架差异化战舰 · 达成里程碑免费解锁、花潮晶购入或体验今日免费试飞';
     hullTitleGroup.append(hullTitle, this.hullCountBadgeEl, hullSub);
     hullHead.appendChild(hullTitleGroup);
 
@@ -3105,7 +3777,7 @@ export class ChallengeModal {
     footerActions.append(btnBack, btnConfirm);
     footer.append(this.footerSummaryEl, footerActions);
 
-    panel.append(header, this.bannerEl, this.tabsEl, this.bodyEl, footer);
+    panel.append(header, this.bannerEl, sourceStrip, this.tabsEl, this.bodyEl, footer);
     frame.appendChild(panel);
     this.overlay.appendChild(frame);
 
@@ -3174,19 +3846,30 @@ export class ChallengeModal {
   }
 
   private applyState(state: ChallengeModalState, syncStorage: boolean): void {
+    this.dailyTrialHullId = getDailyTrialHullId();
+
     if (state.meta) {
       this.shards = state.shards ?? state.meta.shards;
-      this.progress = state.progress ?? {
+      const baseProg: HullMilestoneProgress = state.progress ?? {
         bestKills: state.meta.bestKills,
         bestWave: state.meta.bestWave,
         bestBosses: state.meta.bestBosses,
       };
+      this.progress =
+        state.bestChain !== undefined && baseProg.bestChain === undefined
+          ? { ...baseProg, bestChain: state.bestChain }
+          : baseProg;
     } else {
       if (state.shards !== undefined) {
         this.shards = Math.max(0, Math.floor(state.shards));
       }
       if (state.progress !== undefined) {
-        this.progress = state.progress;
+        this.progress =
+          state.bestChain !== undefined && state.progress.bestChain === undefined
+            ? { ...state.progress, bestChain: state.bestChain }
+            : state.progress;
+      } else if (state.bestChain !== undefined) {
+        this.progress = { ...(this.progress ?? {}), bestChain: state.bestChain };
       }
     }
 
@@ -3206,13 +3889,19 @@ export class ChallengeModal {
     }
 
     if (state.selectedHull !== undefined) {
-      this.selectedHull = this.unlockedHulls.includes(state.selectedHull)
+      this.selectedHull = isHullPlayable(
+        state.selectedHull,
+        this.unlockedHulls,
+        this.dailyTrialHullId,
+      )
         ? state.selectedHull
         : 'prism01';
       saveSelectedHull(this.selectedHull);
     } else if (syncStorage) {
       const loaded = loadSelectedHull();
-      this.selectedHull = this.unlockedHulls.includes(loaded) ? loaded : 'prism01';
+      this.selectedHull = isHullPlayable(loaded, this.unlockedHulls, this.dailyTrialHullId)
+        ? loaded
+        : 'prism01';
     }
 
     if (state.selectedWeaponMod !== undefined) {
@@ -3237,12 +3926,17 @@ export class ChallengeModal {
   }
 
   private selectHull(hullId: HullId): void {
-    if (!this.unlockedHulls.includes(hullId)) return;
+    if (!isHullPlayable(hullId, this.unlockedHulls, this.dailyTrialHullId)) return;
     if (this.selectedHull === hullId) return;
+    const isTrialPick = !this.unlockedHulls.includes(hullId) && hullId === this.dailyTrialHullId;
     this.selectedHull = hullId;
     saveSelectedHull(hullId);
     this.render();
     this.emitChange();
+    if (isTrialPick) {
+      const hull = getHullDef(hullId);
+      this.callbacks.onToast?.(`已切换今日免费试飞战舰「${hull.displayName}」（零潮晶免费出击）`);
+    }
   }
 
   private selectWeaponMod(modId: WeaponModId): void {
@@ -3316,6 +4010,11 @@ export class ChallengeModal {
     const weaponMod = getWeaponModDef(this.selectedWeaponMod);
 
     this.walletValueEl.textContent = formatInt(this.shards);
+    const trialDef = getHullDef(this.dailyTrialHullId);
+    const trialOwned = this.unlockedHulls.includes(this.dailyTrialHullId);
+    this.sourceTrialTagEl.textContent = trialOwned
+      ? `★ 今日轮换试飞：${trialDef.name}（已永久解锁）`
+      : `★ 今日免费试飞：${trialDef.name}（免解锁直接出击）`;
     this.renderBanner(mods, hull, weaponMod);
     this.renderTabs();
     this.renderWeaponModSection(hull, weaponMod);
@@ -3345,6 +4044,12 @@ export class ChallengeModal {
     modCode.className = 'ch-banner-loadout-code';
     modCode.textContent = `${hull.code} / ${weaponMod.code}`;
     this.bannerLoadoutEl.append(hullSpan, modCode);
+    if (!this.unlockedHulls.includes(hull.id) && hull.id === this.dailyTrialHullId) {
+      const trialChip = document.createElement('span');
+      trialChip.className = 'ch-banner-loadout-trial';
+      trialChip.textContent = '★ 试飞';
+      this.bannerLoadoutEl.appendChild(trialChip);
+    }
 
     this.bannerModsEl.textContent = '';
     const chips: string[] = [];
@@ -3498,7 +4203,9 @@ export class ChallengeModal {
 
     for (const hull of INTERCEPTOR_HULLS) {
       const isUnlocked = this.unlockedHulls.includes(hull.id);
-      const isSelected = isUnlocked && this.selectedHull === hull.id;
+      const isDailyTrial = !isUnlocked && hull.id === this.dailyTrialHullId;
+      const isPlayable = isHullPlayable(hull.id, this.unlockedHulls, this.dailyTrialHullId);
+      const isSelected = isPlayable && this.selectedHull === hull.id;
       const milestoneMet = !isUnlocked && isHullMilestoneMet(hull, this.progress);
       const masteryRec = masteryState.hulls[hull.id];
       const masteryProg = getHullMasteryProgress(masteryRec);
@@ -3507,11 +4214,11 @@ export class ChallengeModal {
 
       const card = document.createElement('div');
       card.className = `ch-hull-card${isUnlocked ? ' unlocked' : ' locked'}${
-        isSelected ? ' selected' : ''
-      }${milestoneMet ? ' milestone-ready' : ''}`;
+        isDailyTrial ? ' daily-trial' : ''
+      }${isSelected ? ' selected' : ''}${milestoneMet ? ' milestone-ready' : ''}`;
       card.setAttribute('data-hull-id', hull.id);
 
-      if (isUnlocked) {
+      if (isPlayable) {
         card.setAttribute('role', 'button');
         card.setAttribute('tabindex', '0');
         card.setAttribute('aria-pressed', String(isSelected));
@@ -3547,6 +4254,12 @@ export class ChallengeModal {
       roleEl.className = 'ch-hull-role-tag';
       roleEl.textContent = hull.roleTag;
       nameRow.append(nameEl, codeEl, roleEl);
+      if (isDailyTrial) {
+        const trialRibbon = document.createElement('span');
+        trialRibbon.className = 'ch-hull-trial-ribbon';
+        trialRibbon.textContent = '★ 今日免费试飞';
+        nameRow.appendChild(trialRibbon);
+      }
 
       const flavorEl = document.createElement('div');
       flavorEl.className = 'ch-hull-flavor';
@@ -3556,15 +4269,19 @@ export class ChallengeModal {
 
       const status = document.createElement('span');
       status.className = `ch-hull-status${
-        isSelected ? ' active' : milestoneMet ? ' ready' : ''
+        isSelected ? ' active' : isDailyTrial || milestoneMet ? ' ready' : ''
       }`;
       status.textContent = isSelected
-        ? '当前出击'
+        ? isDailyTrial
+          ? '试飞出击中'
+          : '当前出击'
         : isUnlocked
           ? '已解锁'
-          : milestoneMet
-            ? '可激活'
-            : '未解锁';
+          : isDailyTrial
+            ? '今日免费试飞'
+            : milestoneMet
+              ? '可激活'
+              : '未解锁';
 
       top.append(emblem, head, status);
 
@@ -3712,6 +4429,31 @@ export class ChallengeModal {
           ? `已达成里程碑（${hull.milestone?.label ?? ''}）`
           : formatHullMilestoneProgress(hull, this.progress);
 
+        const unlockActions = document.createElement('div');
+        unlockActions.className = 'ch-hull-unlock-actions';
+
+        if (isDailyTrial) {
+          const trialBtn = document.createElement('button');
+          trialBtn.type = 'button';
+          trialBtn.className = `ch-trial-btn${isSelected ? ' is-active' : ''}`;
+          trialBtn.append(
+            createIconElement('play'),
+            document.createTextNode(isSelected ? '已选试飞中' : '免费试飞出击'),
+          );
+          trialBtn.disabled = isSelected;
+          trialBtn.setAttribute(
+            'data-tip',
+            isSelected
+              ? '已选定本战舰作为今日免费试飞出击机体（不扣潮晶）'
+              : `免费试飞「${hull.name}」出击，不消耗任何潮晶`,
+          );
+          trialBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.selectHull(hull.id);
+          });
+          unlockActions.appendChild(trialBtn);
+        }
+
         const unlockBtn = document.createElement('button');
         unlockBtn.type = 'button';
         unlockBtn.className = `ch-unlock-btn${milestoneMet ? ' milestone-free' : ''}`;
@@ -3726,13 +4468,13 @@ export class ChallengeModal {
           unlockBtn.append(
             createIconElement('shard'),
             costSpan,
-            document.createTextNode('解锁'),
+            document.createTextNode(isDailyTrial ? '永久解锁' : '解锁'),
           );
           unlockBtn.disabled = !canAfford;
           unlockBtn.setAttribute(
             'data-tip',
             canAfford
-              ? `消耗 ${formatInt(hull.shardCost)} 潮晶立即解锁并装备「${hull.name}」`
+              ? `消耗 ${formatInt(hull.shardCost)} 潮晶立即永久解锁并装备「${hull.name}」`
               : `还差 ${formatInt(hull.shardCost - this.shards)} 潮晶，或达成「${hull.milestone?.label ?? ''}」解锁`,
           );
         }
@@ -3742,7 +4484,8 @@ export class ChallengeModal {
           this.handleUnlockHull(hull);
         });
 
-        unlockRow.append(milestoneEl, unlockBtn);
+        unlockActions.appendChild(unlockBtn);
+        unlockRow.append(milestoneEl, unlockActions);
         card.appendChild(unlockRow);
       }
 
@@ -3854,7 +4597,9 @@ export class ChallengeModal {
     const segHull = document.createElement('span');
     segHull.className = 'ch-footer-seg';
     const hullStrong = document.createElement('strong');
-    hullStrong.textContent = hull.displayName;
+    const isTrialSelected =
+      !this.unlockedHulls.includes(hull.id) && hull.id === this.dailyTrialHullId;
+    hullStrong.textContent = isTrialSelected ? `${hull.displayName} [今日免费试飞]` : hull.displayName;
     segHull.append(document.createTextNode('机体'), hullStrong);
 
     const sep1 = document.createElement('span');

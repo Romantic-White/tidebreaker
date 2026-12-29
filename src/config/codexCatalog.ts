@@ -207,8 +207,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '重甲壁垒',
     callsign: 'HEX BASTION',
     shapeTag: '六棱重甲',
-    unlockWave: 1,
-    unlockWaveLabel: '第 1 波起',
+    unlockWave: 2,
+    unlockWaveLabel: '第 2 波起',
     accentColor: '#ff9f43',
     summary: '高血量且抗击退，正面覆盖方向性 [护盾]（减伤 {30%}），同时加速邻近小型敌潮。',
     counterTip: '绕到侧后方打背，或用 [贯穿] 与 [破甲] 强拆正面护盾弧。',
@@ -218,8 +218,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '裂变母晶',
     callsign: 'SPLITTER MATRIX',
     shapeTag: '裂纹菱晶',
-    unlockWave: 1,
-    unlockWaveLabel: '第 1 波起',
+    unlockWave: 2,
+    unlockWaveLabel: '第 2 波起',
     accentColor: '#f472b6',
     summary: '被击破时膨胀并向四周 [分裂] 出 {4~5 只} 高速追踪的裂变碎屑围堵走位。',
     counterTip: '中远距提前击破，配合 [旋刃]、[电弧] 或 [冰环] 顺手收掉子体。',
@@ -240,8 +240,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '裂变碎屑',
     callsign: 'SHARD-MITE',
     shapeTag: '微型裂片',
-    unlockWave: 1,
-    unlockWaveLabel: '第 1 波起（分裂或孵化）',
+    unlockWave: 2,
+    unlockWaveLabel: '第 2 波起（分裂或孵化）',
     accentColor: '#fb7185',
     summary: '由裂变母晶 [分裂] 或裂巢八面孵出的小型高速单位，转向刁钻紧咬尾流。',
     counterTip: '别让残余碎屑成群贴背，靠 [旋刃] 或 [电弧] 顺手扫净。',
@@ -262,8 +262,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '隐翼幽楔',
     callsign: 'STEALTH KITE',
     shapeTag: '幽影风筝',
-    unlockWave: 3,
-    unlockWaveLabel: '第 3 波起',
+    unlockWave: 2,
+    unlockWaveLabel: '第 2 波起',
     accentColor: '#94b8ff',
     summary: '半透明 [隐身] 潜行贴近，进入 {6.8} 内显形并发动 {2.55 倍} 短距 [冲锋]。',
     counterTip: '留意边缘淡影，显形瞬间斜向 [冲刺]，或靠 [冰环] 与 [时停] 提前逼出。',
@@ -284,8 +284,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '圣盾五棱',
     callsign: 'AEGIS PENTAGON',
     shapeTag: '五棱圣盾',
-    unlockWave: 4,
-    unlockWaveLabel: '第 4 波起',
+    unlockWave: 2,
+    unlockWaveLabel: '第 2 波起',
     accentColor: '#62f2ff',
     summary: '向半径 {3.7} 内最多 {3 名} 友军拉出青色 [护盾] [连线]，令其承受伤害降低 {40%}。',
     counterTip: '顺着青色 [连线] 先拆五棱本体，击毁后整组减伤盾立刻失效。',
@@ -295,8 +295,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '棱晶布雷舰',
     callsign: 'PRISM MINELAYER',
     shapeTag: '菱翼母艇',
-    unlockWave: 4,
-    unlockWaveLabel: '第 4 波起',
+    unlockWave: 3,
+    unlockWaveLabel: '第 3 波起',
     accentColor: '#56f0fa',
     summary: '沿航路投设倒计时脉冲菱雷，超时或贴近引爆 [爆破] 并喷射 {6 向} 封路光弹。',
     counterTip: '绕开雷区优先拆母艇，母艇击毁会连带提前安全清雷。',
@@ -306,8 +306,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '涡轮星梭',
     callsign: 'SPIRAL CROSS',
     shapeTag: '四翼星轮',
-    unlockWave: 5,
-    unlockWaveLabel: '第 5 波起',
+    unlockWave: 4,
+    unlockWaveLabel: '第 4 波起',
     accentColor: '#ff9e3e',
     summary: '持续自转并沿四翼周期喷射交叉螺旋光弹，多只同场会迅速锁死中场。',
     counterTip: '顺弹幕旋转方向外绕拉扯，用自动索敌火力第一时间清掉。',
@@ -317,8 +317,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '相移跃迁体',
     callsign: 'PHASE BLINKER',
     shapeTag: '双环折跃体',
-    unlockWave: 5,
-    unlockWaveLabel: '第 5 波起',
+    unlockWave: 4,
+    unlockWaveLabel: '第 4 波起',
     accentColor: '#e06cff',
     summary: '放出折跃警示线锁定落点，瞬移切入侧翼后齐射三连高速短狙光弹。',
     counterTip: '看清落点警示线提前错开轴线，交 [冲刺] 避开三连狙立刻反打。',
@@ -328,8 +328,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '双星连体',
     callsign: 'TWIN ORBIT',
     shapeTag: '双星连体',
-    unlockWave: 6,
-    unlockWaveLabel: '第 6 波起',
+    unlockWave: 3,
+    unlockWaveLabel: '第 3 波起',
     accentColor: '#ff58d2',
     summary: '成对公转并在两体间拉出炽红高伤 [激光] [连线]，横扫中场压缩路线。',
     counterTip: '切忌硬穿激光绳，集火秒掉任意一只即可永久切断连线。',
@@ -339,8 +339,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '引力锚核',
     callsign: 'GRAV ANCHOR',
     shapeTag: '十二棱重力柱',
-    unlockWave: 6,
-    unlockWaveLabel: '第 6 波起',
+    unlockWave: 5,
+    unlockWaveLabel: '第 5 波起',
     accentColor: '#ffd248',
     summary: '展开半径 {5.4} 金色 [引力] 环拉拽战舰，并令圈内友军移速提升 {+22%}。',
     counterTip: '别在重力圈里硬扛，远程 [破甲] 速拆后还能靠斥力波弹开追兵。',
@@ -350,8 +350,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '裂巢八面',
     callsign: 'OCTO HIVE',
     shapeTag: '八棱母巢',
-    unlockWave: 7,
-    unlockWaveLabel: '第 7 波起',
+    unlockWave: 5,
+    unlockWaveLabel: '第 5 波起',
     accentColor: '#4ef5a4',
     summary: '高耐久八边形母巢，每隔 {4.2 ~ 5.6 秒} 孵出 {2~3 只} 高速微型追踪碎屑。',
     counterTip: '拖越久压力越滚越大，见母巢优先倾泻 [破甲]、[重炮] 或 [激光] 速拆。',
@@ -361,8 +361,8 @@ export const CODEX_ENEMIES: readonly CodexEnemyEntry[] = [
     name: '超新星信标',
     callsign: 'NOVA BEACON',
     shapeTag: '四芒聚能塔',
-    unlockWave: 7,
-    unlockWaveLabel: '第 7 波起',
+    unlockWave: 5,
+    unlockWaveLabel: '第 5 波起',
     accentColor: '#ffa848',
     summary: '远程定锚聚能，蓄满后向全图放射 {8 向} 旋转高能光波压制战场。',
     counterTip: '蓄力期集火打断不仅能免吃全图光波，还会掉落 {3 倍} 高额 [经验] 结晶。',
@@ -534,7 +534,7 @@ export const CODEX_FUSION_BY_ID: Readonly<Record<string, CodexFusionEntry>> = Ob
   CODEX_FUSIONS.map((f) => [f.id, f]),
 );
 
-/* ==================== 4 New Codex Categories: Relics (28), Curses (8), Hulls (7), Anomalies (8) ==================== */
+/* ==================== 4 Expanded Codex Categories: Relics (28), Curses (8), Hulls (11), Anomalies (8) ==================== */
 
 function buildRelicEntry(def: RelicDef): CodexRelicEntry {
   return {
@@ -625,7 +625,7 @@ export const CODEX_ANOMALY_BY_ID: Readonly<Record<AnomalyId, CodexAnomalyEntry>>
 
 /**
  * Total Codex Entries:
- * 17 enemies + 12 bosses + 44 upgrades + 16 fusions + 28 relics + 8 curses + 7 hulls + 8 anomalies = 140
+ * 17 enemies + 12 bosses + 44 upgrades + 16 fusions + 28 relics + 8 curses + 11 hulls + 8 anomalies = 144
  */
 export const CODEX_TOTAL_ENTRIES =
   CODEX_ENEMIES.length +
@@ -636,6 +636,56 @@ export const CODEX_TOTAL_ENTRIES =
   CODEX_CURSES.length +
   CODEX_HULLS.length +
   CODEX_ANOMALIES.length;
+
+/* ==================== Plain-Language Category Acquisition & Usage Guides ==================== */
+
+export interface CodexCategoryGuide {
+  readonly whereToGet: string;
+  readonly howToUse: string;
+}
+
+/**
+ * Direct plain-language guidance for each Codex category explaining where to obtain it
+ * and where/how it takes effect in runs.
+ */
+export const CODEX_CATEGORY_GUIDES: Record<CodexCategoryId, CodexCategoryGuide> = {
+  enemy: {
+    whereToGet: '推进战役或无尽波次自动遭遇（第 1~5 波陆续解锁全部 17 种几何敌机），首次遇见或击破即自动收录',
+    howToUse: '点开条目可看弱点与反制思路，遇到圣盾五棱、引力锚核、狙击手等高危怪优先转火先拆',
+  },
+  boss: {
+    whereToGet: '标准战役每 3 波（第 3/6/9/12/15 波）降临巨核首领，无尽深潜与【首领连战】可集齐全部 12 位',
+    howToUse: '提前看清护盾层数、转阶段节点与激光招式，预留终极过载与相位盾在破盾窗口集中爆发',
+  },
+  upgrade: {
+    whereToGet: '战区击杀敌机拾取经验升级时 3 选 1 获得，也可在首领后【星界补给站】升星强化',
+    howToUse: '同流派凑齐 2/4/6 阶自动激活羁绊加成；常规协议满级后可继续拿无限超频持续叠输出',
+  },
+  fusion: {
+    whereToGet: '把配方里的两项基础协议都升到满级（Lv.5）后，下次升级必出融合卡；也可在补给站【棱镜熔炉】花星尘碎屑直接定向铸造',
+    howToUse: '不占额外槽位，点亮后立刻产生质变联动火力，是突破第 12~15 波与高难协议的核心终局手段',
+  },
+  relic: {
+    whereToGet: '击败每 3 波首领必掉 3 选 1，或在首领后【星界补给站】花星尘碎屑购买，或选择【精英猎场】航道清波获得（无尽/首领连战开局也会附赠）',
+    howToUse: '入手后整局自动生效、不用手动按，叠加多件奇物能直接改写擦弹、暴击、护盾与连击机制',
+  },
+  curse: {
+    whereToGet: '在首领后补给站【禁忌祭坛】或【失落黑匣子信号】深空奇遇中主动签署',
+    howToUse: '签下立刻生效高额正面爆发与负面代价，适合构筑成型后以险换命，扛不住时可在【棱镜熔炉】花碎屑净化解除',
+  },
+  hull: {
+    whereToGet: '在主界面【机库与战备】达成对应局外里程碑免费解锁，或直接花潮晶提前购入；每天还提供 1 架免费轮换试飞战舰，出击 1 次即收录',
+    howToUse: '出击前在机库切换战舰，每架都有独立主炮、机身机制与专属终极过载，反复出击升熟练度还能解锁 Lv.1~10 永久加成',
+  },
+  anomaly: {
+    whereToGet: '进入常规波次时随机触发，启用【异象频发】挑战协议则每波必定出现，遭遇后自动收录',
+    howToUse: '开波看一眼顶部横幅顺势打（如借折光棱柱挡弹增伤、抢打金色秘宝巨晶或借磁暴快速蓄满过载）',
+  },
+};
+
+export function getCodexCategoryGuide(category: CodexCategoryId): CodexCategoryGuide {
+  return CODEX_CATEGORY_GUIDES[category];
+}
 
 /* ==================== Codex Collection Milestones (25% / 50% / 75% / 100%) ==================== */
 
@@ -768,6 +818,7 @@ export interface CodexCatalog {
   readonly anomalies: readonly CodexAnomalyEntry[];
   readonly totalEntries: number;
   readonly milestones: readonly CodexMilestoneDef[];
+  readonly categoryGuides: Readonly<Record<CodexCategoryId, CodexCategoryGuide>>;
 }
 
 export const CODEX_CATALOG: CodexCatalog = {
@@ -781,4 +832,5 @@ export const CODEX_CATALOG: CodexCatalog = {
   anomalies: CODEX_ANOMALIES,
   totalEntries: CODEX_TOTAL_ENTRIES,
   milestones: CODEX_MILESTONES,
+  categoryGuides: CODEX_CATEGORY_GUIDES,
 };

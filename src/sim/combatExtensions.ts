@@ -105,6 +105,11 @@ export interface RunAchievementDelta {
   beaconsCaptured: number;
   riftsDestroyed: number;
   dropPodsOpened: number;
+  slipstreamsPassed: number;
+  weaponEvolutionsCount: number;
+  encountersCompleted: number;
+  shopRelicsBought: number;
+  polarityAbsorbs: number;
   elitesKilled: number;
   fusionsUnlocked: number;
   maxSynergyTierReached: number;
@@ -153,6 +158,11 @@ export interface ExtendedHudState {
   stationaryChargeStacks: number;
   bossIntroActive: boolean;
   bossIntroProgress: number;
+  slipstreamsPassed: number;
+  weaponEvolutionsCount: number;
+  encountersCompleted: number;
+  shopRelicsBought: number;
+  overdriveActivations: number;
   runStats: Readonly<RunAchievementDelta>;
 }
 
@@ -164,6 +174,11 @@ export function createEmptyRunAchievementDelta(): RunAchievementDelta {
     beaconsCaptured: 0,
     riftsDestroyed: 0,
     dropPodsOpened: 0,
+    slipstreamsPassed: 0,
+    weaponEvolutionsCount: 0,
+    encountersCompleted: 0,
+    shopRelicsBought: 0,
+    polarityAbsorbs: 0,
     elitesKilled: 0,
     fusionsUnlocked: 0,
     maxSynergyTierReached: 0,
@@ -220,6 +235,11 @@ export function createEmptyExtendedHudState(
     stationaryChargeStacks: 0,
     bossIntroActive: false,
     bossIntroProgress: 0,
+    slipstreamsPassed: 0,
+    weaponEvolutionsCount: 0,
+    encountersCompleted: 0,
+    shopRelicsBought: 0,
+    overdriveActivations: 0,
     runStats,
   };
 }
@@ -333,7 +353,7 @@ export function spawnWaveArenaFeatures(
     const baselinePillars = wave >= 6 ? 2 : 1;
     const pillarHp = 220 + wave * 28;
     for (let k = 0; k < baselinePillars; k++) {
-      spawnSafeArenaFeature(pool, FEATURE_REFRACT_PILLAR, playerX, playerY, 240, 560, arenaRadius, 34, 52, pillarHp, rng);
+      spawnSafeArenaFeature(pool, FEATURE_REFRACT_PILLAR, playerX, playerY, 220, 480, arenaRadius, 34, 52, pillarHp, rng);
     }
   }
 
@@ -347,8 +367,8 @@ export function spawnWaveArenaFeatures(
       FEATURE_BEACON,
       playerX,
       playerY,
-      280,
-      680,
+      250,
+      540,
       arenaRadius,
       96,
       40,
@@ -361,7 +381,7 @@ export function spawnWaveArenaFeatures(
   // 3. Slipstream Booster Rings (1-2 per wave)
   const slipCount = wave >= 4 ? 2 : 1;
   for (let k = 0; k < slipCount; k++) {
-    spawnSafeArenaFeature(pool, FEATURE_SLIPSTREAM, playerX, playerY, 260, 620, arenaRadius, 58, 52, 0, rng);
+    spawnSafeArenaFeature(pool, FEATURE_SLIPSTREAM, playerX, playerY, 240, 520, arenaRadius, 58, 52, 0, rng);
   }
 
   // 4. Void Spawner Rifts (Rift Surge challenge forces 2; otherwise 1 from Wave 3+)
@@ -373,8 +393,8 @@ export function spawnWaveArenaFeatures(
       FEATURE_VOID_RIFT,
       playerX,
       playerY,
-      420,
-      780,
+      360,
+      580,
       arenaRadius,
       44,
       34,
@@ -405,8 +425,8 @@ export function spawnDropPodFeature(
     FEATURE_DROP_POD,
     playerX,
     playerY,
-    240,
-    620,
+    230,
+    520,
     arenaRadius,
     42,
     1.6, // 1.6s orbital descent telegraph

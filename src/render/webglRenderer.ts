@@ -206,6 +206,14 @@ const SHAPE_DEBRIS = 38.0;
 const SHAPE_ELITE_FRAME = 39.0;
 const SHAPE_PROGRESS_ARC = 40.0;
 const SHAPE_VOID_SWIRL = 41.0;
+// Note: 42.0 (VFX_SHAPE_HONEYCOMB_RING) and 43.0 (VFX_SHAPE_ACCRETION_VORTEX) are owned by vfxRendererExt.ts
+const SHAPE_HULL_TEMPEST = 44.0;
+const SHAPE_HULL_BASTION = 45.0;
+const SHAPE_HULL_MIRAGE = 46.0;
+const SHAPE_HULL_NOVA = 47.0;
+const SHAPE_MEDKIT_CROSS = 48.0;
+const SHAPE_XP_GEM = 49.0;
+const SHAPE_RIFT_HAZARD_RING = 50.0;
 
 // Zero-GC Elite affix RGB lookup (index 0..4 => [r, g, b])
 export const ELITE_AFFIX_RGB = new Float32Array([
@@ -2342,6 +2350,441 @@ void main() {
     fragColor = vec4(c, alpha);
     return;
   }
+
+  if (shape > 43.5 && shape < 44.5) {
+    // 44: TEMPEST-R Forward Twin-Rail Lightning Fork Interceptor (+X forward) — Chrome-Blue Angled Deck + High-Voltage Arc Bridge
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+
+    float dFuse = max(
+      max(sdEdge(p, vec2(0.26, 0.0), vec2(0.04, 0.24)), sdEdge(p, vec2(0.04, 0.24), vec2(-0.64, 0.22))),
+      sdEdge(p, vec2(-0.64, 0.22), vec2(-0.92, 0.0))
+    );
+    float dProng = max(
+      max(sdEdge(p, vec2(0.98, 0.22), vec2(0.72, 0.40)), sdEdge(p, vec2(0.72, 0.40), vec2(-0.42, 0.42))),
+      max(
+        sdEdge(p, vec2(-0.42, 0.42), vec2(-0.54, 0.22)),
+        max(sdEdge(p, vec2(-0.54, 0.22), vec2(0.82, 0.18)), sdEdge(p, vec2(0.82, 0.18), vec2(0.98, 0.22)))
+      )
+    );
+    float dWing = max(
+      max(sdEdge(p, vec2(0.34, 0.36), vec2(-0.14, 0.92)), sdEdge(p, vec2(-0.14, 0.92), vec2(-0.56, 0.88))),
+      max(
+        sdEdge(p, vec2(-0.56, 0.88), vec2(-0.76, 0.56)),
+        max(sdEdge(p, vec2(-0.76, 0.56), vec2(-0.42, 0.34)), sdEdge(p, vec2(-0.42, 0.34), vec2(0.34, 0.36)))
+      )
+    );
+    float dTailFin = max(
+      max(sdEdge(p, vec2(-0.50, 0.16), vec2(-0.74, 0.42)), sdEdge(p, vec2(-0.74, 0.42), vec2(-0.94, 0.34))),
+      max(sdEdge(p, vec2(-0.94, 0.34), vec2(-0.82, 0.12)), sdEdge(p, vec2(-0.82, 0.12), vec2(-0.50, 0.16)))
+    );
+
+    float dShip = min(min(dFuse, dProng), min(dWing, dTailFin));
+
+    // High-frequency blue-violet plasma arc bridge crackling across the open twin-fork gap in trim pass!
+    if (dShip > 0.0) {
+      if (param >= 0.5 && p.x > 0.20 && p.x < 0.88 && p.y < 0.21) {
+        float jag1 = 0.055 * sin(v_uv.y * 30.0 + u_time * 52.0) + 0.025 * cos(v_uv.y * 62.0 - u_time * 74.0);
+        float jag2 = 0.048 * cos(v_uv.y * 34.0 - u_time * 48.0) + 0.022 * sin(v_uv.y * 58.0 + u_time * 68.0);
+        float arcA = smoothstep(0.068, 0.012, abs(v_uv.x - (0.44 + jag1)));
+        float arcB = smoothstep(0.062, 0.010, abs(v_uv.x - (0.72 + jag2)));
+        float arcIntensity = max(arcA, arcB) * smoothstep(0.21, 0.14, p.y);
+        if (arcIntensity < 0.03) discard;
+        vec3 arcCol = mix(vec3(0.46, 0.38, 1.0), vec3(0.42, 0.94, 1.0), arcB);
+        vec3 cArc = arcCol * 1.32 + vec3(0.86, 0.96, 1.0) * (arcIntensity * 0.85);
+        fragColor = vec4(cArc, v_color.a * clamp(arcIntensity * 1.1, 0.0, 1.0));
+        return;
+      }
+      discard;
+    }
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.036, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.072, 0.145, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.28, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    float sideLit = smoothstep(-0.12, 0.14, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.86) * 0.54, 0.0, 1.0);
+    float bevelAO = smoothstep(0.035, 0.17, edgeDist);
+
+    if (param < 0.5) {
+      // Chrome-Blue Slanted Metallic Armor Deck (#0e1f3a -> #255282) + inner-fork electric plasma bounce light
+      vec3 shadowSteel = vec3(0.068, 0.128, 0.238);
+      vec3 litChromeBlue = vec3(0.168, 0.345, 0.535);
+      vec3 c = mix(shadowSteel, litChromeBlue, sideLit * 0.62 + fwdGrad * 0.38);
+      float wingFold = smoothstep(0.038, 0.01, abs(p.y - 0.38)) * smoothstep(-0.55, 0.35, p.x);
+      float innerForkGlow = smoothstep(0.28, 0.18, p.y) * smoothstep(0.18, 0.88, p.x);
+      float deckSlash = smoothstep(0.032, 0.008, abs(p.x * 0.6 + p.y - 0.52)) * smoothstep(0.36, 0.82, p.y);
+      c = c * (0.76 + 0.34 * bevelAO)
+        + vec3(0.34, 0.56, 1.0) * (innerForkGlow * 0.68 + wingFold * 0.55)
+        + vec3(0.55, 0.88, 1.0) * deckSlash * 0.45;
+      c = mix(c, vec3(1.0), flash * 0.84);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Razor Electric Sky-Blue (#38bdf8) -> Chrome Silver (#e0f2fe) -> High-Voltage Storm Gold (#fde047) Fork Tip Bevels
+    float outerRim = outerAA * (1.0 - smoothstep(0.070, 0.135, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.020, 0.056, edgeDist));
+    float railConduit = smoothstep(0.034, 0.008, abs(p.y - 0.29)) * smoothstep(-0.28, 0.88, p.x);
+    float mask = clamp(outerRim + railConduit * 0.86, 0.0, 1.0);
+    if (mask < 0.02) discard;
+
+    vec3 stormBlue = vec3(0.22, 0.74, 0.98);
+    vec3 arcViolet = vec3(0.62, 0.48, 1.0);
+    vec3 stormGold = vec3(0.99, 0.88, 0.28);
+    vec3 trimCol = mix(arcViolet, stormBlue, clamp(fwdGrad * 0.7 + sideLit * 0.3, 0.0, 1.0));
+    trimCol = mix(trimCol, stormGold, smoothstep(0.66, 0.96, p.x) * 0.85);
+    vec3 c = trimCol * 1.26 + vec3(0.45, 0.58, 0.68) * (rimSpec + railConduit * 0.55);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 44.5 && shape < 45.5) {
+    // 45: BASTION-M Heavy Octagonal Twin-Wing Fortress (+X forward) — Sacred Gold/Dark Slate Chamfered Armor + 4 Turret Nodes + Emerald Core
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+
+    float dCitadel = max(
+      max(
+        sdEdge(p, vec2(0.68, 0.0), vec2(0.68, 0.28)),
+        sdEdge(p, vec2(0.68, 0.28), vec2(0.38, 0.62))
+      ),
+      max(
+        sdEdge(p, vec2(0.38, 0.62), vec2(-0.44, 0.62)),
+        max(
+          sdEdge(p, vec2(-0.44, 0.62), vec2(-0.78, 0.34)),
+          sdEdge(p, vec2(-0.78, 0.34), vec2(-0.78, 0.0))
+        )
+      )
+    );
+    float dSponson = max(
+      max(sdEdge(p, vec2(0.52, 0.56), vec2(0.32, 0.92)), sdEdge(p, vec2(0.32, 0.92), vec2(-0.38, 0.96))),
+      max(
+        sdEdge(p, vec2(-0.38, 0.96), vec2(-0.64, 0.72)),
+        max(sdEdge(p, vec2(-0.64, 0.72), vec2(-0.54, 0.52)), sdEdge(p, vec2(-0.54, 0.52), vec2(0.52, 0.56)))
+      )
+    );
+    // 4 protruding external turret cannon barrels (2 inner at y=+-0.34, 2 outer wing-mounted at y=+-0.74)
+    vec2 bIn = abs(p - vec2(0.76, 0.34)) - vec2(0.20, 0.085);
+    float dInnerBarrel = max(bIn.x, bIn.y);
+    vec2 bOut = abs(p - vec2(0.62, 0.74)) - vec2(0.22, 0.085);
+    float dOuterBarrel = max(bOut.x, bOut.y);
+
+    float dShip = min(min(dCitadel, dSponson), min(dInnerBarrel, dOuterBarrel));
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.036, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.078, 0.155, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.25, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    float sideLit = smoothstep(-0.16, 0.18, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.80) * 0.55, 0.0, 1.0);
+    float bevelAO = smoothstep(0.04, 0.20, edgeDist);
+
+    if (param < 0.5) {
+      // Heavy Dark Slate-Graphite Bunker Armor (#181c24 -> #384050) + raised sponson armor plates + emerald shield reactor recess
+      vec3 darkSlate = vec3(0.102, 0.118, 0.152);
+      vec3 litGraphite = vec3(0.245, 0.275, 0.335);
+      vec3 c = mix(darkSlate, litGraphite, sideLit * 0.55 + fwdGrad * 0.45);
+      float isSponson = smoothstep(0.55, 0.62, p.y);
+      c = mix(c, c * 1.18 + vec3(0.045, 0.035, 0.015), isSponson);
+      // Chamfered bunker armor plate seams
+      float plateH = smoothstep(0.034, 0.008, abs(p.y - 0.58)) * smoothstep(-0.56, 0.44, p.x);
+      float plateV = smoothstep(0.032, 0.008, abs(p.x - 0.16)) * smoothstep(0.84, 0.26, p.y);
+      // Central emerald shield core socket glow
+      float coreDist = length(v_uv - vec2(-0.04, 0.0));
+      float emeraldWell = smoothstep(0.36, 0.18, coreDist);
+      c = c * (0.76 + 0.34 * bevelAO)
+        + vec3(0.45, 0.34, 0.12) * (plateH * 0.55 + plateV * 0.42)
+        + vec3(0.08, 0.72, 0.48) * emeraldWell * 0.85;
+      c = mix(c, vec3(1.0), flash * 0.82);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Thick Chamfered Sacred Gold (#fbbf24 -> #fef08a) Fortress Armor Bevels + Emerald Shield Conduits
+    float outerRim = outerAA * (1.0 - smoothstep(0.082, 0.148, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.022, 0.062, edgeDist));
+    float armorRib = smoothstep(0.038, 0.010, abs(p.y - 0.58)) * smoothstep(-0.52, 0.46, p.x);
+    float coreDist = length(v_uv - vec2(-0.04, 0.0));
+    float shieldRim = smoothstep(0.32, 0.28, coreDist) * smoothstep(0.20, 0.24, coreDist);
+    float mask = clamp(outerRim + armorRib * 0.88 + shieldRim * 0.96, 0.0, 1.0);
+    if (mask < 0.02) discard;
+
+    vec3 deepGold = vec3(0.92, 0.62, 0.14);
+    vec3 sacredGold = vec3(1.0, 0.86, 0.38);
+    vec3 emeraldGlow = vec3(0.20, 0.94, 0.64);
+    vec3 trimCol = mix(deepGold, sacredGold, clamp(fwdGrad * 0.52 + sideLit * 0.48, 0.0, 1.0));
+    trimCol = mix(trimCol, emeraldGlow, shieldRim * 0.92);
+    vec3 c = trimCol * 1.24 + vec3(0.46, 0.42, 0.22) * (rimSpec + armorRib * 0.45);
+    c = mix(c, vec3(1.0), flash * 0.86);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 45.5 && shape < 46.5) {
+    // 46: MIRAGE-N Symmetrical Butterfly Twin-Mirror Refractor (+X forward) — Dichroic Violet-Cyan Thin-Film Prism + Floating Light Rhombi
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+    float floatY = 0.032 * sin(u_time * 4.2);
+    float floatX = 0.022 * cos(u_time * 4.2);
+
+    float dBody = max(
+      max(sdEdge(p, vec2(0.94, 0.0), vec2(0.18, 0.22)), sdEdge(p, vec2(0.18, 0.22), vec2(-0.34, 0.22))),
+      sdEdge(p, vec2(-0.34, 0.22), vec2(-0.82, 0.0))
+    );
+    float dForeWing = max(
+      max(sdEdge(p, vec2(0.56, 0.48), vec2(0.34, 0.90)), sdEdge(p, vec2(0.34, 0.90), vec2(-0.18, 0.80))),
+      max(
+        sdEdge(p, vec2(-0.18, 0.80), vec2(-0.26, 0.26)),
+        max(sdEdge(p, vec2(-0.26, 0.26), vec2(0.22, 0.24)), sdEdge(p, vec2(0.22, 0.24), vec2(0.56, 0.48)))
+      )
+    );
+    float dHindWing = max(
+      max(sdEdge(p, vec2(-0.18, 0.24), vec2(-0.34, 0.68)), sdEdge(p, vec2(-0.34, 0.68), vec2(-0.86, 0.58))),
+      max(sdEdge(p, vec2(-0.86, 0.58), vec2(-0.70, 0.24)), sdEdge(p, vec2(-0.70, 0.24), vec2(-0.18, 0.24)))
+    );
+    vec2 cRhomb = vec2(0.74 + floatX, 0.72 + floatY);
+    vec2 dR = abs(p - cRhomb);
+    float dFloatRhomb = dR.x * 0.78 + dR.y * 1.15 - 0.17;
+
+    float dShip = min(min(dBody, dFloatRhomb), min(dForeWing, dHindWing));
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.034, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.070, 0.145, edgeDist));
+      float fill = outerAA * 0.15;
+      fragColor = vec4(v_color.rgb * 1.32, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    float sideLit = smoothstep(-0.08, 0.10, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.84) * 0.54, 0.0, 1.0);
+    float bevelAO = smoothstep(0.032, 0.15, edgeDist);
+
+    if (param < 0.5) {
+      // Iridescent Thin-Film Amethyst-Cyan Dichroic Mirror Facets (#170d2c -> #351b5e + live spectral interference!)
+      vec3 deepViolet = vec3(0.095, 0.056, 0.205);
+      vec3 litOrchid = vec3(0.245, 0.128, 0.395);
+      vec3 c = mix(deepViolet, litOrchid, sideLit * 0.58 + fwdGrad * 0.42);
+      float filmPhase = p.x * 0.48 + p.y * 0.72 + sideLit * 0.22 - u_time * 0.35;
+      vec3 film = mix(vec3(0.91, 0.47, 0.98), vec3(0.22, 0.91, 1.0), 0.5 + 0.5 * sin(filmPhase * 6.283));
+      vec3 prism = spectralPrism(filmPhase);
+      float mirrorFacet = smoothstep(0.032, 0.008, abs((p.x - 0.12) * 0.75 - (p.y - 0.52) * 0.65)) * step(dForeWing, 0.0);
+      c = (c + mix(film, prism, 0.35) * (0.28 + 0.22 * bevelAO)) * (0.76 + 0.34 * bevelAO)
+        + vec3(0.62, 0.92, 1.0) * mirrorFacet * 0.72;
+      c = mix(c, vec3(1.0), flash * 0.85);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Holographic Orchid-Magenta (#e879f9) <-> Electric Prism-Cyan (#38e8ff) Mirror Bevels + Crisp Prism Facet Lines
+    float outerRim = outerAA * (1.0 - smoothstep(0.068, 0.132, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.018, 0.054, edgeDist));
+    float innerPrismCut = smoothstep(0.028, 0.008, abs(edgeDist - 0.145)) * 0.78;
+    float mask = clamp(outerRim + innerPrismCut, 0.0, 1.0);
+    if (mask < 0.02) discard;
+
+    vec3 miragePink = vec3(0.91, 0.48, 0.98);
+    vec3 mirageCyan = vec3(0.22, 0.91, 1.0);
+    float mixT = clamp(fwdGrad * 0.55 + sideLit * 0.45 + 0.15 * sin(u_time * 3.0 + p.y * 4.0), 0.0, 1.0);
+    vec3 trimCol = mix(miragePink, mirageCyan, mixT);
+    vec3 c = trimCol * 1.28 + vec3(0.52, 0.58, 0.66) * (rimSpec + innerPrismCut * 0.6);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 46.5 && shape < 47.5) {
+    // 47: NOVA-X Endgame Singularity Eclipse Flagship (+X forward) — Encircling Eclipse Ring + Obsidian Accretion Hub + Rotating Event Horizon
+    vec2 p = vec2(v_uv.x, abs(v_uv.y));
+    float r = length(v_uv);
+    float ang = atan(v_uv.y, v_uv.x);
+
+    // Encircling eclipse gravitational outer ring with subtle dorsal/ventral aperture notches
+    float dRing = abs(r - 0.79) - 0.095;
+    float dProw = max(
+      sdEdge(p, vec2(0.98, 0.0), vec2(0.72, 0.28)),
+      max(sdEdge(p, vec2(0.72, 0.28), vec2(0.58, 0.18)), sdEdge(p, vec2(0.58, 0.18), vec2(0.62, 0.0)))
+    );
+    float dRearCrown = max(
+      max(sdEdge(p, vec2(-0.34, 0.76), vec2(-0.72, 0.94)), sdEdge(p, vec2(-0.72, 0.94), vec2(-0.96, 0.62))),
+      max(sdEdge(p, vec2(-0.96, 0.62), vec2(-0.76, 0.44)), sdEdge(p, vec2(-0.76, 0.44), vec2(-0.34, 0.76)))
+    );
+    float dHub = r - 0.42;
+
+    float dShip = min(min(dRing, dHub), min(dProw, dRearCrown));
+    if (dShip > 0.0) discard;
+
+    float edgeDist = -dShip;
+    float outerAA = smoothstep(0.0, 0.034, edgeDist);
+
+    if (param < -0.5) {
+      float outline = outerAA * (1.0 - smoothstep(0.068, 0.14, edgeDist));
+      float fill = outerAA * 0.14;
+      fragColor = vec4(v_color.rgb * 1.32, v_color.a * clamp(outline + fill, 0.0, 1.0));
+      return;
+    }
+
+    float sideLit = smoothstep(-0.10, 0.12, v_uv.y);
+    float fwdGrad = clamp((p.x + 0.92) * 0.52, 0.0, 1.0);
+    float bevelAO = smoothstep(0.032, 0.15, edgeDist);
+    bool inHub = dHub <= 0.0;
+
+    if (param < 0.5) {
+      if (inHub) {
+        // Obsidian-Black Singularity Core + Blazing Rotating Gold/Magenta Event Horizon Accretion Swirl!
+        float swirl = ang + r * 6.5 - u_time * 5.2;
+        float armA = pow(max(0.0001, 0.5 + 0.5 * sin(swirl * 3.0)), 2.0);
+        float armB = pow(max(0.0001, 0.5 + 0.5 * cos(swirl * 3.0 + 1.2)), 2.2);
+        float pit = smoothstep(0.24, 0.17, r);
+        float pD = (r - 0.245) / 0.042;
+        float photonRing = exp(-(pD * pD));
+        vec3 accCol = vec3(1.0, 0.72, 0.18) * (armA * 1.15) + vec3(1.0, 0.22, 0.58) * (armB * 1.08);
+        vec3 hubCol = mix(vec3(0.04, 0.015, 0.09), accCol, smoothstep(0.42, 0.25, r));
+        hubCol += vec3(1.0, 0.88, 0.44) * photonRing * 1.35;
+        hubCol = mix(hubCol, vec3(0.012, 0.004, 0.025), pit);
+        hubCol = mix(hubCol, vec3(1.0), flash * 0.84);
+        fragColor = vec4(hubCol, v_color.a * outerAA);
+        return;
+      }
+      // Deep Obsidian-Violet Eclipse Outer Ring Armor (#090514 -> #23123d) + gravitational azimuth etchings
+      vec3 obsidian = vec3(0.042, 0.024, 0.088);
+      vec3 royalViolet = vec3(0.185, 0.095, 0.315);
+      vec3 c = mix(obsidian, royalViolet, sideLit * 0.56 + fwdGrad * 0.44);
+      float ringGroove = smoothstep(0.028, 0.008, abs(r - 0.79));
+      float innerLensing = smoothstep(0.75, 0.695, r);
+      c = c * (0.76 + 0.34 * bevelAO)
+        + vec3(0.78, 0.32, 0.96) * ringGroove * 0.58
+        + vec3(1.0, 0.62, 0.22) * innerLensing * 0.72;
+      c = mix(c, vec3(1.0), flash * 0.84);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Eclipse Gold (#ffd166) <-> Supernova Magenta (#ff4d94) <-> Imperial Violet (#a855f7) Razor Bevel Trim
+    float outerRim = outerAA * (1.0 - smoothstep(0.064, 0.126, edgeDist));
+    float rimSpec = outerAA * (1.0 - smoothstep(0.018, 0.052, edgeDist));
+    float ptD = (r - 0.245) / 0.036;
+    float photonTrim = inHub ? exp(-(ptD * ptD)) : 0.0;
+    float mask = clamp(outerRim + photonTrim * 0.95, 0.0, 1.0);
+    if (mask < 0.02) discard;
+
+    vec3 novaViolet = vec3(0.66, 0.34, 0.98);
+    vec3 novaMagenta = vec3(1.0, 0.32, 0.60);
+    vec3 eclipseGold = vec3(1.0, 0.84, 0.36);
+    vec3 trimCol = mix(novaViolet, novaMagenta, clamp(fwdGrad * 0.65 + sideLit * 0.35, 0.0, 1.0));
+    trimCol = mix(trimCol, eclipseGold, clamp(photonTrim * 0.92 + smoothstep(0.64, 0.96, p.x) * 0.85, 0.0, 1.0));
+    vec3 c = trimCol * 1.28 + vec3(0.56, 0.42, 0.48) * (rimSpec + photonTrim * 0.6);
+    c = mix(c, vec3(1.0), flash * 0.88);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
+
+  if (shape > 47.5 && shape < 48.5) {
+    // 48: SHAPE_MEDKIT_CROSS — Friendly Repair Medkit (Deep Emerald Solid Circle + Bold Upright Pure-White Medical Cross + Rotating Pulsing Green Ring)
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    vec2 a = abs(v_uv);
+    float ang = atan(v_uv.y, v_uv.x);
+    float pulse = 0.86 + 0.14 * sin(u_time * 7.5 + param * 6.283);
+
+    // Outer rotating pulsing emerald-mint beacon ring (r in 0.83..0.99)
+    float outerBand = smoothstep(0.83, 0.88, r) * smoothstep(1.0, 0.94, r);
+    float rotArc = smoothstep(-0.18, 0.22, cos((ang - u_time * 2.2) * 4.0));
+    float ringMask = outerBand * (0.45 + 0.55 * rotArc);
+
+    // Solid deep-emerald circular medallion (r <= 0.77)
+    float diskAA = smoothstep(0.78, 0.72, r);
+    float diskBorder = smoothstep(0.63, 0.70, r) * diskAA;
+
+    // Thick, bold upright medical cross '+'
+    float crossV = smoothstep(0.19, 0.14, a.x) * smoothstep(0.51, 0.45, a.y);
+    float crossH = smoothstep(0.19, 0.14, a.y) * smoothstep(0.51, 0.45, a.x);
+    float crossMask = max(crossV, crossH) * diskAA;
+    float crossInner = max(
+      smoothstep(0.12, 0.06, a.x) * smoothstep(0.44, 0.36, a.y),
+      smoothstep(0.12, 0.06, a.y) * smoothstep(0.44, 0.36, a.x)
+    ) * diskAA;
+
+    float totalAlpha = v_color.a * clamp(max(diskAA, ringMask * 0.92), 0.0, 1.0);
+    if (totalAlpha < 0.015) discard;
+
+    vec3 deepEmerald = vec3(0.025, 0.28, 0.16);
+    vec3 brightEmerald = vec3(0.18, 0.98, 0.62) * (1.12 * pulse);
+    vec3 pureCross = mix(vec3(0.82, 1.0, 0.92), vec3(1.0, 1.0, 1.0), crossInner);
+
+    vec3 diskCol = mix(deepEmerald, brightEmerald, diskBorder * 0.95);
+    diskCol = mix(diskCol, pureCross * 1.24, crossMask);
+    vec3 c = mix(brightEmerald * 1.15, diskCol, diskAA);
+    fragColor = vec4(c, totalAlpha);
+    return;
+  }
+
+  if (shape > 48.5 && shape < 49.5) {
+    // 49: SHAPE_XP_GEM — Soft Rounded Solid Luminous Collectible Pearl (ZERO harsh dark enemy wireframe!)
+    // param < 0.5: standard stardust orb; param >= 0.5: high-value warm-gold starlight orb
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+    vec2 a = abs(v_uv);
+    float softHalo = pow(max(0.0001, 1.0 - r), 1.85);
+    float pearlBody = smoothstep(0.66, 0.24, r);
+    float pearlCore = smoothstep(0.36, 0.06, r);
+
+    if (param >= 0.5) {
+      // High-value rich stardust: warm-gold 4-point soft starlight rays + glowing golden pearl core
+      float starCross = max(
+        smoothstep(0.18, 0.02, a.y) * pow(max(0.0001, 1.0 - a.x), 1.5),
+        smoothstep(0.18, 0.02, a.x) * pow(max(0.0001, 1.0 - a.y), 1.5)
+      ) * 0.85;
+      float alpha = v_color.a * clamp(softHalo * 0.62 + pearlBody * 0.92 + starCross * 0.72, 0.0, 1.0);
+      if (alpha < 0.015) discard;
+      vec3 warmGold = vec3(1.0, 0.82, 0.26);
+      vec3 softCore = vec3(1.0, 0.96, 0.74);
+      vec3 c = warmGold * (softHalo * 0.95 + pearlBody * 1.15 + starCross * 1.05) + softCore * (pearlCore * 0.92);
+      fragColor = vec4(c, alpha);
+      return;
+    }
+
+    float alpha = v_color.a * clamp(softHalo * 0.58 + pearlBody * 0.88, 0.0, 1.0);
+    if (alpha < 0.015) discard;
+    vec3 c = v_color.rgb * (softHalo * 0.9 + pearlBody * 1.12) + tintedCore(v_color.rgb, 0.48) * (pearlCore * 0.86);
+    fragColor = vec4(c, alpha);
+    return;
+  }
+
+  if (shape > 49.5 && shape < 50.5) {
+    // 50: SHAPE_RIFT_HAZARD_RING — Hostile Void Rift 16-Tooth Crimson-Violet Serrated Danger Ring
+    float r = length(v_uv);
+    if (r > 1.0 || r < 0.68) discard;
+    float ang = atan(v_uv.y, v_uv.x);
+    float toothWave = abs(fract((ang + 3.14159265) / 0.39269908) * 2.0 - 1.0); // 16 sharp outward saw teeth
+    float outerR = 0.84 + 0.15 * toothWave;
+    float innerR = 0.74 + 0.03 * toothWave;
+    float mask = smoothstep(outerR, outerR - 0.035, r) * smoothstep(innerR - 0.03, innerR + 0.02, r);
+    if (mask < 0.015) discard;
+    float tipHot = smoothstep(0.65, 0.98, toothWave) * smoothstep(0.84, 0.95, r);
+    float warnPulse = 0.82 + 0.18 * sin(u_time * 11.0 + ang * 4.0);
+    vec3 darkViolet = vec3(0.42, 0.05, 0.48);
+    vec3 hazardCrimson = vec3(1.0, 0.14, 0.34);
+    vec3 c = mix(darkViolet, hazardCrimson, smoothstep(0.75, 0.92, r)) * (1.28 * warnPulse)
+           + vec3(1.0, 0.62, 0.78) * (tipHot * 0.72 + flash * 0.5);
+    fragColor = vec4(c, v_color.a * mask);
+    return;
+  }
 ${VFX_EXTRA_SDF_GLSL}
 }
 `;
@@ -3369,6 +3812,16 @@ export class WebGL2Renderer implements IRenderer {
     // Dark pitch-black event horizon cores for active Singularity Black Holes
     pushVfxOpaqueInstances(sim.vfx, theme, sim.simTime, this.pushInstBound);
 
+    // Solid Alpha-Blended Friendly Medkits (pickup.kind === 2): Deep Emerald Circle + Pure White Medical Cross '+'
+    const pkOpaque = sim.pickups;
+    for (let i = 0; i < pkOpaque.count; i++) {
+      if (pkOpaque.kind[i] !== 2) continue;
+      const x = pkOpaque.x[i];
+      const y = pkOpaque.y[i];
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      this.pushInstance(x, y, 30, 30, 0, SHAPE_MEDKIT_CROSS, (i * 0.27) % 1.0, 0, 0.16, 0.96, 0.58, 0.99);
+    }
+
     // Soft dark contrast cushion beneath the hero craft so it commands the screen cleanly
     this.pushInstance(
       sim.player.x,
@@ -3394,19 +3847,40 @@ export class WebGL2Renderer implements IRenderer {
     this.activeRgbScale = 0.56 + 0.42 * s.vfxBrightness;
 
     // Pass 3: Additive HDR Emissive Layer (Pickups, Trails, Shockwaves, Hex Shields, Bullets, Blades, Light-Needle Sparks, VFX, Enemy Lasers/Bolts, Thrusters)
-    // Pickups (crisp glowing XP crystals & emerald repair orbs — restrained emissive alpha so they stay faceted)
+    // Pickups: Friendly Solid Soft-Glow Collectibles (100% distinct from sharp dark-framed enemies!)
     const pk = sim.pickups;
     const pkCol = theme.pickupColor;
     for (let i = 0; i < pk.count; i++) {
       const x = pk.x[i];
       const y = pk.y[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      const isHeal = pk.kind[i] === 2;
-      const sz = isHeal ? 19 : pk.kind[i] === 1 ? 13.5 : 9.5;
-      const r = isHeal ? 0.32 : pkCol[0];
-      const g = isHeal ? 1.0 : pkCol[1];
-      const b = isHeal ? 0.62 : pkCol[2];
-      this.pushInstance(x, y, sz, sz, sim.simTime * 2.5 + i, 5.0, 0, 0, r, g, b, isHeal ? 0.86 : 0.56);
+      const pKind = pk.kind[i];
+      if (pKind === 2) {
+        // Medkit friendly emerald beacon aura + breathing pulse ring (solid white '+' renders crisp in Pass 2)
+        const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.5 + i);
+        this.pushInstance(x, y, 48 + breath * 8, 48 + breath * 8, 0, 6.0, 0, 0, 0.16, 1.0, 0.62, 0.44);
+        this.pushInstance(x, y, 36 + breath * 12, 36 + breath * 12, 0, 3.0, 0.055, 0, 0.24, 1.0, 0.68, 0.56 * (1.0 - breath * 0.45));
+      } else if (pKind === 1) {
+        // High-value rich stardust: soft warm-gold starlight orb
+        this.pushInstance(x, y, 20.5, 20.5, sim.simTime * 1.4 + i, SHAPE_XP_GEM, 1.0, 0, 1.0, 0.84, 0.32, 0.84);
+        this.pushInstance(x, y, 26, 26, 0, 6.0, 0, 0, 1.0, 0.78, 0.26, 0.28);
+      } else {
+        // Regular XP stardust: gentle rounded luminous pearl
+        this.pushInstance(
+          x,
+          y,
+          12.0,
+          12.0,
+          0,
+          SHAPE_XP_GEM,
+          0.0,
+          0,
+          pkCol[0] * 0.68 + 0.18,
+          pkCol[1] * 0.68 + 0.28,
+          pkCol[2] * 0.68 + 0.26,
+          0.68,
+        );
+      }
     }
 
     // Heavy Enemy Hex Shields + Aegis-Shielded Ally Halos + Elite Prism Frames (4 Affix Colors) + Active shieldHp + Bipolar Polarity Rings
@@ -3552,7 +4026,7 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon + 4-Ghost Active-Hull Prism Afterimages (All 7 Hulls!)
+    // Player Ghost Trails + Tapered Glowing Thruster Plasma Ribbon + 4-Ghost Active-Hull Prism Afterimages (All 11 Hulls!)
     const hullId = sim.activeHullDef.id;
     const hullShape =
       hullId === 'auroraX'
@@ -3567,27 +4041,43 @@ export class WebGL2Renderer implements IRenderer {
                 ? SHAPE_HULL_CHRONOS
                 : hullId === 'reaperV'
                   ? SHAPE_HULL_REAPER
-                  : SHAPE_HULL_PRISM;
+                  : hullId === 'tempestR'
+                    ? SHAPE_HULL_TEMPEST
+                    : hullId === 'bastionM'
+                      ? SHAPE_HULL_BASTION
+                      : hullId === 'mirageN'
+                        ? SHAPE_HULL_MIRAGE
+                        : hullId === 'novaX'
+                          ? SHAPE_HULL_NOVA
+                          : SHAPE_HULL_PRISM;
     const craftW =
-      hullId === 'hyperOmega' || hullId === 'valkyrieS'
-        ? 74
-        : hullId === 'heliosV' || hullId === 'chronosK' || hullId === 'reaperV'
-          ? 72
-          : hullId === 'auroraX'
-            ? 68
-            : 64;
-    const craftH =
-      hullId === 'hyperOmega' || hullId === 'valkyrieS'
-        ? 74
-        : hullId === 'chronosK'
-          ? 72
-          : hullId === 'reaperV'
-            ? 70
-            : hullId === 'heliosV'
+      hullId === 'novaX'
+        ? 76
+        : hullId === 'hyperOmega' || hullId === 'valkyrieS' || hullId === 'bastionM'
+          ? 74
+          : hullId === 'heliosV' ||
+              hullId === 'chronosK' ||
+              hullId === 'reaperV' ||
+              hullId === 'tempestR' ||
+              hullId === 'mirageN'
+            ? 72
+            : hullId === 'auroraX'
               ? 68
-              : hullId === 'auroraX'
-                ? 66
-                : 56;
+              : 64;
+    const craftH =
+      hullId === 'bastionM' || hullId === 'novaX'
+        ? 76
+        : hullId === 'hyperOmega' || hullId === 'valkyrieS' || hullId === 'mirageN'
+          ? 74
+          : hullId === 'chronosK'
+            ? 72
+            : hullId === 'reaperV'
+              ? 70
+              : hullId === 'heliosV' || hullId === 'tempestR'
+                ? 68
+                : hullId === 'auroraX'
+                  ? 66
+                  : 56;
     const ghostW = craftW * 0.9;
     const ghostH = craftH * 0.9;
 
@@ -4340,6 +4830,185 @@ export class WebGL2Renderer implements IRenderer {
       );
       coreX = p.x - cosA * 3.5;
       coreY = p.y - sinA * 3.5;
+    } else if (hullId === 'tempestR') {
+      // TEMPEST-R: Twin angled storm-blue/gold high-voltage plasma vernier plumes + crackling fork arc bridge!
+      const engX = -24.0 - plumeLen * 0.45;
+      const engY = 13.5;
+      this.pushInstance(
+        p.x + engX * cosA - engY * sinA,
+        p.y + engX * sinA + engY * cosA,
+        plumeLen * 1.18,
+        plumeWid * 0.96,
+        p.angle - 0.08,
+        12.0,
+        0.4,
+        0,
+        0.24,
+        1.18,
+        1.65,
+        thrustAlpha * 1.04,
+      );
+      this.pushInstance(
+        p.x + engX * cosA + engY * sinA,
+        p.y + engX * sinA - engY * cosA,
+        plumeLen * 1.18,
+        plumeWid * 0.96,
+        p.angle + 0.08,
+        12.0,
+        1.9,
+        0,
+        0.56,
+        0.72,
+        1.65,
+        thrustAlpha * 1.04,
+      );
+      // Crackling electric plasma arc bridge jumping between twin forward prongs (param 2.8 = jagged electric arc!)
+      this.pushInstance(
+        p.x + 18.0 * cosA,
+        p.y + 18.0 * sinA,
+        16.5,
+        7.5,
+        p.angle + Math.PI * 0.5,
+        2.0,
+        2.85,
+        0.35,
+        0.42,
+        0.86,
+        1.65,
+        0.88,
+      );
+      this.pushInstance(
+        p.x + 26.5 * cosA,
+        p.y + 26.5 * sinA,
+        14.0,
+        6.2,
+        p.angle + Math.PI * 0.5,
+        2.0,
+        2.9,
+        0.4,
+        0.95,
+        0.86,
+        0.38,
+        0.78,
+      );
+      coreX = p.x - cosA * 4.5;
+      coreY = p.y - sinA * 4.5;
+    } else if (hullId === 'bastionM') {
+      // BASTION-M: Broad central golden fortress booster + twin armored sponson emerald-gold thrusters!
+      const midEngX = -28.0 - plumeLen * 0.44;
+      this.pushInstance(
+        p.x + midEngX * cosA,
+        p.y + midEngX * sinA,
+        plumeLen * 1.12,
+        plumeWid * 1.46,
+        p.angle,
+        12.0,
+        0.25,
+        0,
+        1.52,
+        1.08,
+        0.28,
+        thrustAlpha * 1.02,
+      );
+      const spEngX = -22.5 - plumeLen * 0.36;
+      const spEngY = 25.0;
+      this.pushInstance(
+        p.x + spEngX * cosA - spEngY * sinA,
+        p.y + spEngX * sinA + spEngY * cosA,
+        plumeLen * 0.86,
+        plumeWid * 0.96,
+        p.angle,
+        12.0,
+        1.3,
+        0,
+        0.26,
+        1.42,
+        0.92,
+        thrustAlpha * 0.95,
+      );
+      this.pushInstance(
+        p.x + spEngX * cosA + spEngY * sinA,
+        p.y + spEngX * sinA - spEngY * cosA,
+        plumeLen * 0.86,
+        plumeWid * 0.96,
+        p.angle,
+        12.0,
+        2.4,
+        0,
+        0.26,
+        1.42,
+        0.92,
+        thrustAlpha * 0.95,
+      );
+      coreX = p.x - cosA * 1.5;
+      coreY = p.y - sinA * 1.5;
+    } else if (hullId === 'mirageN') {
+      // MIRAGE-N: Twin gossamer violet-cyan butterfly prism exhaust plumes + spectral wing refraction shimmer
+      const engX = -24.5 - plumeLen * 0.44;
+      const engY = 10.5;
+      this.pushInstance(
+        p.x + engX * cosA - engY * sinA,
+        p.y + engX * sinA + engY * cosA,
+        plumeLen * 1.12,
+        plumeWid * 0.88,
+        p.angle - 0.14,
+        12.0,
+        0.5,
+        0,
+        1.38,
+        0.48,
+        1.62,
+        thrustAlpha,
+      );
+      this.pushInstance(
+        p.x + engX * cosA + engY * sinA,
+        p.y + engX * sinA - engY * cosA,
+        plumeLen * 1.12,
+        plumeWid * 0.88,
+        p.angle + 0.14,
+        12.0,
+        2.0,
+        0,
+        0.34,
+        1.38,
+        1.62,
+        thrustAlpha,
+      );
+      coreX = p.x + cosA * 1.5;
+      coreY = p.y + sinA * 1.5;
+    } else if (hullId === 'novaX') {
+      // NOVA-X: Singularity eclipse violet-gold central drive plume + counter-rotating accretion corona halo!
+      const engX = -30.0 - plumeLen * 0.48;
+      this.pushInstance(
+        p.x + engX * cosA,
+        p.y + engX * sinA,
+        plumeLen * 1.24,
+        plumeWid * 1.28,
+        p.angle,
+        12.0,
+        0.7,
+        0,
+        1.18,
+        0.38,
+        1.65,
+        thrustAlpha * 1.06,
+      );
+      this.pushInstance(
+        p.x,
+        p.y,
+        58,
+        58,
+        -sim.simTime * 2.2,
+        13.0,
+        0,
+        0,
+        1.55,
+        0.48,
+        0.82,
+        0.64,
+      );
+      coreX = p.x;
+      coreY = p.y;
     } else {
       // PRISM-01: Vibrant HDR cyan-silver twin plasma thrusters
       const engLocalX = -19.5 - plumeLen * 0.46;
@@ -4385,31 +5054,37 @@ export class WebGL2Renderer implements IRenderer {
 
     // Crisp HDR Core Bloom Accent (hull-signature glowing core radiance!)
     const bloomCoreR =
-      hullId === 'heliosV' || hullId === 'reaperV'
+      hullId === 'heliosV' || hullId === 'reaperV' || hullId === 'novaX'
         ? 1.58
-        : hullId === 'hyperOmega'
+        : hullId === 'hyperOmega' || hullId === 'mirageN'
           ? 1.45
           : hullId === 'chronosK'
             ? 0.62
-            : 0.35;
+            : hullId === 'bastionM'
+              ? 0.34
+              : 0.35;
     const bloomCoreG =
-      hullId === 'reaperV'
-        ? 0.38
+      hullId === 'reaperV' || hullId === 'novaX'
+        ? 0.42
         : hullId === 'heliosV'
           ? 1.05
-          : hullId === 'hyperOmega'
-            ? 1.25
-            : hullId === 'chronosK'
-              ? 1.22
-              : 1.42;
+          : hullId === 'hyperOmega' || hullId === 'mirageN'
+            ? 1.18
+            : hullId === 'bastionM'
+              ? 1.56
+              : hullId === 'chronosK' || hullId === 'tempestR'
+                ? 1.28
+                : 1.42;
     const bloomCoreB =
       hullId === 'heliosV'
         ? 0.28
         : hullId === 'reaperV'
           ? 0.54
-          : hullId === 'valkyrieS'
-            ? 1.42
-            : 1.65;
+          : hullId === 'bastionM'
+            ? 1.02
+            : hullId === 'valkyrieS'
+              ? 1.42
+              : 1.65;
     this.pushInstance(
       coreX,
       coreY,
@@ -4580,6 +5255,80 @@ export class WebGL2Renderer implements IRenderer {
         0.48,
         1.0,
       );
+    } else if (hullId === 'tempestR') {
+      // TEMPEST-R: Twin energized fork tip nodes + chrome cockpit visor + crackling blue-gold storm core
+      const tipX = craftW * 0.44;
+      const tipY = craftH * 0.135;
+      this.pushInstance(p.x + tipX * cosA - tipY * sinA, p.y + tipX * sinA + tipY * cosA, 13.5, 5.2, p.angle, 5.0, 0, p.hitFlash, 1.55, 1.38, 0.42, 0.98);
+      this.pushInstance(p.x + tipX * cosA + tipY * sinA, p.y + tipX * sinA - tipY * cosA, 13.5, 5.2, p.angle, 5.0, 0, p.hitFlash, 1.55, 1.38, 0.42, 0.98);
+      this.pushInstance(p.x + cosA * 3.5, p.y + sinA * 3.5, 22, 8.8, p.angle, 9.0, 1.0, p.hitFlash, 0.62, 0.94, 1.0, 0.96);
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 1.05,
+        coreSz * 0.85,
+        p.angle + sim.simTime * 2.8,
+        5.0,
+        0,
+        Math.max(p.hitFlash, 0.4 + corePulse * 0.32),
+        0.42,
+        1.38,
+        1.72,
+        1.0,
+      );
+    } else if (hullId === 'bastionM') {
+      // BASTION-M: 4 glowing external gold turret muzzle nodes + armored octagonal emerald shield core & guard ring!
+      const inX = craftW * 0.45;
+      const inY = craftH * 0.17;
+      const outX = craftW * 0.39;
+      const outY = craftH * 0.37;
+      this.pushInstance(p.x + inX * cosA - inY * sinA, p.y + inX * sinA + inY * cosA, 10, 5.6, p.angle, 5.0, 0, p.hitFlash, 1.65, 1.32, 0.42, 0.98);
+      this.pushInstance(p.x + inX * cosA + inY * sinA, p.y + inX * sinA - inY * cosA, 10, 5.6, p.angle, 5.0, 0, p.hitFlash, 1.65, 1.32, 0.42, 0.98);
+      this.pushInstance(p.x + outX * cosA - outY * sinA, p.y + outX * sinA + outY * cosA, 10, 5.6, p.angle, 5.0, 0, p.hitFlash, 1.65, 1.32, 0.42, 0.98);
+      this.pushInstance(p.x + outX * cosA + outY * sinA, p.y + outX * sinA - outY * cosA, 10, 5.6, p.angle, 5.0, 0, p.hitFlash, 1.65, 1.32, 0.42, 0.98);
+      this.pushInstance(coreX, coreY, 26, 26, p.angle + sim.simTime * 0.75, 8.0, 1.0, p.hitFlash, 0.24, 0.94, 0.64, 0.98);
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 0.96,
+        coreSz * 0.96,
+        -sim.simTime * 1.4,
+        9.0,
+        1.0,
+        Math.max(p.hitFlash, 0.42 + corePulse * 0.3),
+        0.38,
+        1.65,
+        1.08,
+        1.0,
+      );
+    } else if (hullId === 'mirageN') {
+      // MIRAGE-N: Floating refracting light-rhombi glints + prism wing focal nodes + holographic orchid-cyan core
+      const fY = 26.5 + 1.2 * Math.sin(sim.simTime * 4.2);
+      const fX = 26.5 + 0.8 * Math.cos(sim.simTime * 4.2);
+      this.pushInstance(p.x + fX * cosA - fY * sinA, p.y + fX * sinA + fY * cosA, 12.5, 7.2, p.angle, 5.0, 0, p.hitFlash, 0.36, 1.48, 1.68, 0.98);
+      this.pushInstance(p.x + fX * cosA + fY * sinA, p.y + fX * sinA - fY * cosA, 12.5, 7.2, p.angle, 5.0, 0, p.hitFlash, 1.58, 0.56, 1.68, 0.98);
+      this.pushInstance(p.x + cosA * 12, p.y + sinA * 12, 22, 6.8, p.angle, 9.0, 1.0, p.hitFlash, 0.88, 0.78, 1.0, 0.96);
+      this.pushInstance(
+        coreX,
+        coreY,
+        coreSz * 1.08,
+        coreSz * 0.84,
+        p.angle + sim.simTime * 1.6,
+        5.0,
+        0,
+        Math.max(p.hitFlash, 0.46 + corePulse * 0.32),
+        1.48,
+        0.78,
+        1.78,
+        1.0,
+      );
+    } else if (hullId === 'novaX') {
+      // NOVA-X: Blazing rotating gold-magenta event horizon ring + pitch-black singularity center pit + crown prow beacon!
+      this.pushInstance(p.x + cosA * 31, p.y + sinA * 31, 13, 6.4, p.angle, 5.0, 0, p.hitFlash, 1.68, 1.36, 0.48, 0.98);
+      this.pushInstance(coreX, coreY, 28, 28, sim.simTime * 2.8, 13.0, 0, p.hitFlash, 1.68, 1.24, 0.42, 0.96);
+      this.pushInstance(coreX, coreY, 21, 21, -sim.simTime * 3.4, 3.0, 0.14, p.hitFlash, 1.62, 0.34, 0.72, 0.95);
+      // Deep obsidian singularity event horizon center
+      this.pushInstance(coreX, coreY, 13.5, 13.5, 0, 6.0, 0, p.hitFlash * 0.4, 0.02, 0.006, 0.04, 0.99);
     } else {
       // PRISM-01: Brushed metallic-white nose ridge + cyan-emerald wingtip nodes + glowing cyan-emerald crystal core
       const spineX = p.x + cosA * 6.0;
@@ -4991,10 +5740,11 @@ export class WebGL2Renderer implements IRenderer {
         this.pushInstance(x, y, dia, dia, i * 0.5236, 8.0, hpFrac * wireSign, hitFlash, r, g, b, 0.96);
         this.pushInstance(x, y, dia * 0.54, dia * 0.54, -simTime * 0.6 + i, 9.0, hpFrac, hitFlash * 0.9, 0.88, 0.98, 1.0, 0.94);
       } else if (kind === FEATURE_VOID_RIFT) {
-        // Dark-violet swirling spatial tear vortex
+        // Dark-violet swirling spatial tear vortex + hostile serrated crimson-violet hazard outer ring
         const dia = rad * 2.25;
         this.pushInstance(x, y, dia * 0.72, dia * 0.72, 0, 6.0, 0, 0, 0.03, 0.01, 0.06, 0.94);
         this.pushInstance(x, y, dia, dia, simTime * 0.6 + i, SHAPE_VOID_SWIRL, 0.65, hitFlash, r, g, b, 0.96);
+        this.pushInstance(x, y, dia * 1.24, dia * 1.24, -simTime * 1.35 + i, SHAPE_RIFT_HAZARD_RING, 0, hitFlash, 1.0, 0.16, 0.38, 0.92);
       } else if (kind === FEATURE_DROP_POD && st === FEATURE_STATE_ACTIVE) {
         // Landed gold-white hexagonal Starport Supply Pod crate
         const dia = Math.max(40, rad * 1.75);
@@ -5034,7 +5784,7 @@ export class WebGL2Renderer implements IRenderer {
       const x = fx[i];
       const y = fy[i];
       const rad = frad[i];
-      if (x + rad * 1.6 < minX || x - rad * 1.6 > maxX || y + rad * 1.6 < minY || y - rad * 1.6 > maxY) continue;
+      if (x + rad * 1.8 < minX || x - rad * 1.8 > maxX || y + rad * 1.8 < minY || y - Math.max(rad * 1.8, 260) > maxY) continue;
 
       const kind = fkind[i];
       const st = fstate[i];
@@ -5050,8 +5800,14 @@ export class WebGL2Renderer implements IRenderer {
       if (kind === FEATURE_BEACON) {
         const zoneDia = rad * 2.0;
         const spinSpd = inside ? 2.6 : 0.75;
+        // Friendly emerald-mint ground guidance glow pad + inward-contracting breathing "fly in here!" ring
+        this.pushInstance(x, y, zoneDia * 1.08, zoneDia * 1.08, 0, 6.0, 0, 0, 0.12, 0.94, 0.64, inside ? 0.34 : 0.2);
+        const inwardCycle = (simTime * 0.72 + i * 0.31) % 1.0;
+        const inwardDia = zoneDia * (1.02 - inwardCycle * 0.66);
+        const inwardFade = Math.sin(inwardCycle * Math.PI);
+        this.pushInstance(x, y, inwardDia, inwardDia, 0, 3.0, 0.038, 0, 0.24, 1.0, 0.74, (inside ? 0.85 : 0.62) * inwardFade);
         // Outer capture perimeter ring + real-time dual progress fill arc
-        this.pushInstance(x, y, zoneDia, zoneDia, 0, 3.0, inside ? 0.042 : 0.025, 0, r, g, b, inside ? 0.72 : 0.34);
+        this.pushInstance(x, y, zoneDia, zoneDia, 0, 3.0, inside ? 0.044 : 0.028, 0, 0.22, 0.98, 0.78, inside ? 0.82 : 0.48);
         this.pushInstance(
           x,
           y,
@@ -5061,18 +5817,19 @@ export class WebGL2Renderer implements IRenderer {
           SHAPE_PROGRESS_ARC,
           prog,
           inside ? 0.45 : 0.1,
-          inside ? 0.75 + prog * 0.25 : r,
-          inside ? 1.0 : g,
-          inside ? 0.92 : b,
-          0.45 + prog * 0.52,
+          inside ? 0.42 : 0.22,
+          1.0,
+          inside ? 0.76 : 0.86,
+          0.5 + prog * 0.48,
         );
-        this.pushInstance(x, y, zoneDia * 0.62, zoneDia * 0.62, simTime * spinSpd + i, 13.0, 0, 0, r, g, b, inside ? 0.62 : 0.28);
+        this.pushInstance(x, y, zoneDia * 0.62, zoneDia * 0.62, simTime * spinSpd + i, 13.0, 0, 0, 0.28, 1.0, 0.78, inside ? 0.68 : 0.34);
         if (highVal) {
           this.pushInstance(x, y, 36, 36, simTime * 2.0, VFX_SHAPE_STARBURST, 1.3, 0, 1.0, 0.88, 0.38, 0.65);
         }
       } else if (kind === FEATURE_REFRACT_PILLAR) {
         const dia = rad * 2.15;
         const flare = Math.max(hitFlash, Math.min(1, faux[i] * 4.0));
+        this.pushInstance(x, y, dia * 1.35, dia * 1.35, 0, 6.0, 0, 0, 0.34, 0.84, 1.0, 0.2 + flare * 0.22);
         this.pushInstance(x, y, dia, dia, i * 0.5236, VFX_SHAPE_HEX_RING, 0.12, flare, r * (1.1 + flare * 0.5), g * (1.1 + flare * 0.4), b * 1.25, 0.56 + flare * 0.44);
         if (flare > 0.08) {
           this.pushInstance(x, y, dia * 1.25, dia * 1.25, simTime * 6.0, VFX_SHAPE_STARBURST, 1.25, flare, 0.76, 0.98, 1.0, flare * 0.85);
@@ -5083,8 +5840,11 @@ export class WebGL2Renderer implements IRenderer {
           fmaxHp[i] > 0.001
             ? Math.max(0, Math.min(1, fhp[i] / fmaxHp[i]))
             : Math.max(0, Math.min(1, ftimer[i] / Math.max(0.01, fmaxTimer[i])));
-        this.pushInstance(x, y, dia, dia, -simTime * 1.8 + i, 13.0, 0, hitFlash, r * 1.2, g * 1.1, b * 1.25, 0.72);
-        this.pushInstance(x, y, dia * 1.14, dia * 1.14, 0, SHAPE_PROGRESS_ARC, hpOrTime, hitFlash, 0.98, 0.36, 0.84, 0.82);
+        // Hostile crimson-violet serrated hazard ring + dark purple warning aura
+        this.pushInstance(x, y, dia * 1.34, dia * 1.34, 0, 6.0, 0, 0, 0.88, 0.08, 0.36, 0.32);
+        this.pushInstance(x, y, dia * 1.22, dia * 1.22, -simTime * 1.35 + i, SHAPE_RIFT_HAZARD_RING, 0, hitFlash, 1.0, 0.16, 0.38, 0.82);
+        this.pushInstance(x, y, dia, dia, simTime * 1.8 + i, 13.0, 0, hitFlash, r * 1.2, g * 1.1, b * 1.25, 0.68);
+        this.pushInstance(x, y, dia * 1.34, dia * 1.34, 0, SHAPE_PROGRESS_ARC, hpOrTime, hitFlash, 1.0, 0.22, 0.48, 0.88);
       } else if (kind === FEATURE_SLIPSTREAM) {
         const dia = rad * 2.05;
         const onCooldown = st === FEATURE_STATE_COOLDOWN;
@@ -5092,7 +5852,10 @@ export class WebGL2Renderer implements IRenderer {
           const cdProg = Math.max(0, Math.min(1, 1 - faux[i] / 6.0));
           this.pushInstance(x, y, dia, dia, 0, SHAPE_PROGRESS_ARC, cdProg, 0, 0.38, 0.64, 0.72, 0.42);
         } else {
-          // Dual counter-rotating cyan-gold slipstream gate rings + 4 inner arrow chevrons
+          // Friendly emerald-gold ground glow pad + dual counter-rotating slipstream gate rings + 4 chevrons
+          const pulse = 0.82 + 0.18 * Math.sin(simTime * 5.2 + i);
+          this.pushInstance(x, y, dia * 1.24, dia * 1.24, 0, 6.0, 0, 0, 0.16, 0.96, 0.68, 0.26 * pulse);
+          this.pushInstance(x, y, dia * 1.18, dia * 1.18, 0, 3.0, 0.032, 0, 0.28, 1.0, 0.72, 0.48 * pulse);
           this.pushInstance(x, y, dia, dia, simTime * 2.1 + i, 13.0, 0, 0, 0.24, 1.0, 0.82, 0.86);
           this.pushInstance(x, y, dia * 0.78, dia * 0.78, -simTime * 2.8 + i, 13.0, 0, 0, 1.0, 0.84, 0.32, 0.78);
           this.pushInstance(x, y, dia * 1.06, dia * 1.06, 0, 3.0, 0.036, 0, 0.34, 0.98, 0.88, 0.46);
@@ -5118,9 +5881,10 @@ export class WebGL2Renderer implements IRenderer {
       } else if (kind === FEATURE_DROP_POD) {
         const dia = rad * 2.1;
         if (st === FEATURE_STATE_TELEGRAPH) {
-          // Orbital drop landing target reticle + descending gold-white drop pillar!
+          // Orbital drop landing target reticle + warm-gold ground guidance circle + descending drop pillar!
           const pulse = 0.75 + 0.25 * Math.sin(simTime * 16.0);
-          this.pushInstance(x, y, dia, dia, 0, 3.0, 0.04, 0, 1.0, 0.84, 0.32, 0.52 * pulse);
+          this.pushInstance(x, y, dia * 1.3, dia * 1.3, 0, 6.0, 0, 0, 1.0, 0.8, 0.26, 0.28 * pulse);
+          this.pushInstance(x, y, dia, dia, 0, 3.0, 0.04, 0, 1.0, 0.84, 0.32, 0.58 * pulse);
           this.pushInstance(x, y, dia * 1.08, dia * 1.08, 0, SHAPE_PROGRESS_ARC, prog, 0.3, 1.0, 0.9, 0.44, 0.86);
           const lockDia = Math.max(18, dia * (1.0 - prog * 0.76));
           this.pushInstance(x, y, lockDia, lockDia, simTime * 3.2, 13.0, 0, 0, 0.45, 1.0, 0.68, 0.78);
@@ -5130,8 +5894,14 @@ export class WebGL2Renderer implements IRenderer {
           this.pushInstance(x, dropY, 26, 26, simTime * 8.0, VFX_SHAPE_STARBURST, 1.2, 0.4, 1.0, 0.96, 0.76, 0.92);
         } else if (st === FEATURE_STATE_ACTIVE) {
           const hpOrProg = fmaxHp[i] > 0.001 ? Math.max(0, Math.min(1, fhp[i] / fmaxHp[i])) : prog;
+          const pillarPulse = 0.78 + 0.22 * Math.sin(simTime * 6.0 + i);
+          // Friendly warm-gold/emerald ground guidance circle + tall vertical golden supply beacon light pillar!
+          this.pushInstance(x, y, dia * 1.56, dia * 1.56, 0, 6.0, 0, 0, 1.0, 0.82, 0.28, 0.32 * pillarPulse);
+          this.pushInstance(x, y, dia * 1.44, dia * 1.44, 0, 3.0, 0.036, 0, 0.36, 1.0, 0.66, 0.58 * pillarPulse);
+          this.pushInstance(x, y - 122, 240, 28, Math.PI * 0.5, 2.0, 1.0, 0, 1.0, 0.82, 0.28, 0.58 * pillarPulse);
+          this.pushInstance(x, y - 108, 212, 9.5, Math.PI * 0.5, 2.0, 0.0, 0, 1.0, 0.95, 0.62, 0.82 * pillarPulse);
           this.pushInstance(x, y, dia * 1.12, dia * 1.12, simTime * 1.4, 13.0, 0, hitFlash, 1.0, 0.86, 0.36, 0.76);
-          this.pushInstance(x, y, dia * 1.26, dia * 1.26, 0, SHAPE_PROGRESS_ARC, hpOrProg, hitFlash, 0.45, 1.0, 0.68, 0.72);
+          this.pushInstance(x, y, dia * 1.26, dia * 1.26, 0, SHAPE_PROGRESS_ARC, hpOrProg, hitFlash, 0.45, 1.0, 0.68, 0.76);
           if (highVal) {
             this.pushInstance(x, y, 42, 42, -simTime * 2.5, VFX_SHAPE_STARBURST, 1.25, 0.3, 1.0, 0.92, 0.42, 0.82);
           }

@@ -602,14 +602,15 @@ export function getHullMasteryRecord(
 ): HullMasteryRecord {
   const s = state ?? loadMasteryState();
   const safeId: HullId = isHullId(hullId) ? hullId : 'prism01';
-  return { ...s.hulls[safeId] };
+  const rec = s.hulls[safeId];
+  return rec ? { ...rec } : createEmptyHullMasteryRecord();
 }
 
 export function getMasteryTotalLevel(state?: MasteryStoreState): { current: number; max: number } {
   const s = state ?? loadMasteryState();
   let current = 0;
   for (let i = 0; i < ALL_HULL_IDS.length; i++) {
-    current += s.hulls[ALL_HULL_IDS[i]].level;
+    current += s.hulls[ALL_HULL_IDS[i]]?.level ?? HULL_MASTERY_MIN_LEVEL;
   }
   return {
     current,

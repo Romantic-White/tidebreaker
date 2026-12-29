@@ -1,6 +1,6 @@
 /**
  * Challenge Protocols (10 项极限挑战协议), Wave Anomalies (8 种战场异象事件),
- * Primary Weapon Mods (3 套出击前主炮核心模组), and Unlockable Interceptor Hulls (7 架差异化战舰).
+ * Primary Weapon Mods (3 套出击前主炮核心模组), and Unlockable Interceptor Hulls (11 架差异化战舰 + 每日免费轮换试飞).
  *
  * Pure data + deterministic helpers + localStorage persistence.
  */
@@ -737,16 +737,20 @@ export function getWeaponModDef(id: WeaponModId): WeaponModDef {
   return WEAPON_MOD_MAP[id] ?? WEAPON_MOD_MAP.calibrated;
 }
 
-/* ==================== Unlockable Interceptor Hulls (7 款战舰机体) ==================== */
+/* ==================== Unlockable Interceptor Hulls (11 款战舰机体 + 每日免费试飞) ==================== */
 
 export type HullId =
   | 'prism01'
   | 'auroraX'
   | 'heliosV'
-  | 'hyperOmega'
+  | 'tempestR'
   | 'valkyrieS'
+  | 'bastionM'
+  | 'reaperV'
   | 'chronosK'
-  | 'reaperV';
+  | 'mirageN'
+  | 'hyperOmega'
+  | 'novaX';
 
 export type PrimaryWeaponKind =
   | 'needle'
@@ -755,9 +759,13 @@ export type PrimaryWeaponKind =
   | 'beam'
   | 'carrier'
   | 'chakram'
-  | 'scythe';
+  | 'scythe'
+  | 'arcRail'
+  | 'fortress'
+  | 'prismTwin'
+  | 'singularityGun';
 
-export type HullMilestoneKind = 'kills' | 'wave' | 'bosses';
+export type HullMilestoneKind = 'kills' | 'wave' | 'bosses' | 'chain';
 
 export interface HullMilestoneSpec {
   readonly kind: HullMilestoneKind;
@@ -787,6 +795,23 @@ export interface HullCombatStats {
   readonly lowHpBerserkMaxBonus: number;
   readonly executeShieldGain: number;
   readonly weaponRangeMult: number;
+  // V3 Wave A new hull signature mechanics (4 new hulls)
+  /** Tempest-R: chain-lightning jumps automatically triggered on primary hit. */
+  readonly arcChainOnHit?: number;
+  /** Tempest-R: dashing unleashes a localized lightning-strike storm. */
+  readonly dashLightningStorm?: boolean;
+  /** Bastion-M: bonus firepower multiplier when moving slowly or stationary (1.0 => +100% / 2x). */
+  readonly stationaryFirepowerBonus?: number;
+  /** Bastion-M: periodic regenerating phase shield interval in seconds. */
+  readonly phaseShieldRegenSec?: number;
+  /** Mirage-N: dashing deploys a physical refracting mirage turret at the departure point. */
+  readonly dashSpawnsMirageTurret?: boolean;
+  /** Mirage-N: duration of each deployed mirage turret in seconds. */
+  readonly mirageTurretDurationSec?: number;
+  /** Nova-X: primary shots create a micro-gravity pull + delayed collapse detonation on impact. */
+  readonly gravityCollapseShot?: boolean;
+  /** Nova-X: bipolar polarity absorption spawns an additional micro-blackhole. */
+  readonly polarityAbsorbMicroBlackhole?: boolean;
 }
 
 export interface HullRatingBars {
@@ -827,6 +852,7 @@ export interface HullMilestoneProgress {
   readonly bestWave?: number;
   readonly totalBosses?: number;
   readonly bestBosses?: number;
+  readonly bestChain?: number;
 }
 
 const BASE_HULL_STATS: HullCombatStats = {
@@ -850,6 +876,14 @@ const BASE_HULL_STATS: HullCombatStats = {
   lowHpBerserkMaxBonus: 0,
   executeShieldGain: 0,
   weaponRangeMult: 1,
+  arcChainOnHit: 0,
+  dashLightningStorm: false,
+  stationaryFirepowerBonus: 0,
+  phaseShieldRegenSec: 0,
+  dashSpawnsMirageTurret: false,
+  mirageTurretDurationSec: 0,
+  gravityCollapseShot: false,
+  polarityAbsorbMicroBlackhole: false,
 };
 
 function buildUnlockHint(milestone: HullMilestoneSpec | null, shardCost: number): string {
@@ -858,8 +892,15 @@ function buildUnlockHint(milestone: HullMilestoneSpec | null, shardCost: number)
   return `${milestone.label}，或消耗 ${shardCost} 潮晶`;
 }
 
+function defineHull(def: Omit<InterceptorHullDef, 'unlockHint'>): InterceptorHullDef {
+  return {
+    ...def,
+    unlockHint: buildUnlockHint(def.milestone, def.shardCost),
+  };
+}
+
 export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
-  {
+  defineHull({
     id: 'prism01',
     name: '棱镜截击艇',
     code: 'PRISM-01',
@@ -874,7 +915,6 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     defaultUnlocked: true,
     shardCost: 0,
     milestone: null,
-    unlockHint: buildUnlockHint(null, 0),
     summary: '搭载双联折光针炮，火力、机动与护甲均衡无短板，适配任意构筑路线',
     traitLines: [
       '标准折光针炮点射稳定，[射速] 与弹道收束表现均衡',
@@ -888,8 +928,8 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       armor: 72,
       resonance: 72,
     },
-  },
-  {
+  }),
+  defineHull({
     id: 'auroraX',
     name: '极光幽影',
     code: 'AURORA-X',
@@ -902,13 +942,12 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#38e8ff',
     secondaryColor: '#b96bff',
     defaultUnlocked: false,
-    shardCost: 120,
+    shardCost: 60,
     milestone: {
       kind: 'kills',
-      target: 300,
-      label: '累计击破 300 敌机',
+      target: 150,
+      label: '累计击破 150 敌机',
     },
-    unlockHint: buildUnlockHint({ kind: 'kills', target: 300, label: '累计击破 300 敌机' }, 120),
     summary: '装备近距扇形霰射针炮，[移速] {+18%}，[冲刺冷却] {-30%}，[冲刺] 释放极光残影震波',
     traitLines: [
       '主炮改配高频棱镜霰射阵列，贴脸一轮即可扫穿脆皮前排',
@@ -930,8 +969,8 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       armor: 62,
       resonance: 82,
     },
-  },
-  {
+  }),
+  defineHull({
     id: 'heliosV',
     name: '炽阳重炮',
     code: 'HELIOS-V',
@@ -944,13 +983,12 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#ff8a3d',
     secondaryColor: '#ffd166',
     defaultUnlocked: false,
-    shardCost: 240,
+    shardCost: 110,
     milestone: {
       kind: 'wave',
-      target: 6,
-      label: '抵达第 6 波',
+      target: 4,
+      label: '抵达第 4 波',
     },
-    unlockHint: buildUnlockHint({ kind: 'wave', target: 6, label: '抵达第 6 波' }, 240),
     summary: '搭载重型脉冲主炮，[生命上限] {+35}，[伤害] {+25%}、[贯穿] {+1}，[爆破] 与光束 [范围] {+20%}',
     traitLines: [
       '主炮改为慢速高伤恒星炮弹，命中附带小型震爆并 [贯穿] {+1} 名目标',
@@ -973,48 +1011,50 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       armor: 96,
       resonance: 78,
     },
-  },
-  {
-    id: 'hyperOmega',
-    name: '超维星核',
-    code: 'HYPER-Ω',
-    displayName: '超维星核 HYPER-Ω',
-    roleTag: '聚焦射线',
-    weaponArchetype: 'beam',
-    weaponName: '共振聚焦射线',
-    signatureTag: '高频触发与折射波场',
-    glyph: '✦',
-    accentColor: '#ff52c8',
-    secondaryColor: '#38e8ff',
+  }),
+  defineHull({
+    id: 'tempestR',
+    name: '雷霆风暴艇',
+    code: 'TEMPEST-R',
+    displayName: '雷霆风暴艇 TEMPEST-R',
+    roleTag: '链雷突袭',
+    weaponArchetype: 'arcRail',
+    weaponName: '链式电弧磁轨炮',
+    signatureTag: '3 跳高压电链与冲刺落雷风暴',
+    glyph: '⚡',
+    accentColor: '#38bdf8',
+    secondaryColor: '#fde047',
     defaultUnlocked: false,
-    shardCost: 380,
+    shardCost: 150,
     milestone: {
-      kind: 'bosses',
-      target: 3,
-      label: '击败 3 位首领',
+      kind: 'kills',
+      target: 500,
+      label: '累计击破 500 敌机',
     },
-    unlockHint: buildUnlockHint({ kind: 'bosses', target: 3, label: '击败 3 位首领' }, 380),
-    summary: '主炮发射瞬发共振射线，[技能威力] 触发频率 {+22%}，[过载] 持续 {+35%}，自带折射与光波动',
+    summary: '搭载链式电弧磁轨炮，命中自动拉起 {3 跳} 高压 [电弧]；高 [移速] 且 [冲刺] 释放落雷风暴',
     traitLines: [
-      '零弹道延迟共振射线直接贯通前排，主炮天然附带额外 {+1} 次 [折射]',
-      '全周期特技冷却加速 {+22%}，[过载] 持续延长 {+35%} 并释放内置光波动',
+      '每发磁轨主炮命中都会自动向周边弹跳 {3 次} 高压 [电弧]，自带 {+8%} [暴击率]',
+      '[移速] {+16%}、[冲刺冷却] {-22%}，每次 [冲刺] 沿轨迹召落多道雷暴清场',
     ],
-    flavor: '拆自坠毁奇点监测站的实验舰，能量回路始终处于半谐振态。',
+    flavor: '风暴测绘队把特斯拉线圈焊进了舰尾推进槽，全速变向时整片空域都在放电。',
     stats: {
       ...BASE_HULL_STATS,
-      skillTriggerRateMult: 1.22,
-      overdriveDurationMult: 1.35,
-      splitProjectileBonus: 1,
-      innatePrismWave: true,
+      moveSpeedMult: 1.16,
+      dashCooldownMult: 0.78,
+      damageMult: 0.96,
+      fireRateMult: 1.04,
+      critChanceBonus: 0.08,
+      arcChainOnHit: 3,
+      dashLightningStorm: true,
     },
     ratings: {
-      firepower: 88,
-      mobility: 84,
-      armor: 74,
-      resonance: 100,
+      firepower: 86,
+      mobility: 96,
+      armor: 64,
+      resonance: 88,
     },
-  },
-  {
+  }),
+  defineHull({
     id: 'valkyrieS',
     name: '苍穹母舰',
     code: 'VALKYRIE-S',
@@ -1027,13 +1067,12 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#5eead4',
     secondaryColor: '#38bdf8',
     defaultUnlocked: false,
-    shardCost: 420,
+    shardCost: 200,
     milestone: {
-      kind: 'wave',
-      target: 10,
-      label: '抵达第 10 波',
+      kind: 'bosses',
+      target: 2,
+      label: '击败 2 位首领',
     },
-    unlockHint: buildUnlockHint({ kind: 'wave', target: 10, label: '抵达第 10 波' }, 420),
     summary: '出击自带 {3 架} 自主截击无人机，[浮游机] 与哨塔伤害 {+35%}，主炮标记引导集火',
     traitLines: [
       '舰载机库常驻 {3 架} 伴飞无人机，无需拾取协议即可形成全向压制网',
@@ -1054,49 +1093,53 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       armor: 84,
       resonance: 92,
     },
-  },
-  {
-    id: 'chronosK',
-    name: '溯时织者',
-    code: 'CHRONOS-K',
-    displayName: '溯时织者 CHRONOS-K',
-    roleTag: '回旋反制',
-    weaponArchetype: 'chakram',
-    weaponName: '回旋光轮投射器',
-    signatureTag: '往返光轮与冲刺弹反',
-    glyph: '◔',
-    accentColor: '#818cf8',
-    secondaryColor: '#67e8f9',
+  }),
+  defineHull({
+    id: 'bastionM',
+    name: '堡垒要塞舰',
+    code: 'BASTION-M',
+    displayName: '堡垒要塞舰 BASTION-M',
+    roleTag: '重装要塞',
+    weaponArchetype: 'fortress',
+    weaponName: '四联浮游要塞阵列',
+    signatureTag: '再生相位盾与驻停双倍火力',
+    glyph: '⬡',
+    accentColor: '#fbbf24',
+    secondaryColor: '#34d399',
     defaultUnlocked: false,
-    shardCost: 520,
+    shardCost: 240,
     milestone: {
-      kind: 'bosses',
-      target: 6,
-      label: '击败 6 位首领',
+      kind: 'wave',
+      target: 7,
+      label: '抵达第 7 波',
     },
-    unlockHint: buildUnlockHint({ kind: 'bosses', target: 6, label: '击败 6 位首领' }, 520),
-    summary: '主炮投掷往返切割的回旋光轮，返程 [伤害] {+45%}；[冲刺] 残影反伤并弹反近身敌弹',
+    summary: '重装四联装浮游炮台要塞：[生命上限] {+55}、自带周期再生 [护盾]，慢速或驻停展开双翼火力 {×2}',
     traitLines: [
-      '回旋光轮沿弧线穿透并回收，返程切割附带 {+45%} 伤害与 {+2} [贯穿]',
-      '[冲刺冷却] {-20%}，[冲刺] 留滞时空残影将接触到的敌方光弹反射回敌阵',
+      '超高舰体装甲（[生命上限] {+55}）并每 {12 秒} 自动再生相位 [护盾]，配属伴飞炮台压制周遭',
+      '减速微调或驻停时自动展开双翼重火炮阵列，主炮与翼炮火力最高翻倍（{+100%}）',
     ],
-    flavor: '搭载微型相移陀螺仪，每次闪避都会在原地切下一秒钟的残影。',
+    flavor: '轨道防卫炮台直接装上推进环升空，站稳阵脚后正面弹幕根本啃不动它的双翼盾。',
     stats: {
       ...BASE_HULL_STATS,
-      moveSpeedMult: 1.12,
-      dashCooldownMult: 0.8,
-      pierceBonus: 2,
-      chakramReturnDamageMult: 1.45,
-      dashReflectBullets: true,
+      maxHpBonus: 55,
+      moveSpeedMult: 0.86,
+      dashCooldownMult: 1.1,
+      damageMult: 1.1,
+      fireRateMult: 0.96,
+      aoeRadiusMult: 1.15,
+      baseDroneCount: 2,
+      droneDamageMult: 1.15,
+      stationaryFirepowerBonus: 1.0,
+      phaseShieldRegenSec: 12,
     },
     ratings: {
-      firepower: 86,
-      mobility: 94,
-      armor: 68,
-      resonance: 90,
+      firepower: 92,
+      mobility: 54,
+      armor: 100,
+      resonance: 80,
     },
-  },
-  {
+  }),
+  defineHull({
     id: 'reaperV',
     name: '绯红收割者',
     code: 'REAPER-V',
@@ -1109,13 +1152,12 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
     accentColor: '#fb7185',
     secondaryColor: '#facc15',
     defaultUnlocked: false,
-    shardCost: 640,
+    shardCost: 280,
     milestone: {
-      kind: 'kills',
-      target: 4000,
-      label: '累计击破 4000 敌机',
+      kind: 'chain',
+      target: 120,
+      label: '单局连锁突破 120',
     },
-    unlockHint: buildUnlockHint({ kind: 'kills', target: 4000, label: '累计击破 4000 敌机' }, 640),
     summary: '挥出近距大扇面裂解刃波，损失生命最高获 {+65%} [全伤害]，近距处决立刻回复 [护盾]',
     traitLines: [
       '近距弧形裂解刃波无视小体碰撞，自带 {+10%} [暴击率] 与大范围横扫',
@@ -1138,10 +1180,182 @@ export const INTERCEPTOR_HULLS: readonly InterceptorHullDef[] = [
       armor: 66,
       resonance: 80,
     },
-  },
+  }),
+  defineHull({
+    id: 'chronosK',
+    name: '溯时织者',
+    code: 'CHRONOS-K',
+    displayName: '溯时织者 CHRONOS-K',
+    roleTag: '回旋反制',
+    weaponArchetype: 'chakram',
+    weaponName: '回旋光轮投射器',
+    signatureTag: '往返光轮与冲刺弹反',
+    glyph: '◔',
+    accentColor: '#818cf8',
+    secondaryColor: '#67e8f9',
+    defaultUnlocked: false,
+    shardCost: 340,
+    milestone: {
+      kind: 'bosses',
+      target: 5,
+      label: '击败 5 位首领',
+    },
+    summary: '主炮投掷往返切割的回旋光轮，返程 [伤害] {+45%}；[冲刺] 残影反伤并弹反近身敌弹',
+    traitLines: [
+      '回旋光轮沿弧线穿透并回收，返程切割附带 {+45%} 伤害与 {+2} [贯穿]',
+      '[冲刺冷却] {-20%}，[冲刺] 留滞时空残影将接触到的敌方光弹反射回敌阵',
+    ],
+    flavor: '搭载微型相移陀螺仪，每次闪避都会在原地切下一秒钟的残影。',
+    stats: {
+      ...BASE_HULL_STATS,
+      moveSpeedMult: 1.12,
+      dashCooldownMult: 0.8,
+      pierceBonus: 2,
+      chakramReturnDamageMult: 1.45,
+      dashReflectBullets: true,
+    },
+    ratings: {
+      firepower: 86,
+      mobility: 94,
+      armor: 68,
+      resonance: 90,
+    },
+  }),
+  defineHull({
+    id: 'mirageN',
+    name: '幻影折射体',
+    code: 'MIRAGE-N',
+    displayName: '幻影折射体 MIRAGE-N',
+    roleTag: '折光分身',
+    weaponArchetype: 'prismTwin',
+    weaponName: '双螺旋交叉折光炮',
+    signatureTag: '双螺旋折光与冲刺分身炮台',
+    glyph: '⟐',
+    accentColor: '#e879f9',
+    secondaryColor: '#38e8ff',
+    defaultUnlocked: false,
+    shardCost: 400,
+    milestone: {
+      kind: 'wave',
+      target: 10,
+      label: '抵达第 10 波',
+    },
+    summary: '主炮齐射双螺旋交叉 [折射] 光束；[冲刺] 在原地部署持续 {4.5 秒} 自动协同开火的实体分身炮台',
+    traitLines: [
+      '双螺旋交叉折光主炮天然附带额外 {+1} 次 [折射] 与 {+6%} [暴击率]，交汇点打出双倍穿刺',
+      '每次 [冲刺] 在出发点留下持续 {4.5 秒} 的实体折射分身炮台，同步朝准星协同开火',
+    ],
+    flavor: '光学迷彩原型机把全息投影做成了带激光膛管的实体硬光体，边闪避就能边铺出交叉火力网。',
+    stats: {
+      ...BASE_HULL_STATS,
+      maxHpBonus: 5,
+      moveSpeedMult: 1.1,
+      dashCooldownMult: 0.82,
+      damageMult: 0.95,
+      fireRateMult: 1.06,
+      critChanceBonus: 0.06,
+      splitProjectileBonus: 1,
+      dashSpawnsMirageTurret: true,
+      mirageTurretDurationSec: 4.5,
+    },
+    ratings: {
+      firepower: 88,
+      mobility: 92,
+      armor: 70,
+      resonance: 94,
+    },
+  }),
+  defineHull({
+    id: 'hyperOmega',
+    name: '超维星核',
+    code: 'HYPER-Ω',
+    displayName: '超维星核 HYPER-Ω',
+    roleTag: '聚焦射线',
+    weaponArchetype: 'beam',
+    weaponName: '共振聚焦射线',
+    signatureTag: '高频触发与折射波场',
+    glyph: '✦',
+    accentColor: '#ff52c8',
+    secondaryColor: '#38e8ff',
+    defaultUnlocked: false,
+    shardCost: 460,
+    milestone: {
+      kind: 'bosses',
+      target: 8,
+      label: '击败 8 位首领',
+    },
+    summary: '主炮发射瞬发共振射线，[技能威力] 触发频率 {+22%}，[过载] 持续 {+35%}，自带折射与光波动',
+    traitLines: [
+      '零弹道延迟共振射线直接贯通前排，主炮天然附带额外 {+1} 次 [折射]',
+      '全周期特技冷却加速 {+22%}，[过载] 持续延长 {+35%} 并释放内置光波动',
+    ],
+    flavor: '拆自坠毁奇点监测站的实验舰，能量回路始终处于半谐振态。',
+    stats: {
+      ...BASE_HULL_STATS,
+      skillTriggerRateMult: 1.22,
+      overdriveDurationMult: 1.35,
+      splitProjectileBonus: 1,
+      innatePrismWave: true,
+    },
+    ratings: {
+      firepower: 88,
+      mobility: 84,
+      armor: 74,
+      resonance: 100,
+    },
+  }),
+  defineHull({
+    id: 'novaX',
+    name: '终焉奇点舰',
+    code: 'NOVA-X',
+    displayName: '终焉奇点舰 NOVA-X',
+    roleTag: '奇点旗舰',
+    weaponArchetype: 'singularityGun',
+    weaponName: '重力坍缩奇点炮',
+    signatureTag: '微引力二次爆裂与吸收黑洞',
+    glyph: '◉',
+    accentColor: '#a855f7',
+    secondaryColor: '#ff5d8f',
+    defaultUnlocked: false,
+    shardCost: 560,
+    milestone: {
+      kind: 'wave',
+      target: 14,
+      label: '抵达第 14 波',
+    },
+    summary: '终局旗舰：重力坍缩主炮在落点产生微 [引力] 牵引并蓄能二次 [爆破]；双极吸收极性弹额外触发微型 [黑洞]',
+    traitLines: [
+      '奇点主炮命中即拉拽周边散兵并引发蓄能二次坍缩 [爆破]，自带 [伤害] {+18%}、[范围] {+25%}',
+      '每次同极吸收极性敌弹额外在敌阵生成吞噬微型 [黑洞]，[生命上限] {+25}、[过载] 时长 {+20%}',
+    ],
+    flavor: '以回收的圣渊帝核残片铸成的终局旗舰，每一次扣动扳机都在场内折出短暂的微型视界。',
+    stats: {
+      ...BASE_HULL_STATS,
+      maxHpBonus: 25,
+      moveSpeedMult: 1.02,
+      damageMult: 1.18,
+      fireRateMult: 0.92,
+      pierceBonus: 1,
+      aoeRadiusMult: 1.25,
+      skillTriggerRateMult: 1.15,
+      overdriveDurationMult: 1.2,
+      gravityCollapseShot: true,
+      polarityAbsorbMicroBlackhole: true,
+    },
+    ratings: {
+      firepower: 100,
+      mobility: 80,
+      armor: 88,
+      resonance: 100,
+    },
+  }),
 ];
 
 export const ALL_HULL_IDS: readonly HullId[] = INTERCEPTOR_HULLS.map((h) => h.id);
+
+export const DAILY_TRIAL_HULL_POOL: readonly HullId[] = INTERCEPTOR_HULLS.filter(
+  (h) => !h.defaultUnlocked,
+).map((h) => h.id);
 
 export const INTERCEPTOR_HULL_MAP: Record<HullId, InterceptorHullDef> = Object.fromEntries(
   INTERCEPTOR_HULLS.map((h) => [h.id, h]),
@@ -1157,6 +1371,69 @@ export function getHullDef(id: HullId): InterceptorHullDef {
   return INTERCEPTOR_HULL_MAP[id] ?? INTERCEPTOR_HULL_MAP.prism01;
 }
 
+function formatUtcDateKey(date: Date = new Date()): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function hashDateKeyFnv1a(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministically picks 1 of the 10 non-starter interceptor hulls for daily free trial
+ * based on the UTC date key (`YYYY-MM-DD`). Uses a coprime stride over UTC day index
+ * so consecutive days never repeat the same trial hull across a full 10-day cycle.
+ */
+export function getDailyTrialHullId(dateKey?: string): HullId {
+  const pool = DAILY_TRIAL_HULL_POOL;
+  const len = pool.length;
+  if (len === 0) return 'prism01';
+
+  const normalized = typeof dateKey === 'string' && dateKey.trim().length > 0
+    ? dateKey.trim()
+    : formatUtcDateKey();
+
+  const match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const utcMs = Date.UTC(year, month - 1, day);
+    if (Number.isFinite(utcMs)) {
+      const dayIndex = Math.floor(utcMs / 86_400_000);
+      // Stride 3 is coprime with 10, visiting all 10 non-starter hulls without consecutive repeats
+      const idx = (((dayIndex * 3) % len) + len) % len;
+      return pool[idx];
+    }
+  }
+
+  const hash = hashDateKeyFnv1a(`prism-surge-daily-trial::${normalized}`);
+  return pool[hash % len];
+}
+
+/**
+ * Returns true if the player can currently sortie with `hullId` — either it is the starter hull,
+ * permanently unlocked, or matches today's free daily trial hull.
+ */
+export function isHullPlayable(
+  hullId: HullId,
+  unlockedHulls: readonly HullId[],
+  trialHullId: HullId | null = getDailyTrialHullId(),
+): boolean {
+  if (!isHullId(hullId)) return false;
+  if (hullId === 'prism01') return true;
+  if (unlockedHulls.includes(hullId)) return true;
+  return trialHullId !== null && hullId === trialHullId;
+}
+
 export function getHullMilestoneCurrent(
   hull: InterceptorHullDef,
   progress?: HullMilestoneProgress | null,
@@ -1169,6 +1446,8 @@ export function getHullMilestoneCurrent(
       return Math.max(0, Math.floor(progress.bestWave ?? 0));
     case 'bosses':
       return Math.max(0, Math.floor(Math.max(progress.totalBosses ?? 0, progress.bestBosses ?? 0)));
+    case 'chain':
+      return Math.max(0, Math.floor(progress.bestChain ?? 0));
   }
 }
 
@@ -1196,6 +1475,8 @@ export function formatHullMilestoneProgress(
       return `最高波次 ${clamped} / ${hull.milestone.target} 波`;
     case 'bosses':
       return `击败首领 ${clamped} / ${hull.milestone.target} 位`;
+    case 'chain':
+      return `单局连锁 ${clamped} / ${hull.milestone.target}`;
   }
 }
 
@@ -1277,7 +1558,7 @@ export function loadSelectedHull(): HullId {
     const raw = window.localStorage.getItem(STORAGE_KEY_SELECTED_HULL);
     if (!raw || !isHullId(raw)) return 'prism01';
     const unlocked = loadUnlockedHulls();
-    return unlocked.includes(raw) ? raw : 'prism01';
+    return isHullPlayable(raw, unlocked, getDailyTrialHullId()) ? raw : 'prism01';
   } catch {
     return 'prism01';
   }

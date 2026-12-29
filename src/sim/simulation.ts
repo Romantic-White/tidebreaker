@@ -279,6 +279,26 @@ export interface DpsBreakdownItem {
   color: string;
 }
 
+export type ContextualTipId =
+  | 'beacon'
+  | 'pillar'
+  | 'rift'
+  | 'slipstream'
+  | 'dropPod'
+  | 'polarityBullet'
+  | 'dustEconomy'
+  | 'evolutionSoon';
+
+const TIP_BIT_BEACON = 1 << 0;
+const TIP_BIT_PILLAR = 1 << 1;
+const TIP_BIT_RIFT = 1 << 2;
+const TIP_BIT_SLIPSTREAM = 1 << 3;
+const TIP_BIT_DROP_POD = 1 << 4;
+const TIP_BIT_POLARITY_BULLET = 1 << 5;
+const TIP_BIT_DUST_ECONOMY = 1 << 6;
+const TIP_BIT_EVOLUTION_SOON = 1 << 7;
+const TIP_ALL_MASK = 0xff;
+
 export const ARENA_RADIUS = 2150;
 export const PLAYER_RADIUS = 18;
 
@@ -405,6 +425,7 @@ const VFX_SOURCE_INDEX: Readonly<Record<VfxDamageSource, number>> = {
   weaponEvolution: DMG_SRC_WEAPON_EVO,
   hullOverdrive: DMG_SRC_HULL_OVERDRIVE,
   tacticalPulse: DMG_SRC_TACTICAL_PULSE,
+  primary: DMG_SRC_PRIMARY,
   fusion: DMG_SRC_FUSION_GENERIC,
 };
 
@@ -471,6 +492,7 @@ interface MutableVfxContext {
   extraDroneCount: number;
   droneDamageMult: number;
   skillRadiusMult: number;
+  forceArcCrit: boolean;
   onAegisShieldGain: (amount: number) => void;
   onOverdriveEnergyGain: (amount: number) => void;
   damageBySource: Float64Array;
@@ -599,6 +621,10 @@ export class GameSimulation {
   runBossNoHitStreak = 0;
   runTookDamageThisBoss = false;
   runDropPodsOpened = 0;
+  runSlipstreamsPassed = 0;
+  runEncountersCompleted = 0;
+  runShopRelicsBought = 0;
+  runOverdriveActivations = 0;
 
   // ==================== Phase 2 Strict Shared Contract Fields ====================
   playerPolarity: 1 | 2 = POLARITY_SOLAR;
@@ -634,7 +660,7 @@ export class GameSimulation {
   runSeed = 1;
   level = 1;
   xp = 0;
-  xpToNext = 115;
+  xpToNext = 155;
   kills = 0;
   wave = 1;
   waveElapsed = 0;
@@ -675,6 +701,23 @@ export class GameSimulation {
   private overdriveChronoRingTimer = 0;
   private overdriveExtendUsed = 0;
   private reaperKillSlashIcd = 0;
+  // V3 Wave B: 4 new hulls, tactical squad assault & contextual tip state (zero-GC)
+  private tempestArcIcd = 0;
+  private overdriveTempestTimer = 0;
+  private readonly tempestTargets = new Int32Array(4);
+  private bastionShieldRegenTimer = 12;
+  private bastionAnchorTimer = 0;
+  private bastionDeployed = false;
+  private overdriveBastionTimer = 0;
+  private overdriveBastionDomePulseTimer = 0;
+  private overdriveBastionSpin = 0;
+  private novaCollapseIcd = 0;
+  private novaAbsorbBhIcd = 0;
+  private tacticalSquadTimer = 6.5;
+  private tacticalSquadIndex = 0;
+  private contextualTipsShownMask = 0;
+  private contextualTipScanTimer = 0.35;
+  private contextualTipCooldown = 0;
   private evoSalvoCounter = 0;
   private evoPolarityToggle = false;
   private evoVortexIcd = 0;
@@ -744,7 +787,6 @@ export class GameSimulation {
   private stationaryChargeStacks = 0;
   private levelUpsEarned = 0;
   private shopTotalPurchases = 0;
-  private overdriveActivationsCount = 0;
   private manualAimActiveNow = false;
   private manualAimOnlyRun = true;
   private bgmSyncTimer = 0;
@@ -819,6 +861,7 @@ export class GameSimulation {
   onEvolutionChoices: ((choices: readonly WeaponEvolutionId[]) => void) | null = null;
   onContractCompleted: ((contractId: TacticalContractId, rewardText: string) => void) | null = null;
   onPolarityChanged: ((polarity: 1 | 2) => void) | null = null;
+  onContextualTip: ((tipId: ContextualTipId, headline: string, actionHint: string) => void) | null = null;
 
   readonly player: PlayerState = {
     x: 0,
@@ -1030,6 +1073,7 @@ export class GameSimulation {
       extraDroneCount: 0,
       droneDamageMult: 1,
       skillRadiusMult: 1,
+      forceArcCrit: false,
       onAegisShieldGain: (amount: number) => {
         this.grantTempShield(amount);
       },
@@ -1082,6 +1126,7 @@ export class GameSimulation {
         this.emitSpaceRipple(x, y, 220, 0.85, 0.88, true);
       },
       onSlipstreamBoost: (x, y) => {
+        this.runSlipstreamsPassed += 1;
         this.player.dashCooldown = 0;
         this.slipstreamHasteTimer = 3.0;
         this.audio.playDash();
@@ -1118,7 +1163,7 @@ export class GameSimulation {
       maxHp: 100,
       hpRegen: 0,
       xp: 0,
-      xpToNext: 115,
+      xpToNext: 155,
       level: 1,
       kills: 0,
       shards: 0,
@@ -1357,7 +1402,27 @@ export class GameSimulation {
       this.relicAgg.wavePhaseShieldCharges +
       this.curseAgg.wavePhaseShieldCharges +
       this.synergyBonuses.autoAegisMaxStacks;
-    this.phaseShieldMax = Math.max(this.phaseShieldLayers, waveShields);
+    const hullRegenShieldCap =
+      (this.activeHullDef.stats.phaseShieldRegenSec ?? 0) > 0 ? 2 : 0;
+    this.phaseShieldMax = Math.max(this.phaseShieldLayers, waveShields, hullRegenShieldCap);
+  }
+
+  private calcXpToNext(level: number): number {
+    const lvIdx = Math.max(0, Math.floor(level) - 1);
+    return Math.round(155 + lvIdx * 92 + lvIdx * lvIdx * 24);
+  }
+
+  private tryEmitContextualTip(
+    bit: number,
+    tipId: ContextualTipId,
+    headline: string,
+    actionHint: string,
+  ): boolean {
+    if (this.mode !== 'playing') return false;
+    if ((this.contextualTipsShownMask & bit) !== 0) return false;
+    this.contextualTipsShownMask |= bit;
+    this.onContextualTip?.(tipId, headline, actionHint);
+    return true;
   }
 
   private refreshWavePhaseShields(): void {
@@ -1390,6 +1455,14 @@ export class GameSimulation {
     this.aetherDust += gained;
     if (worldX !== undefined && worldY !== undefined) {
       awardDustNumber(this.damageNumbers, worldX, worldY - 12, gained);
+    }
+    if (this.mode === 'playing' && gained > 0) {
+      this.tryEmitContextualTip(
+        TIP_BIT_DUST_ECONOMY,
+        'dustEconomy',
+        '收获局内货币·星尘碎屑',
+        '击破精英、信标或裂隙掉星尘碎屑，波次结束后可在星尘商站买奇物与熔炉升星！',
+      );
     }
     return gained;
   }
@@ -1678,11 +1751,16 @@ export class GameSimulation {
   }
 
   getPrimaryDamage(): number {
+    const bastionMult =
+      this.bastionDeployed && (this.activeHullDef.stats.stationaryFirepowerBonus ?? 0) > 0
+        ? 1 + (this.activeHullDef.stats.stationaryFirepowerBonus ?? 0)
+        : 1.0;
     return (
       (18 + this.build.pierce * 5 + this.level * 1.4) *
       this.activeWeaponModDef.stats.damageMult *
       this.getGlobalDamageMult() *
-      this.getChainDamageBonus()
+      this.getChainDamageBonus() *
+      bastionMult
     );
   }
 
@@ -1855,6 +1933,11 @@ export class GameSimulation {
       this.bossIntroTimer > 0 && this.bossIntroMax > 0
         ? Math.max(0, Math.min(1, 1 - this.bossIntroTimer / this.bossIntroMax))
         : 0;
+    ext.slipstreamsPassed = this.runSlipstreamsPassed;
+    ext.weaponEvolutionsCount = this.ownedEvolutions.length;
+    ext.encountersCompleted = this.runEncountersCompleted;
+    ext.shopRelicsBought = this.runShopRelicsBought;
+    ext.overdriveActivations = this.runOverdriveActivations;
 
     let maxSynTier = 0;
     for (let i = 0; i < ALL_SYNERGY_IDS.length; i++) {
@@ -1872,6 +1955,11 @@ export class GameSimulation {
     stats.beaconsCaptured = this.runBeaconsCaptured;
     stats.riftsDestroyed = this.runRiftsDestroyed;
     stats.dropPodsOpened = this.runDropPodsOpened;
+    stats.slipstreamsPassed = this.runSlipstreamsPassed;
+    stats.weaponEvolutionsCount = this.ownedEvolutions.length;
+    stats.encountersCompleted = this.runEncountersCompleted;
+    stats.shopRelicsBought = this.runShopRelicsBought;
+    stats.polarityAbsorbs = this.polarityAbsorbCount;
     stats.elitesKilled = this.runElitesKilled;
     stats.fusionsUnlocked = this.runFusionsUnlocked;
     stats.maxSynergyTierReached = maxSynTier;
@@ -1881,7 +1969,7 @@ export class GameSimulation {
     stats.skippedDraftCount = this.skippedDraftCount;
     stats.bossesDefeated = this.bossesDefeated;
     stats.bossNoHitStreak = this.runBossNoHitStreak;
-    stats.overdriveActivations = this.overdriveActivationsCount;
+    stats.overdriveActivations = this.runOverdriveActivations;
     stats.wave = this.wave;
     stats.curseCount = this.activeCurses.length;
     stats.challengeCount = this.activeChallengeIds.length;
@@ -1988,8 +2076,7 @@ export class GameSimulation {
 
     // Starting level, draft picks, reroll/banish quotas & starter relics + Hull Mastery bonuses
     this.level = Math.max(1, rules.startLevel);
-    const lvIdx = this.level - 1;
-    this.xpToNext = Math.round(115 + lvIdx * 72 + lvIdx * lvIdx * 18);
+    this.xpToNext = this.calcXpToNext(this.level);
     this.pendingStarterDrafts = bonuses.starterDraftPicks + rules.starterDraftPicks;
     this.rerollsLeft = 1 + bonuses.rerollCharges + this.hullMasteryBonuses.bonusRerolls;
     this.banishesLeft = bonuses.banishCharges;
@@ -2030,18 +2117,24 @@ export class GameSimulation {
       this.phaseShieldLayers += this.hullMasteryBonuses.startingPhaseShields;
       this.phaseShieldMax = Math.max(this.phaseShieldMax, this.phaseShieldLayers);
     }
+    const hullRegenSec = this.activeHullDef.stats.phaseShieldRegenSec ?? 0;
+    if (hullRegenSec > 0) {
+      this.phaseShieldLayers = Math.max(this.phaseShieldLayers, 1);
+      this.phaseShieldMax = Math.max(this.phaseShieldMax, 2, this.phaseShieldLayers);
+      this.bastionShieldRegenTimer = hullRegenSec;
+    }
     this.activeChapterIndex = getSectorChapterIndex(this.wave);
 
-    // Seed initial swarm (fewer mobs on Boss Rush Wave 1 since a Boss immediately arrives!)
+    // Seed initial swarm tightly near the visible viewport so enemies rush in immediately!
     if (modeId === 'bossRush') {
       this.bossRushOrder = this.runRng.shuffle([...ALL_BOSS_TEMPLATES]);
-      this.seedInitialSwarm(64, 340, 860);
+      this.seedInitialSwarm(64, 320, 620);
       this.setMusicStateSafe('boss');
     } else if (modeId === 'sandbox') {
-      this.seedInitialSwarm(110, 340, 920);
+      this.seedInitialSwarm(110, 320, 640);
       this.setMusicStateSafe('combat');
     } else {
-      this.seedInitialSwarm(145, 320, 920);
+      this.seedInitialSwarm(145, 320, 640);
       this.setMusicStateSafe('combat');
     }
     this.setMusicMuffledSafe(false);
@@ -2084,7 +2177,7 @@ export class GameSimulation {
 
     this.level = 1;
     this.xp = 0;
-    this.xpToNext = 115;
+    this.xpToNext = this.calcXpToNext(1);
     this.kills = 0;
     this.wave = 1;
     this.waveElapsed = 0;
@@ -2150,6 +2243,21 @@ export class GameSimulation {
     this.overdriveChronoRingTimer = 0;
     this.overdriveExtendUsed = 0;
     this.reaperKillSlashIcd = 0;
+    this.tempestArcIcd = 0;
+    this.overdriveTempestTimer = 0;
+    this.bastionShieldRegenTimer = this.activeHullDef.stats.phaseShieldRegenSec || 12;
+    this.bastionAnchorTimer = 0;
+    this.bastionDeployed = false;
+    this.overdriveBastionTimer = 0;
+    this.overdriveBastionDomePulseTimer = 0;
+    this.overdriveBastionSpin = 0;
+    this.novaCollapseIcd = 0;
+    this.novaAbsorbBhIcd = 0;
+    this.tacticalSquadTimer = 6.5;
+    this.tacticalSquadIndex = 0;
+    this.contextualTipsShownMask = 0;
+    this.contextualTipScanTimer = 0.35;
+    this.contextualTipCooldown = 0;
     this.evoSalvoCounter = 0;
     this.evoPolarityToggle = false;
     this.evoVortexIcd = 0;
@@ -2230,7 +2338,6 @@ export class GameSimulation {
     this.stationaryChargeStacks = 0;
     this.levelUpsEarned = 0;
     this.shopTotalPurchases = 0;
-    this.overdriveActivationsCount = 0;
     this.manualAimActiveNow = false;
     this.manualAimOnlyRun = true;
     this.bgmSyncTimer = 0;
@@ -2242,6 +2349,10 @@ export class GameSimulation {
     this.runBossNoHitStreak = 0;
     this.runTookDamageThisBoss = false;
     this.runDropPodsOpened = 0;
+    this.runSlipstreamsPassed = 0;
+    this.runEncountersCompleted = 0;
+    this.runShopRelicsBought = 0;
+    this.runOverdriveActivations = 0;
 
     this.chainCount = 0;
     this.maxChain = 0;
@@ -2507,6 +2618,8 @@ export class GameSimulation {
     if (this.aetherDust < offer.price) return false;
     this.aetherDust -= offer.price;
     offer.sold = true;
+    this.runShopRelicsBought += 1;
+    this.shopTotalPurchases += 1;
     this.grantRelicInternal(relicId, true);
     this.audio.playShopPurchase();
     return true;
@@ -2535,6 +2648,7 @@ export class GameSimulation {
       }
       this.aetherDust -= offer.price;
       this.grantRelicInternal(picked, true);
+      this.runShopRelicsBought += 1;
       acquiredRelicId = picked;
     } else {
       this.aetherDust -= offer.price;
@@ -2561,8 +2675,7 @@ export class GameSimulation {
           this.xp -= this.xpToNext;
           this.level += 1;
           this.levelUpsEarned += 1;
-          const lvIdx = this.level - 1;
-          this.xpToNext = Math.round(115 + lvIdx * 72 + lvIdx * lvIdx * 18);
+          this.xpToNext = this.calcXpToNext(this.level);
           this.pendingStarterDrafts += 1;
           if (!this.triggeredEvoAt5 && this.level >= WEAPON_EVOLUTION_LEVELS[0] && this.ownedEvolutions.length < 2) {
             this.triggeredEvoAt5 = true;
@@ -2832,11 +2945,25 @@ export class GameSimulation {
     }
 
     this.fireCounterLance(bx, by);
+
+    // Nova-X (`polarityAbsorbMicroBlackhole`): absorbing a matching-polarity bullet unleashes a mini gravity collapse pulse / micro-blackhole!
+    if (this.activeHullDef.stats.polarityAbsorbMicroBlackhole && this.novaAbsorbBhIcd <= 0) {
+      this.novaAbsorbBhIcd = 0.28;
+      const p = this.player;
+      const fx = p.x + Math.cos(p.angle) * 145;
+      const fy = p.y + Math.sin(p.angle) * 145;
+      const pullR = 160 * this.getSkillRadiusMult();
+      const bhDmg = this.getPrimaryDamage() * 1.15;
+      this.vfx.singularities.spawn(fx, fy, 0, 0, pullR, 26, 1.15, 640, bhDmg, 0, 0, 0.35, 0);
+      this.shockwaves.spawn(bx, by, 10, pullR * 0.72, 10, 0.28, 0.66, 0.28, 1.0, 0.94);
+      this.applyGravityPullImpulse(bx, by, pullR * 0.8, 320);
+      this.applyCircleDamage(bx, by, pullR * 0.7, bhDmg * 0.55, 0.9, 0, false, 0, false, DMG_SRC_POLARITY_COUNTER);
+    }
   }
 
   private fireCounterLance(originX: number, originY: number): void {
     const p = this.player;
-    const targetIdx = this.findHighPriorityEnemy(p.x, p.y, 820);
+    const targetIdx = this.findHighPriorityEnemy(p.x, p.y, 640);
     const ang =
       targetIdx >= 0
         ? Math.atan2(this.enemies.y[targetIdx] - originY, this.enemies.x[targetIdx] - originX)
@@ -3196,6 +3323,7 @@ export class GameSimulation {
       this.pendingNextWaveEliteMult *= eff.nextWaveEliteMult;
     }
 
+    this.runEncountersCompleted += 1;
     this.audio.playEncounterChoice();
     this.pendingEncounterId = null;
     if (this.activeRouteNodeId === 'mystery_signal') {
@@ -3336,8 +3464,7 @@ export class GameSimulation {
     if (this.mode === 'title') return;
     const count = Math.max(1, Math.floor(levels));
     this.level += count;
-    const lvIdx = this.level - 1;
-    this.xpToNext = Math.round(115 + lvIdx * 72 + lvIdx * lvIdx * 18);
+    this.xpToNext = this.calcXpToNext(this.level);
 
     // Level up regular/vfx protocols and auto-unlock eligible fusions for instant sandbox fireworks!
     for (let k = 0; k < count; k++) {
@@ -3510,6 +3637,7 @@ export class GameSimulation {
     this.waveElapsed = 0;
     this.waveKills = 0;
     this.rerolledThisWave = 0;
+    this.tacticalSquadTimer = 5.5;
     this.activeWaveEncounterEliteMult = this.pendingNextWaveEliteMult;
     this.pendingNextWaveEliteMult = 1.0;
     this.refreshWavePhaseShields();
@@ -3557,7 +3685,7 @@ export class GameSimulation {
     this.overdriveTimer = isFree ? Math.max(this.overdriveTimer, freeDurationSec) : this.overdriveDuration;
     if (!isFree) {
       this.overdriveCharge = 100;
-      this.overdriveActivationsCount += 1;
+      this.runOverdriveActivations += 1;
     }
 
     // Reset Hull Signature Overdrive timers & counters
@@ -3566,6 +3694,10 @@ export class GameSimulation {
     this.overdriveAutoPulseTimer = 0.9;
     this.overdriveSwarmTimer = 1.6;
     this.overdriveChronoRingTimer = 0.45;
+    this.overdriveTempestTimer = 0.06;
+    this.overdriveBastionTimer = 0.06;
+    this.overdriveBastionDomePulseTimer = 0.02;
+    this.overdriveBastionSpin = 0;
     this.overdriveExtendUsed = 0;
     this.reaperKillSlashIcd = 0;
 
@@ -3589,7 +3721,7 @@ export class GameSimulation {
       DMG_SRC_HULL_OVERDRIVE,
     );
 
-    // Hull-specific immediate signature overdrive effects
+    // Hull-specific immediate signature overdrive effects (all 11 hulls!)
     if (this.selectedHullId === 'auroraX') {
       this.player.dashCooldown = Math.min(this.player.dashCooldown, 0.35);
       this.shockwaves.spawn(this.player.x, this.player.y, 18, 280, 14, 0.34, COL_POLARITY_ASTRAL[0], COL_POLARITY_ASTRAL[1], COL_POLARITY_ASTRAL[2], 0.96);
@@ -3605,9 +3737,67 @@ export class GameSimulation {
         const a = (k / 6) * TWO_PI + p.angle;
         this.vfx.crescents.spawn(p.x, p.y, a, 580, 150, 1.65, 0.46, slashDmg, COL_REAPER_RED[0], COL_REAPER_RED[1], COL_REAPER_RED[2], 8);
       }
+    } else if (this.selectedHullId === 'tempestR') {
+      // Sky Thunder Array: electric surge aura + instant storm begins on 0.06s tick
+      this.shockwaves.spawn(this.player.x, this.player.y, 16, 300, 16, 0.34, 0.22, 0.78, 1.0, 0.98);
+      this.vfx.spawnPhotonWave(this.player.x, this.player.y, 300, 0.56, 0.22, 0.78, 1.0, 4.0);
+    } else if (this.selectedHullId === 'bastionM') {
+      // Absolute Bastion: 195px 360° reflective energy dome!
+      this.reflectEnemyBulletsInRadius(this.player.x, this.player.y, 195);
+      this.shockwaves.spawn(this.player.x, this.player.y, 18, 195, 18, 0.36, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.98);
+      this.vfx.spawnPhotonWave(this.player.x, this.player.y, 195, 0.62, 1.0, 0.78, 0.22, 4.0);
+    } else if (this.selectedHullId === 'mirageN') {
+      // Mirage Kaleidoscope: immediately deploy 3 cooperative mirage turrets in an equilateral triangle!
+      const p = this.player;
+      const triDist = 155;
+      const dur = spec.params.mirageTurretDurationSec ?? 6.5;
+      for (let k = 0; k < 3; k++) {
+        const a = p.angle + (k / 3) * TWO_PI;
+        let tx = p.x + Math.cos(a) * triDist;
+        let ty = p.y + Math.sin(a) * triDist;
+        const d = Math.hypot(tx, ty);
+        if (d > ARENA_RADIUS - 40) {
+          const s = (ARENA_RADIUS - 40) / d;
+          tx *= s;
+          ty *= s;
+        }
+        this.vfx.spawnMirageTurret(tx, ty, dur, true, this.vfxCtx);
+      }
+      this.vfx.spawnPhotonWave(p.x, p.y, 260, 0.58, 0.91, 0.48, 0.98, 3.5);
+    } else if (this.selectedHullId === 'novaX') {
+      // Event Horizon: tear open a giant super-blackhole ahead of the ship devouring enemies & bullets!
+      const p = this.player;
+      const offset = spec.params.blackholeForwardOffsetPx ?? 240;
+      let bx = p.x + Math.cos(p.angle) * offset;
+      let by = p.y + Math.sin(p.angle) * offset;
+      const d = Math.hypot(bx, by);
+      if (d > ARENA_RADIUS - 90) {
+        const s = (ARENA_RADIUS - 90) / d;
+        bx *= s;
+        by *= s;
+      }
+      const pullR = Math.min(430, (spec.params.blackholePullRadiusPx ?? 380) * this.getSkillRadiusMult());
+      const bhDmg = this.getPrimaryDamage() * (spec.params.blackholeDpsMult ?? 1.85);
+      this.vfx.singularities.spawn(
+        bx,
+        by,
+        0,
+        0,
+        pullR,
+        62,
+        Math.max(1.2, this.overdriveTimer),
+        1060,
+        bhDmg,
+        0,
+        0,
+        0.55,
+        1,
+      );
+      this.shockwaves.spawn(bx, by, 24, pullR, 22, 0.46, 0.66, 0.28, 1.0, 0.98);
+      this.audio.playSingularity(bx);
     }
 
-    if (this.selectedHullId !== 'chronosK') {
+    if (this.selectedHullId !== 'chronosK' && this.selectedHullId !== 'bastionM') {
       this.enemyBullets.clearRadius(this.player.x, this.player.y, odRad);
     }
     this.emitSpaceRipple(this.player.x, this.player.y, odRad, 1.12, 0.12, true);
@@ -3651,7 +3841,7 @@ export class GameSimulation {
     const ang = p.angle;
     const ca = Math.cos(ang);
     const sa = Math.sin(ang);
-    const len = 920;
+    const len = 660;
     const halfW = 52;
     const ox = p.x + ca * 22;
     const oy = p.y + sa * 22;
@@ -3859,6 +4049,7 @@ export class GameSimulation {
     ctx.extraDroneCount = this.activeHullDef.stats.baseDroneCount;
     ctx.droneDamageMult = this.activeHullDef.stats.droneDamageMult;
     ctx.skillRadiusMult = this.getSkillRadiusMult();
+    ctx.forceArcCrit = this.overdriveActive && this.selectedHullId === 'tempestR';
 
     this.vfxBladesView.count = this.bladeCountActive;
   }
@@ -4124,10 +4315,13 @@ export class GameSimulation {
     // 11. Resolve deferred post-compaction spawns & AoE pulses safely
     this.flushPostCompactionQueues(isDemo);
 
-    // 12. Pickups, floating damage numbers, visual pools, camera & adaptive BGM intensity
+    // 12. Pickups, floating damage numbers, visual pools, contextual tips, camera & adaptive BGM intensity
     this.updatePickups(dt, isDemo);
     this.damageNumbers.update(baseDt);
     this.updateVisualPools(dt);
+    if (!isDemo) {
+      this.updateContextualTips(baseDt);
+    }
     this.updateCamera(baseDt);
 
     if (!isDemo) {
@@ -4477,6 +4671,25 @@ export class GameSimulation {
       if (this.selectedHullId === 'auroraX') {
         p.fireTimer = 0;
       }
+      // Bastion-M disengages anchored fortress stance when dashing
+      this.bastionAnchorTimer = 0;
+      this.bastionDeployed = false;
+
+      // Mirage-N (`dashSpawnsMirageTurret`): deploy physical refracting mirage turret at departure point!
+      if (this.activeHullDef.stats.dashSpawnsMirageTurret) {
+        this.vfx.spawnMirageTurret(
+          p.x,
+          p.y,
+          this.activeHullDef.stats.mirageTurretDurationSec || 4.5,
+          false,
+          this.vfxCtx,
+        );
+      }
+
+      // Tempest-R (`dashLightningStorm`): call down 2 high-voltage lightning bolts at dash departure!
+      if (this.activeHullDef.stats.dashLightningStorm) {
+        this.triggerTempestDashStorm(p.x, p.y);
+      }
 
       this.audio.playDash();
       this.addTrauma(0.24);
@@ -4593,6 +4806,11 @@ export class GameSimulation {
           true,
           isAuroraOd ? DMG_SRC_HULL_OVERDRIVE : DMG_SRC_TACTICAL_PULSE,
         );
+
+        // Tempest-R (`dashLightningStorm`): call down 2 high-voltage lightning bolts at dash arrival!
+        if (this.activeHullDef.stats.dashLightningStorm) {
+          this.triggerTempestDashStorm(p.x, p.y);
+        }
       }
     } else {
       const targetVx = mx * baseSpeed;
@@ -4605,6 +4823,24 @@ export class GameSimulation {
       // Helios-V Hull: low-speed movement automatically charges temporary shield!
       if (this.selectedHullId === 'heliosV' && curSpeed < baseSpeed * 0.42) {
         this.grantTempShield(3.5 * dt);
+      }
+      // Bastion-M Hull (`stationaryFirepowerBonus`): moving < 35% speed for >= 0.4s enters Fortress Deployed stance (+100% firepower + heavy knockback)!
+      if ((this.activeHullDef.stats.stationaryFirepowerBonus ?? 0) > 0) {
+        if (curSpeed < baseSpeed * 0.35) {
+          this.bastionAnchorTimer += dt;
+          if (!this.bastionDeployed && this.bastionAnchorTimer >= 0.4) {
+            this.bastionDeployed = true;
+            this.shockwaves.spawn(p.x, p.y, 12, 76, 9, 0.24, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.92);
+            this.audio.playShieldBlock(p.x);
+          }
+        } else {
+          this.bastionAnchorTimer = Math.max(0, this.bastionAnchorTimer - dt * 2.2);
+          if (this.bastionAnchorTimer < 0.15) {
+            this.bastionDeployed = false;
+          }
+        }
+      } else {
+        this.bastionDeployed = false;
       }
       // Relic `prismCapacitor`: moving below 35% max speed charges up to 3 burst stacks!
       if (this.relicAgg.stationaryChargeMaxStacks > 0) {
@@ -4733,13 +4969,15 @@ export class GameSimulation {
               const dy = e.y[idx] - by;
               const hr = e.size[idx] * 0.65 + br;
               if (dx * dx + dy * dy <= hr * hr) {
-                const retaliateDmg = Math.max(36, eb.damage[b] * dmgScale);
+                const isBastionOd = this.overdriveActive && this.selectedHullId === 'bastionM';
+                const retaliateDmg = Math.max(36, eb.damage[b] * dmgScale) * (isBastionOd ? 1.45 : 1.0);
                 const src =
-                  this.overdriveActive && this.selectedHullId === 'chronosK'
+                  this.overdriveActive && (this.selectedHullId === 'chronosK' || this.selectedHullId === 'bastionM')
                     ? DMG_SRC_HULL_OVERDRIVE
                     : DMG_SRC_TACTICAL_PULSE;
                 this.applyDamageToEnemy(idx, retaliateDmg, true, true, false, false, src);
-                this.shockwaves.spawn(bx, by, 8, 72, 8, 0.22, COL_CHRONO_VIOLET[0], COL_CHRONO_VIOLET[1], COL_CHRONO_VIOLET[2], 0.92);
+                const rCol = isBastionOd ? COL_GOLD_SPARK : COL_CHRONO_VIOLET;
+                this.shockwaves.spawn(bx, by, 8, 72, 8, 0.22, rCol[0], rCol[1], rCol[2], 0.92);
                 eb.swapRemove(b);
                 hit = true;
                 break;
@@ -4769,9 +5007,9 @@ export class GameSimulation {
     const kind = this.enemies.kind;
 
     let bestIdx = -1;
-    let bestScoreSq = 760 * 760;
+    let bestScoreSq = 560 * 560;
 
-    const searchRad = 520;
+    const searchRad = 560;
     const minCx = this.grid.cellX(px - searchRad);
     const maxCx = this.grid.cellX(px + searchRad);
     const minCy = this.grid.cellY(py - searchRad);
@@ -4792,14 +5030,16 @@ export class GameSimulation {
             const dx = ex[i] - px;
             const dy = ey[i] - py;
             const d2 = dx * dx + dy * dy;
-            if (d2 < urgentDistSq) {
-              urgentDistSq = d2;
-              urgentIdx = i;
-            }
-            const score = eid[i] === prevId ? d2 * 0.72 : d2;
-            if (score < bestScoreSq) {
-              bestScoreSq = score;
-              bestIdx = i;
+            if (d2 <= 560 * 560) {
+              if (d2 < urgentDistSq) {
+                urgentDistSq = d2;
+                urgentIdx = i;
+              }
+              const score = eid[i] === prevId ? d2 * 0.72 : d2;
+              if (score < bestScoreSq) {
+                bestScoreSq = score;
+                bestIdx = i;
+              }
             }
           }
           i = next[i];
@@ -4816,26 +5056,11 @@ export class GameSimulation {
     ) {
       const cdx = ex[this.activeCoreIndex] - px;
       const cdy = ey[this.activeCoreIndex] - py;
-      if (cdx * cdx + cdy * cdy < 780 * 780) {
+      if (cdx * cdx + cdy * cdy <= 720 * 720) {
         bestIdx = this.activeCoreIndex;
       }
     } else if (urgentIdx >= 0) {
       bestIdx = urgentIdx;
-    }
-
-    if (bestIdx < 0) {
-      let farDistSq = 980 * 980;
-      const stride = n > 1200 ? (n / 600) | 0 : 1;
-      for (let i = 0; i < n; i += stride) {
-        if (ehp[i] <= 0) continue;
-        const dx = ex[i] - px;
-        const dy = ey[i] - py;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < farDistSq) {
-          farDistSq = d2;
-          bestIdx = i;
-        }
-      }
     }
 
     if (bestIdx < 0) {
@@ -4877,6 +5102,9 @@ export class GameSimulation {
     }
     if (this.evoVortexIcd > 0) this.evoVortexIcd = Math.max(0, this.evoVortexIcd - dt);
     if (this.reaperKillSlashIcd > 0) this.reaperKillSlashIcd = Math.max(0, this.reaperKillSlashIcd - dt);
+    if (this.tempestArcIcd > 0) this.tempestArcIcd = Math.max(0, this.tempestArcIcd - dt);
+    if (this.novaCollapseIcd > 0) this.novaCollapseIcd = Math.max(0, this.novaCollapseIcd - dt);
+    if (this.novaAbsorbBhIcd > 0) this.novaAbsorbBhIcd = Math.max(0, this.novaAbsorbBhIcd - dt);
     if (this.evoRampDecayTimer > 0) {
       this.evoRampDecayTimer -= dt;
       if (this.evoRampDecayTimer <= 0) this.evoRampStacks = 0;
@@ -4956,6 +5184,30 @@ export class GameSimulation {
           this.overdriveChronoRingTimer = 0.85;
           this.shockwaves.spawn(this.player.x, this.player.y, 20, 185, 8, 0.42, 0.28, 0.74, 1.0, 0.72);
         }
+      } else if (this.selectedHullId === 'tempestR') {
+        // Sky Thunder Array: every 0.34s drop 3 guaranteed-crit high-voltage chained sky bolts inside viewport!
+        this.overdriveTempestTimer -= dt;
+        if (this.overdriveTempestTimer <= 0) {
+          this.overdriveTempestTimer = 0.34;
+          this.fireTempestOverdriveVolley();
+        }
+      } else if (this.selectedHullId === 'bastionM') {
+        // Absolute Bastion: continuous 195px 360° reflective energy dome + 8-way heavy bombardment every 0.42s!
+        const reflected = this.reflectEnemyBulletsInRadius(this.player.x, this.player.y, 195);
+        if (reflected > 0) {
+          this.audio.playMirrorRefract(this.player.x);
+          this.shockwaves.spawn(this.player.x, this.player.y, 16, 195, 12, 0.24, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.94);
+        }
+        this.overdriveBastionDomePulseTimer -= dt;
+        if (this.overdriveBastionDomePulseTimer <= 0) {
+          this.overdriveBastionDomePulseTimer = 0.36;
+          this.shockwaves.spawn(this.player.x, this.player.y, 180, 195, 10, 0.34, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.78);
+        }
+        this.overdriveBastionTimer -= dt;
+        if (this.overdriveBastionTimer <= 0) {
+          this.overdriveBastionTimer = 0.42;
+          this.fireBastionOverdriveBombardment();
+        }
       }
 
       if (this.overdriveTimer <= 0) {
@@ -4966,6 +5218,10 @@ export class GameSimulation {
         if (!wasFree) {
           this.overdriveCharge = 0;
           this.overdriveCooldownTimer = 3.0;
+        }
+        // Nova-X Event Horizon: trigger cataclysmic supernova collapse detonation on overdrive end!
+        if (this.selectedHullId === 'novaX') {
+          this.vfx.collapseEventHorizons();
         }
         // Relic `overdriveAfterglow`: 420px bullet-clearing nova dealing 240% primary damage!
         if (this.relicAgg.overdriveEndClearRadius > 0) {
@@ -5014,6 +5270,22 @@ export class GameSimulation {
           this.relicAgg.autoChronoClearBullets,
           this.vfxCtx,
         );
+      }
+    }
+
+    // Bastion-M Hull (`phaseShieldRegenSec`): regenerate 1 Phase Shield layer every 12s (cap >= 2)
+    const hullRegenSec = this.activeHullDef.stats.phaseShieldRegenSec ?? 0;
+    if (hullRegenSec > 0) {
+      const cap = Math.max(2, this.phaseShieldMax);
+      if (this.phaseShieldLayers < cap) {
+        this.bastionShieldRegenTimer -= dt;
+        if (this.bastionShieldRegenTimer <= 0) {
+          this.bastionShieldRegenTimer = hullRegenSec;
+          this.phaseShieldLayers += 1;
+          this.phaseShieldMax = Math.max(this.phaseShieldMax, cap, this.phaseShieldLayers);
+          this.shockwaves.spawn(this.player.x, this.player.y, 12, 84, 9, 0.28, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.92);
+          this.audio.playShieldBlock(this.player.x);
+        }
       }
     }
 
@@ -5104,8 +5376,10 @@ export class GameSimulation {
       } else {
         const anomalyWaveTempo = this.activeAnomaly ? this.activeAnomaly.effects.waveTempoMult : 1.0;
         const routeWaveTempo = this.activeRouteEffects?.waveTempoMult ?? 1.0;
-        this.waveElapsed += dt * anomalyWaveTempo * routeWaveTempo;
         const killFrac = waveCfg.killTarget > 0 ? Math.min(1, this.waveKills / waveCfg.killTarget) : 0;
+        const fastClearSprint =
+          waveCfg.killTarget > 0 && this.waveKills >= waveCfg.killTarget ? 2.8 : 1.0;
+        this.waveElapsed += dt * anomalyWaveTempo * routeWaveTempo * fastClearSprint;
         const effDuration =
           Math.max(
             waveCfg.minDurationSec,
@@ -5175,16 +5449,26 @@ export class GameSimulation {
         this.spawnTidalWall(count, waveCfg);
       }
     }
+
+    // Active-pressure Tactical Squad Assaults every 7.2~9.0s mid-wave (zero-GC!)
+    if (!isDemo && this.bossIntroTimer <= 0 && this.enemies.count < MAX_ENEMIES - 128) {
+      this.tacticalSquadTimer -= dt * (this.isEffectiveBossWave(this.wave) ? 0.65 : 1.0);
+      if (this.tacticalSquadTimer <= 0) {
+        this.tacticalSquadTimer = 7.2 + this.runRng.next() * 1.8;
+        this.spawnTacticalSquad(waveCfg);
+      }
+    }
   }
 
   private spawnEdgeCluster(count: number, waveCfg: WaveConfig): void {
-    const spawnDist = Math.hypot(this.viewHalfW, this.viewHalfH) + 120;
     const baseAngle = Math.random() * TWO_PI;
     const arcSpan = 1.6;
 
     for (let i = 0; i < count; i++) {
       const a = baseAngle + (Math.random() - 0.5) * arcSpan;
-      const r = spawnDist + Math.random() * 260;
+      // Tightly hug the visible viewport edge (540~680px) so waves pour on-screen in 1.5~2.5s!
+      const dirFactor = Math.abs(Math.cos(a));
+      const r = 540 + dirFactor * 75 + Math.random() * 65;
       let sx = this.player.x + Math.cos(a) * r;
       let sy = this.player.y + Math.sin(a) * r;
       const d = Math.hypot(sx, sy);
@@ -5199,13 +5483,13 @@ export class GameSimulation {
 
   private spawnTidalWall(count: number, waveCfg: WaveConfig): void {
     const dirAngle = Math.random() * TWO_PI;
-    const baseDist = Math.hypot(this.viewHalfW, this.viewHalfH) + 160;
-    const rows = 4;
+    const baseDist = 550 + Math.abs(Math.cos(dirAngle)) * 60;
+    const rows = 3;
     const cols = Math.max(10, Math.floor(count / rows));
     const arcWidth = 1.32;
 
     for (let r = 0; r < rows; r++) {
-      const dist = baseDist + r * 42;
+      const dist = baseDist + r * 26;
       for (let c = 0; c < cols; c++) {
         const t = cols > 1 ? c / (cols - 1) - 0.5 : 0;
         const a = dirAngle + t * arcWidth + (Math.random() - 0.5) * 0.025;
@@ -5219,6 +5503,246 @@ export class GameSimulation {
         }
         this.spawnSingleEnemy(sx, sy, waveCfg);
       }
+    }
+  }
+
+  /**
+   * Zero-GC tactical squad assault formations spawned tightly at the viewport edge (540~650px):
+   * 0 = 360° Encirclement Ring (forces dash / pulse breakout)
+   * 1 = Twin-Flank Spearhead (high-speed Dart Strikers + rear Prism Snipers)
+   * 2 = Shielded Phalanx (Hex Bastions + Aegis Pentagons vanguard + rear polarized Elite)
+   */
+  private spawnTacticalSquad(waveCfg: WaveConfig): void {
+    const modeRules = this.getActiveModeDef().rules;
+    const baseHp = waveCfg.enemyHp * modeRules.enemyHpMult;
+    const baseSpd = waveCfg.enemySpeed;
+    const px = this.player.x;
+    const py = this.player.y;
+    const formation = (this.tacticalSquadIndex++) % 3;
+    const clampR = ARENA_RADIUS - 42;
+
+    const spawnClamped = (
+      x: number,
+      y: number,
+      vx: number,
+      vy: number,
+      size: number,
+      hp: number,
+      spd: number,
+      kind: number,
+      ang: number,
+      angVel: number,
+      isElite = 0,
+      affix = ELITE_AFFIX_NONE,
+      shieldHp = 0,
+      polarity = POLARITY_NONE,
+    ): void => {
+      let sx = x;
+      let sy = y;
+      const d = Math.hypot(sx, sy);
+      if (d > clampR) {
+        const s = clampR / d;
+        sx *= s;
+        sy *= s;
+      }
+      this.enemies.spawn(
+        sx,
+        sy,
+        vx,
+        vy,
+        size,
+        hp,
+        spd,
+        kind,
+        Math.random(),
+        ang,
+        angVel,
+        -1,
+        isElite,
+        affix,
+        shieldHp,
+        polarity,
+      );
+      this.markEnemyEncountered(kind);
+    };
+
+    if (formation === 0) {
+      // 360° Tight Encirclement Ring (545~585px) closing inward from all angles
+      const ringCount = Math.min(24, 14 + Math.floor(this.wave * 0.85));
+      const baseA = this.runRng.next() * TWO_PI;
+      for (let k = 0; k < ringCount; k++) {
+        const a = baseA + (k / ringCount) * TWO_PI;
+        const r = 545 + Math.abs(Math.cos(a)) * 45;
+        const sx = px + Math.cos(a) * r;
+        const sy = py + Math.sin(a) * r;
+        const inward = a + Math.PI;
+        const isFast = k % 3 === 0;
+        const isPulse = this.wave >= 3 && k % 6 === 3;
+        const kind = isPulse ? ENEMY_PULSE : isFast ? ENEMY_FAST : ENEMY_STANDARD;
+        const sz = isPulse ? 30 : isFast ? 23.5 : 20;
+        const hp = baseHp * (isPulse ? 2.1 : isFast ? 0.92 : 1.05);
+        const spd = baseSpd * (isFast ? 1.44 : isPulse ? 0.96 : 1.12);
+        spawnClamped(sx, sy, Math.cos(inward) * 95, Math.sin(inward) * 95, sz, hp, spd, kind, inward, isFast ? 0 : 1.8);
+      }
+      return;
+    }
+
+    const moveSpd = Math.hypot(this.player.vx, this.player.vy);
+    const approachA =
+      moveSpd > 60
+        ? Math.atan2(this.player.vy, this.player.vx) + (this.runRng.next() - 0.5) * 0.6
+        : this.runRng.next() * TWO_PI;
+
+    if (formation === 1) {
+      // Twin-Flank Spearhead: two V-chevrons of high-speed Dart Strikers + rear Prism Sniper line
+      for (let wing = -1; wing <= 1; wing += 2) {
+        const wingA = approachA + wing * 0.58;
+        const baseR = 555 + Math.abs(Math.cos(wingA)) * 55;
+        const ca = Math.cos(wingA);
+        const sa = Math.sin(wingA);
+        const perpX = -sa;
+        const perpY = ca;
+        const inward = wingA + Math.PI;
+
+        // 4 Dart Strikers in a sharp spearhead V
+        for (let dIdx = 0; dIdx < 4; dIdx++) {
+          const rank = dIdx === 0 ? 0 : dIdx <= 2 ? 1 : 2;
+          const lateral = dIdx === 0 ? 0 : dIdx === 1 ? -34 : dIdx === 2 ? 34 : 0;
+          const dist = baseR + rank * 32;
+          const sx = px + ca * dist + perpX * lateral;
+          const sy = py + sa * dist + perpY * lateral;
+          spawnClamped(
+            sx,
+            sy,
+            Math.cos(inward) * 125,
+            Math.sin(inward) * 125,
+            23.5,
+            baseHp * 0.92,
+            baseSpd * 1.46,
+            ENEMY_FAST,
+            inward,
+            0,
+          );
+        }
+
+        // 2 Rear Prism Snipers laying down crossfire sightlines
+        for (let sIdx = -1; sIdx <= 1; sIdx += 2) {
+          const dist = baseR + 74;
+          const sx = px + ca * dist + perpX * (sIdx * 48);
+          const sy = py + sa * dist + perpY * (sIdx * 48);
+          const pol =
+            this.wave >= 2
+              ? ((wing > 0 ? sIdx > 0 : sIdx < 0) ? POLARITY_SOLAR : POLARITY_ASTRAL)
+              : POLARITY_NONE;
+          spawnClamped(
+            sx,
+            sy,
+            Math.cos(inward) * 70,
+            Math.sin(inward) * 70,
+            25.5,
+            baseHp * 1.5,
+            baseSpd * 1.1,
+            ENEMY_SNIPER,
+            inward,
+            0,
+            0,
+            ELITE_AFFIX_NONE,
+            0,
+            pol,
+          );
+        }
+      }
+      return;
+    }
+
+    // Formation 2: Shielded Phalanx — Hex Bastions + Aegis Pentagons vanguard + rear polarized Elite!
+    const baseR = 560 + Math.abs(Math.cos(approachA)) * 58;
+    const ca = Math.cos(approachA);
+    const sa = Math.sin(approachA);
+    const perpX = -sa;
+    const perpY = ca;
+    const inward = approachA + Math.PI;
+
+    const heavyCount = this.wave >= 2 ? 3 : 2;
+    const heavyHalf = (heavyCount - 1) * 0.5;
+    for (let h = 0; h < heavyCount; h++) {
+      const lat = (h - heavyHalf) * 66;
+      spawnClamped(
+        px + ca * baseR + perpX * lat,
+        py + sa * baseR + perpY * lat,
+        Math.cos(inward) * 60,
+        Math.sin(inward) * 60,
+        39,
+        baseHp * 3.6,
+        baseSpd * 0.72,
+        ENEMY_HEAVY,
+        inward,
+        0.6,
+      );
+    }
+
+    const aegisCount = this.wave >= 2 ? 2 : 1;
+    const aegisHalf = (aegisCount - 1) * 0.5;
+    for (let a = 0; a < aegisCount; a++) {
+      const lat = (a - aegisHalf) * 76;
+      spawnClamped(
+        px + ca * (baseR + 36) + perpX * lat,
+        py + sa * (baseR + 36) + perpY * lat,
+        Math.cos(inward) * 65,
+        Math.sin(inward) * 65,
+        32,
+        baseHp * 2.5,
+        baseSpd * 0.84,
+        ENEMY_AEGIS_PENTAGON,
+        inward,
+        1.1,
+      );
+    }
+
+    // Polarized Elite commander tucked safely behind the shield wall!
+    const eliteCount = this.wave >= 6 ? 2 : 1;
+    const eliteHalf = (eliteCount - 1) * 0.5;
+    for (let eIdx = 0; eIdx < eliteCount; eIdx++) {
+      const lat = (eIdx - eliteHalf) * 64;
+      const eliteKind =
+        this.wave >= 4 ? ENEMY_SPIRAL_CROSS : ENEMY_SNIPER;
+      const elitePol = ((this.tacticalSquadIndex + eIdx) & 1) === 0 ? POLARITY_SOLAR : POLARITY_ASTRAL;
+      const eliteHp = baseHp * 3.4;
+      spawnClamped(
+        px + ca * (baseR + 74) + perpX * lat,
+        py + sa * (baseR + 74) + perpY * lat,
+        Math.cos(inward) * 70,
+        Math.sin(inward) * 70,
+        35,
+        eliteHp,
+        baseSpd * 0.96,
+        eliteKind,
+        inward,
+        eliteKind === ENEMY_SPIRAL_CROSS ? 3.6 : 0,
+        1,
+        ELITE_AFFIX_FORTIFIED,
+        eliteHp * 0.45,
+        elitePol,
+      );
+    }
+
+    // 6 Flanking Escorts
+    for (let f = 0; f < 6; f++) {
+      const side = (f & 1) === 0 ? -1 : 1;
+      const rowOff = Math.floor(f / 2) * 32;
+      const lat = side * (95 + rowOff * 0.45);
+      spawnClamped(
+        px + ca * (baseR + rowOff) + perpX * lat,
+        py + sa * (baseR + rowOff) + perpY * lat,
+        Math.cos(inward) * 85,
+        Math.sin(inward) * 85,
+        20,
+        baseHp * 1.0,
+        baseSpd * 1.08,
+        ENEMY_STANDARD,
+        inward,
+        1.6,
+      );
     }
   }
 
@@ -5441,7 +5965,7 @@ export class GameSimulation {
    */
   private startBossIntro(bossDef: BossDef): void {
     const a = this.runRng.next() * TWO_PI;
-    const dist = Math.min(540, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.72);
+    const dist = Math.min(480, Math.max(360, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.62));
     let sx = this.player.x + Math.cos(a) * dist;
     let sy = this.player.y + Math.sin(a) * dist;
     const d = Math.hypot(sx, sy);
@@ -5919,18 +6443,18 @@ export class GameSimulation {
     const coreBonus = (1 + pierceLv * 0.22) * (1 + this.build.armorBreaker * 0.18);
     let length = isHeavyBeam ? 64 + pierceLv * 5 : 44 + pierceLv * 3.5;
     let width = isHeavyBeam ? 12.5 + pierceLv * 0.9 : 9.2 + pierceLv * 0.6;
-    let life = 0.92 * hull.stats.weaponRangeMult;
+    let life = 0.68 * hull.stats.weaponRangeMult;
     let bulletKind = isHeavyBeam ? BULLET_PIERCE : BULLET_NEEDLE;
     let weaponKind = WEAPON_NEEDLE;
 
-    // 7 Hull Primary Weapon Archetype Differentiation!
+    // 11 Hull Primary Weapon Archetype Differentiation!
     if (archetype === 'shotgun') {
       // Aurora-X: Wide-fan phase scatter shotgun
       weaponKind = WEAPON_SCATTER;
       count += 3;
       spreadStep = Math.max(0.065, 0.56 / Math.max(2, count - 1));
       baseDmg *= 0.68;
-      life = 0.52 * hull.stats.weaponRangeMult;
+      life = 0.5 * hull.stats.weaponRangeMult;
       length = 34 + pierceLv * 2;
       width = 8.4;
       speed *= 0.96;
@@ -5942,27 +6466,29 @@ export class GameSimulation {
       speed *= 0.78;
       length = 54 + pierceLv * 4;
       width = 18.5 + pierceLv * 1.1;
-      life = 1.1 * hull.stats.weaponRangeMult;
+      life = 0.84 * hull.stats.weaponRangeMult;
     } else if (archetype === 'beam') {
       // Hyper-Omega: High-pierce refractive beam
       weaponKind = WEAPON_REFRACT_BEAM;
       bulletKind = BULLET_PIERCE;
       pierceCount += 2;
-      length = 88 + pierceLv * 6;
+      length = 82 + pierceLv * 5;
       width = 13.5 + pierceLv * 0.9;
-      speed *= 1.24;
+      speed *= 1.2;
+      life = 0.58 * hull.stats.weaponRangeMult;
     } else if (archetype === 'carrier') {
       // Valkyrie-S: Marker darts that paint targets for innate drone swarm
       weaponKind = WEAPON_NEEDLE;
       speed *= 1.1;
       length = 48;
       width = 8.6;
+      life = 0.62 * hull.stats.weaponRangeMult;
     } else if (archetype === 'chakram') {
       // Chronos-K: Returning boomerang chakram (+45% damage on return leg!)
       weaponKind = WEAPON_BOOMERANG;
       bulletKind = BULLET_PIERCE;
       speed *= 0.76;
-      life = 1.18;
+      life = 1.08;
       pierceCount += 3;
       length = 38 + pierceLv * 2.5;
       width = 16.5 + pierceLv * 0.8;
@@ -5976,6 +6502,47 @@ export class GameSimulation {
       pierceCount += 4;
       length = (36 + pierceLv * 2.5) * (reaperBoost > 1 ? 1.35 : 1.0);
       width = (28 + pierceLv * 2.4) * reaperBoost;
+    } else if (archetype === 'arcRail') {
+      // Tempest-R: High-pierce electric-blue magnetic rail beam (auto-chains 3+ arcs on hit!)
+      weaponKind = WEAPON_REFRACT_BEAM;
+      bulletKind = BULLET_PIERCE;
+      pierceCount += 2;
+      speed *= 1.22;
+      length = 66 + pierceLv * 5;
+      width = 10.6 + pierceLv * 0.7;
+      life = 0.62 * hull.stats.weaponRangeMult;
+    } else if (archetype === 'fortress') {
+      // Bastion-M: Quad-mount symmetric heavy wing cannons (2x firepower + heavy knockback when deployed!)
+      weaponKind = WEAPON_CANNON;
+      bulletKind = BULLET_PIERCE;
+      count = Math.max(4, count + 3);
+      if ((count & 1) === 1) count += 1; // keep left/right wing mounts strictly symmetric
+      baseDmg *= 0.36;
+      speed *= 0.92;
+      length = 46 + pierceLv * 3.5;
+      width = (14.5 + pierceLv * 0.85) * (this.bastionDeployed ? 1.26 : 1.0);
+      life = 0.7 * hull.stats.weaponRangeMult;
+    } else if (archetype === 'prismTwin') {
+      // Mirage-N: Intersecting double-helix refracting twin beams (high pierce & crit!)
+      weaponKind = WEAPON_REFRACT_BEAM;
+      bulletKind = BULLET_PIERCE;
+      count = Math.max(2, count + 1);
+      if ((count & 1) === 1) count += 1;
+      pierceCount += 2;
+      baseDmg *= 0.64;
+      speed *= 1.08;
+      length = 60 + pierceLv * 4;
+      width = 10.2 + pierceLv * 0.7;
+      life = 0.66 * hull.stats.weaponRangeMult;
+    } else if (archetype === 'singularityGun') {
+      // Nova-X: Dark-violet gravity-collapse cannon orbs (micro-pull + collapse detonation on impact!)
+      weaponKind = WEAPON_CANNON;
+      bulletKind = BULLET_PIERCE;
+      baseDmg *= 1.15;
+      speed *= 0.86;
+      length = 50 + pierceLv * 4;
+      width = 16.5 + pierceLv * 1.0;
+      life = 0.72 * hull.stats.weaponRangeMult;
     }
 
     // Apply Daedalus Primary Weapon Evolutions (firing-stage modifiers)
@@ -6002,13 +6569,39 @@ export class GameSimulation {
     // Apply weapon mod spread adjustment + Barrage Synergy 2-tier spread tightening
     spreadStep = Math.max(0.02, (spreadStep + mod.spreadRadBonus * 0.25) * (1 - this.synergyBonuses.spreadTightenPct));
 
+    const fwdCos = Math.cos(p.angle);
+    const fwdSin = Math.sin(p.angle);
+    const perpX = -fwdSin;
+    const perpY = fwdCos;
     const half = (count - 1) * 0.5;
+    const helixWave = archetype === 'prismTwin' ? Math.sin(this.simTime * 11.5) * 5.5 : 0;
+
     for (let i = 0; i < count; i++) {
-      const a = p.angle + (i - half) * spreadStep;
+      const slotOffset = i - half;
+      let a = p.angle + slotOffset * spreadStep;
+      let sx = p.x + Math.cos(a) * 28;
+      let sy = p.y + Math.sin(a) * 28;
+
+      if (archetype === 'fortress') {
+        // Symmetric dual-wing quad cannons (left wing 2 barrels, right wing 2 barrels)
+        const wingSign = slotOffset < 0 ? -1 : 1;
+        const wingRank = Math.abs(slotOffset) - 0.5;
+        const lateral = wingSign * (11 + wingRank * 11.5);
+        a = p.angle + slotOffset * (this.bastionDeployed ? 0.028 : 0.042);
+        sx = p.x + fwdCos * 24 + perpX * lateral;
+        sy = p.y + fwdSin * 24 + perpY * lateral;
+      } else if (archetype === 'prismTwin') {
+        // Double-helix intersecting prism twin beams crossing at mid-range!
+        const pairSign = (i & 1) === 0 ? -1 : 1;
+        const pairRank = Math.floor(i / 2) - (Math.floor(count / 2) - 1) * 0.5;
+        const lateral = pairSign * (15 + helixWave) + pairRank * 10;
+        a = p.angle + pairRank * spreadStep - pairSign * 0.062;
+        sx = p.x + fwdCos * 26 + perpX * lateral;
+        sy = p.y + fwdSin * 26 + perpY * lateral;
+      }
+
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      const sx = p.x + ca * 28;
-      const sy = p.y + sa * 28;
       this.bullets.spawn(
         sx,
         sy,
@@ -6025,6 +6618,13 @@ export class GameSimulation {
         weaponKind,
         baseFlags,
       );
+    }
+
+    // Mirage-N Signature Overdrive (`mirage_kaleidoscope`): deployed mirage turrets synchronize cross-lattice laser beams with primary fire!
+    if (!isDemo && this.selectedHullId === 'mirageN' && this.overdriveActive) {
+      const focusX = p.x + fwdCos * 280;
+      const focusY = p.y + fwdSin * 280;
+      this.vfx.fireMirageCrossVolley(focusX, focusY, baseDmg * 1.15, true, this.vfxCtx);
     }
 
     // Evolution 5 (`evo_overcharge_burst`): every 4th salvo fires a 240% damage piercing mega-beam!
@@ -6276,7 +6876,7 @@ export class GameSimulation {
                         ? DMG_SRC_WEAPON_EVO
                         : wKind === WEAPON_REFRACT_BEAM && (bCurFlags & BULLET_FLAG_REFRACTED) !== 0
                           ? DMG_SRC_REFRACT_PILLAR
-                          : b.maxLife[i] <= 0.79 && wKind === WEAPON_NEEDLE && this.build.splitPrism > 0
+                          : b.maxLife[i] <= 0.47 && wKind === WEAPON_NEEDLE && this.build.splitPrism > 0
                             ? VFX_SOURCE_INDEX.splitPrism
                             : DMG_SRC_PRIMARY;
 
@@ -6301,9 +6901,12 @@ export class GameSimulation {
                   );
                   b.lastHitId[i] = eid[e];
 
-                  // Tactile hit micro-knockback (+ Evolution 3 `evo_heavy_shatter` knockback & armor shred!)
+                  // Tactile hit micro-knockback (+ Bastion-M Fortress Deployed strong knockback + Evolution 3 `evo_heavy_shatter`!)
                   if (ekind[e] !== ENEMY_CORE) {
                     let kb = wKind === WEAPON_CANNON ? 165 : wKind === WEAPON_BLADE_WAVE ? 85 : 36;
+                    if (this.selectedHullId === 'bastionM' && this.bastionDeployed && isPrimaryBullet) {
+                      kb += 155;
+                    }
                     if (isPrimaryBullet && evo.knockbackForce > 0) {
                       kb += evo.knockbackForce;
                     }
@@ -6427,16 +7030,60 @@ export class GameSimulation {
                     }
                   }
 
-                  // Helios-V Heavy Cannon AoE splash + knockback on impact!
+                  // Heavy Cannon impact behaviors: Nova-X gravity collapse / Bastion-M fortress blast / Helios-V solar splash
                   if (wKind === WEAPON_CANNON) {
-                    const splashR = 78 * this.getSkillRadiusMult();
-                    this.shockwaves.spawn(px, py, 8, splashR, 10, 0.22, 1.0, 0.56, 0.16, 0.9);
-                    this.applyCircleDamage(px, py, splashR, dmg * 0.55, 0.85, 240, false, 0, false, DMG_SRC_PRIMARY);
+                    if (this.activeHullDef.stats.gravityCollapseShot && isPrimaryBullet) {
+                      if (this.novaCollapseIcd <= 0) {
+                        this.novaCollapseIcd = 0.1;
+                        const pullR = 135 * this.getSkillRadiusMult();
+                        const blastR = 112 * this.getSkillRadiusMult();
+                        this.applyGravityPullImpulse(px, py, pullR, 300);
+                        this.shockwaves.spawn(px, py, 10, blastR, 11, 0.25, 0.66, 0.28, 1.0, 0.94);
+                        this.applyCircleDamage(px, py, blastR, dmg * 0.48, 0.9, 0, false, 0, false, DMG_SRC_PRIMARY);
+                      }
+                    } else if (this.selectedHullId === 'bastionM') {
+                      const splashR = (this.bastionDeployed ? 72 : 54) * this.getSkillRadiusMult();
+                      this.shockwaves.spawn(px, py, 8, splashR, 9, 0.2, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.88);
+                      this.applyCircleDamage(px, py, splashR, dmg * 0.36, 0.85, this.bastionDeployed ? 280 : 180, false, 0, false, bulletSrcIdx);
+                    } else {
+                      const splashR = 78 * this.getSkillRadiusMult();
+                      this.shockwaves.spawn(px, py, 8, splashR, 10, 0.22, 1.0, 0.56, 0.16, 0.9);
+                      this.applyCircleDamage(px, py, splashR, dmg * 0.55, 0.85, 240, false, 0, false, bulletSrcIdx);
+                    }
+                  }
+
+                  // Tempest-R (`arcChainOnHit`): auto-trigger 3-jump high-voltage arc chain on primary hit (stacks with chainLightning!)
+                  if (
+                    isPrimaryBullet &&
+                    (this.activeHullDef.stats.arcChainOnHit ?? 0) > 0 &&
+                    this.tempestArcIcd <= 0
+                  ) {
+                    this.tempestArcIcd = 0.06;
+                    const anomalyArc = this.activeAnomaly ? this.activeAnomaly.effects.arcChainBonus : 0;
+                    const totalJumps =
+                      (this.activeHullDef.stats.arcChainOnHit ?? 3) +
+                      this.build.chainLightning +
+                      anomalyArc +
+                      this.relicAgg.arcChainBonus +
+                      this.synergyBonuses.arcChainBonus;
+                    const forceCrit = this.overdriveActive && this.selectedHullId === 'tempestR';
+                    this.vfx.triggerHullArcChain(
+                      px,
+                      py,
+                      e,
+                      totalJumps,
+                      b.damage[i] * 0.64,
+                      forceCrit,
+                      this.build.chainLightning > 0 ? 'chainLightning' : 'primary',
+                      this.vfxCtx,
+                    );
+                    if (!isDemo) this.audio.playLightning(px);
                   }
 
                   // Trigger Crit Starburst, Chain Lightning & Split Prism VFX
                   const allowSplit =
-                    b.maxLife[i] > 0.85 && (bCurFlags & (BULLET_FLAG_REFRACTED | BULLET_FLAG_EVO_CHILD)) === 0;
+                    (b.maxLife[i] > 0.47 || wKind === WEAPON_BLADE_WAVE) &&
+                    (bCurFlags & (BULLET_FLAG_REFRACTED | BULLET_FLAG_EVO_CHILD)) === 0;
                   this.vfx.onBulletHit(px, py, b.angle[i], e, isCrit, this.vfxCtx, allowSplit);
 
                   if (this.particles.count < 14500) {
@@ -6705,8 +7352,11 @@ export class GameSimulation {
     const maxGen = 1 + Math.min(2, Math.floor(this.build.contagion * 0.5));
     const head = this.grid.head;
     const next = this.grid.next;
+    const px = this.player.x;
+    const py = this.player.y;
+    const visibleRangeSq = 660 * 660;
 
-    let spreadBudget = isDemo ? 16 : 36;
+    let spreadBudget = isDemo ? 14 : this.build.contagion === 1 ? 22 : 34;
     for (let i = 0; i < n && spreadBudget > 0; i++) {
       if (e.hp[i] > 0) continue;
       const prevGen = e.infectedGen[i];
@@ -6714,6 +7364,10 @@ export class GameSimulation {
 
       const x0 = e.x[i];
       const y0 = e.y[i];
+      // Keep contagion chains strictly inside visible tactical range so enemies never chain-die 3 screens off-screen!
+      const pdx = x0 - px;
+      const pdy = y0 - py;
+      if (pdx * pdx + pdy * pdy > visibleRangeSq) continue;
       const minX = this.grid.cellX(x0 - spreadR);
       const maxX = this.grid.cellX(x0 + spreadR);
       const minY = this.grid.cellY(y0 - spreadR);
@@ -7028,11 +7682,11 @@ export class GameSimulation {
             this.pickups.spawn(x, y, Math.cos(a) * 45, Math.sin(a) * 45, 2.5, 0);
           }
         } else {
-          const dropChance = e.count > 2200 ? 0.13 : e.count > 900 ? 0.19 : 0.25;
+          const dropChance = e.count > 2200 ? 0.11 : e.count > 900 ? 0.16 : 0.21;
           if (Math.random() < dropChance) {
             const a = Math.random() * TWO_PI;
             const spd = 40 + Math.random() * 65;
-            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 4.4, 0);
+            this.pickups.spawn(x, y, Math.cos(a) * spd, Math.sin(a) * spd, 3.8, 0);
           }
         }
       }
@@ -7071,13 +7725,13 @@ export class GameSimulation {
           }
         }
 
-        // Lightning Synergy 6-tier: every 15 chain kills drops a Skybolt onto a nearby enemy!
+        // Lightning Synergy 6-tier: every 15 chain kills drops a Skybolt onto a visible nearby enemy!
         if (this.synergyBonuses.chain15Skybolt && this.enemies.count > 0) {
           this.chainSkyboltAccum += chainGain;
           if (this.chainSkyboltAccum >= 15) {
             this.chainSkyboltAccum %= 15;
-            const tIdx = (Math.random() * this.enemies.count) | 0;
-            if (this.enemies.hp[tIdx] > 0) {
+            const tIdx = this.findHighPriorityEnemy(this.player.x, this.player.y, 580);
+            if (tIdx >= 0 && this.enemies.hp[tIdx] > 0) {
               this.vfx.triggerSkybolt(
                 this.enemies.x[tIdx],
                 this.enemies.y[tIdx],
@@ -8372,8 +9026,17 @@ export class GameSimulation {
       this.xp -= this.xpToNext;
       this.level += 1;
       this.levelUpsEarned += 1;
-      const lvIdx = this.level - 1;
-      this.xpToNext = Math.round(115 + lvIdx * 72 + lvIdx * lvIdx * 18);
+      this.xpToNext = this.calcXpToNext(this.level);
+
+      // Contextual tip at LV 4 previewing upcoming LV 5 Daedalus Primary Weapon Evolution!
+      if (this.level === 4 && this.ownedEvolutions.length < 2) {
+        this.tryEmitContextualTip(
+          TIP_BIT_EVOLUTION_SOON,
+          'evolutionSoon',
+          '下级解锁·主炮分支进化',
+          '再升 1 级（LV 5）即可 3 选 1 永久改造主炮形态，打造专属终极弹道！',
+        );
+      }
 
       // Queue LV 5 & LV 10 Daedalus Primary Weapon Evolution drafts (max 2 per standard run)
       if (!this.triggeredEvoAt5 && this.level >= WEAPON_EVOLUTION_LEVELS[0] && this.ownedEvolutions.length < 2) {
@@ -8620,5 +9283,302 @@ export class GameSimulation {
     this.camX += (lookX - this.camX) * smooth;
     this.camY += (lookY - this.camY) * smooth;
     this.updateShake(dt);
+  }
+
+  /* ==================== V3 Wave B Helpers: New 4 Hulls & Contextual Tips (Zero-GC) ==================== */
+
+  private triggerTempestDashStorm(cx: number, cy: number): void {
+    const boltDmg = this.getPrimaryDamage() * 1.15;
+    const forceCrit = this.overdriveActive && this.selectedHullId === 'tempestR';
+    const src: VfxDamageSource = forceCrit ? 'hullOverdrive' : 'tacticalPulse';
+    let excludeId = -1;
+    for (let k = 0; k < 2; k++) {
+      const tIdx = this.findNearestEnemyExcluding(cx, cy, 310, excludeId);
+      let tx: number;
+      let ty: number;
+      if (tIdx >= 0) {
+        tx = this.enemies.x[tIdx];
+        ty = this.enemies.y[tIdx];
+        excludeId = this.enemies.id[tIdx];
+      } else {
+        const a = this.player.angle + (k === 0 ? -0.9 : 0.9);
+        tx = cx + Math.cos(a) * 115;
+        ty = cy + Math.sin(a) * 115;
+      }
+      this.vfx.triggerHullSkyBolt(tx, ty, boltDmg, 2, forceCrit, src, this.vfxCtx);
+    }
+  }
+
+  private fireTempestOverdriveVolley(): void {
+    const p = this.player;
+    const e = this.enemies;
+    const maxRange = 580;
+    const maxRangeSq = maxRange * maxRange;
+    const boltCount = 3;
+    let found = 0;
+
+    // Prioritize Boss if visible, then elites / high-threat enemies within 580px (zero-GC!)
+    if (
+      this.activeCoreIndex >= 0 &&
+      this.activeCoreIndex < e.count &&
+      e.hp[this.activeCoreIndex] > 0
+    ) {
+      const dx = e.x[this.activeCoreIndex] - p.x;
+      const dy = e.y[this.activeCoreIndex] - p.y;
+      if (dx * dx + dy * dy <= 700 * 700) {
+        this.tempestTargets[found++] = this.activeCoreIndex;
+      }
+    }
+
+    const minCx = this.grid.cellX(p.x - maxRange);
+    const maxCx = this.grid.cellX(p.x + maxRange);
+    const minCy = this.grid.cellY(p.y - maxRange);
+    const maxCy = this.grid.cellY(p.y + maxRange);
+    const head = this.grid.head;
+    const next = this.grid.next;
+
+    while (found < boltCount) {
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      for (let gy = minCy; gy <= maxCy; gy++) {
+        const row = gy << GRID_SHIFT;
+        for (let gx = minCx; gx <= maxCx; gx++) {
+          let idx = head[row | gx];
+          while (idx !== -1) {
+            if (e.hp[idx] > 0) {
+              let used = false;
+              for (let u = 0; u < found; u++) {
+                if (this.tempestTargets[u] === idx) {
+                  used = true;
+                  break;
+                }
+              }
+              if (!used) {
+                const dx = e.x[idx] - p.x;
+                const dy = e.y[idx] - p.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 <= maxRangeSq) {
+                  const weight = e.isElite[idx] !== 0 ? 0.35 : e.kind[idx] === ENEMY_HEAVY ? 0.65 : 1.0;
+                  const score = d2 * weight;
+                  if (score < bestScore) {
+                    bestScore = score;
+                    bestIdx = idx;
+                  }
+                }
+              }
+            }
+            idx = next[idx];
+          }
+        }
+      }
+      if (bestIdx < 0) break;
+      this.tempestTargets[found++] = bestIdx;
+    }
+
+    const strikeDmg = this.getPrimaryDamage() * 1.45;
+    for (let k = 0; k < boltCount; k++) {
+      let tx: number;
+      let ty: number;
+      if (k < found) {
+        const ti = this.tempestTargets[k];
+        tx = e.x[ti];
+        ty = e.y[ti];
+      } else {
+        const a = p.angle + (k / boltCount) * TWO_PI + this.simTime * 1.7;
+        tx = p.x + Math.cos(a) * (170 + k * 55);
+        ty = p.y + Math.sin(a) * (170 + k * 55);
+      }
+      this.vfx.triggerHullSkyBolt(tx, ty, strikeDmg, 4, true, 'hullOverdrive', this.vfxCtx);
+    }
+  }
+
+  private fireBastionOverdriveBombardment(): void {
+    const p = this.player;
+    this.overdriveBastionSpin += 0.22;
+    const shellDmg = this.getPrimaryDamage() * 1.35;
+    const coreBonus = (1 + this.build.pierce * 0.22) * (1 + this.build.armorBreaker * 0.18);
+    const speed = 780;
+    for (let k = 0; k < 8; k++) {
+      const a = this.overdriveBastionSpin + (k / 8) * TWO_PI;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      this.bullets.spawn(
+        p.x + ca * 26,
+        p.y + sa * 26,
+        ca * speed,
+        sa * speed,
+        a,
+        54,
+        18,
+        shellDmg,
+        coreBonus,
+        0.78,
+        Math.max(4, 3 + this.build.pierce),
+        BULLET_PIERCE,
+        WEAPON_CANNON,
+        BULLET_FLAG_OVERDRIVE_RAY | BULLET_FLAG_REFRACTED,
+      );
+    }
+    this.shockwaves.spawn(p.x, p.y, 18, 125, 12, 0.24, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.92);
+    this.audio.playShot(true, p.x);
+  }
+
+  private applyGravityPullImpulse(cx: number, cy: number, radius: number, pullSpeed: number): void {
+    const e = this.enemies;
+    const r2 = radius * radius;
+    const minX = this.grid.cellX(cx - radius);
+    const maxX = this.grid.cellX(cx + radius);
+    const minY = this.grid.cellY(cy - radius);
+    const maxY = this.grid.cellY(cy + radius);
+    const head = this.grid.head;
+    const next = this.grid.next;
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      const row = gy << GRID_SHIFT;
+      for (let gx = minX; gx <= maxX; gx++) {
+        let idx = head[row | gx];
+        while (idx !== -1) {
+          if (e.hp[idx] > 0 && e.kind[idx] !== ENEMY_CORE) {
+            const dx = cx - e.x[idx];
+            const dy = cy - e.y[idx];
+            const d2 = dx * dx + dy * dy;
+            if (d2 > 16 && d2 <= r2) {
+              const d = Math.sqrt(d2);
+              const strength = pullSpeed * (0.45 + 0.55 * (1 - d / radius));
+              const resist = e.kind[idx] === ENEMY_HEAVY ? 0.35 : 1.0;
+              e.vx[idx] += (dx / d) * strength * resist;
+              e.vy[idx] += (dy / d) * strength * resist;
+            }
+          }
+          idx = next[idx];
+        }
+      }
+    }
+  }
+
+  /**
+   * Zero-GC viewport scanner emitting at most 1 first-sight contextual tip per cooldown
+   * when landmarks or polarized bullets first enter the visible screen.
+   */
+  private updateContextualTips(dt: number): void {
+    if (this.contextualTipsShownMask === TIP_ALL_MASK || !this.onContextualTip) return;
+    if (this.contextualTipCooldown > 0) {
+      this.contextualTipCooldown = Math.max(0, this.contextualTipCooldown - dt);
+      return;
+    }
+    this.contextualTipScanTimer -= dt;
+    if (this.contextualTipScanTimer > 0) return;
+    this.contextualTipScanTimer = 0.25;
+
+    const visW = this.viewHalfW + 32;
+    const visH = this.viewHalfH + 32;
+    const cx = this.camX;
+    const cy = this.camY;
+
+    // 0. Fallback check for LV 4 evolution preview if player hit LV 4 via shop
+    if (this.level === 4 && this.ownedEvolutions.length < 2) {
+      if (
+        this.tryEmitContextualTip(
+          TIP_BIT_EVOLUTION_SOON,
+          'evolutionSoon',
+          '下级解锁·主炮分支进化',
+          '再升 1 级（LV 5）即可 3 选 1 永久改造主炮形态，打造专属终极弹道！',
+        )
+      ) {
+        this.contextualTipCooldown = 1.2;
+        return;
+      }
+    }
+
+    // 1. Scan visible interactive arena landmarks
+    const af = this.arenaFeatures;
+    for (let i = 0; i < af.count; i++) {
+      const fx = af.x[i];
+      const fy = af.y[i];
+      if (Math.abs(fx - cx) > visW || Math.abs(fy - cy) > visH) continue;
+      const k = af.kind[i];
+      if (k === FEATURE_BEACON) {
+        if (
+          this.tryEmitContextualTip(
+            TIP_BIT_BEACON,
+            'beacon',
+            '发现友方·共振信标',
+            '飞进青绿光圈停留 4 秒即可占领：全屏清弹 + 爆大量星尘碎屑！',
+          )
+        ) {
+          this.contextualTipCooldown = 1.2;
+          return;
+        }
+      } else if (k === FEATURE_REFRACT_PILLAR) {
+        if (
+          this.tryEmitContextualTip(
+            TIP_BIT_PILLAR,
+            'pillar',
+            '发现掩体·折光棱柱',
+            '躲在晶柱后挡住敌弹，我方主炮穿过晶柱会分裂成 3 道增伤折射束！',
+          )
+        ) {
+          this.contextualTipCooldown = 1.2;
+          return;
+        }
+      } else if (k === FEATURE_VOID_RIFT) {
+        if (
+          this.tryEmitContextualTip(
+            TIP_BIT_RIFT,
+            'rift',
+            '发现敌方·虚空裂隙',
+            '集中火力打爆红紫漩涡可阻止刷怪，并直接掉落潮晶与星尘碎屑！',
+          )
+        ) {
+          this.contextualTipCooldown = 1.2;
+          return;
+        }
+      } else if (k === FEATURE_SLIPSTREAM) {
+        if (
+          this.tryEmitContextualTip(
+            TIP_BIT_SLIPSTREAM,
+            'slipstream',
+            '发现友方·超导加速环',
+            '穿过青绿加速环立即刷新冲刺冷却，并获得 3 秒移速射速爆发！',
+          )
+        ) {
+          this.contextualTipCooldown = 1.2;
+          return;
+        }
+      } else if (k === FEATURE_DROP_POD) {
+        if (
+          this.tryEmitContextualTip(
+            TIP_BIT_DROP_POD,
+            'dropPod',
+            '发现空投·星港补给舱',
+            '靠近或击碎金色补给舱，直接爆出回血晶球、大量经验与星尘碎屑！',
+          )
+        ) {
+          this.contextualTipCooldown = 1.2;
+          return;
+        }
+      }
+    }
+
+    // 2. Scan visible polarized enemy projectiles
+    if ((this.contextualTipsShownMask & TIP_BIT_POLARITY_BULLET) === 0) {
+      const eb = this.enemyBullets;
+      for (let b = 0; b < eb.count; b++) {
+        if (eb.reflected[b] !== 0 || eb.polarity[b] === POLARITY_NONE) continue;
+        if (Math.abs(eb.x[b] - cx) <= visW && Math.abs(eb.y[b] - cy) <= visH) {
+          if (
+            this.tryEmitContextualTip(
+              TIP_BIT_POLARITY_BULLET,
+              'polarityBullet',
+              '发现双极极性弹幕',
+              '按 Q 切到相同颜色（炽金/冰青）直接吃弹充能并发射追踪反击光矛！',
+            )
+          ) {
+            this.contextualTipCooldown = 1.2;
+            return;
+          }
+        }
+      }
+    }
   }
 }

@@ -128,10 +128,10 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     shortName: '折光巨核',
     subtitle: '扇面折射齐射与锋刃突刺阵列',
     loreQuote: '「外环警戒网失效。棱镜核心正在重写本扇区折射率。」',
-    signatureMoves: ['十向折射扇弹', '双联狙击点射', '锋刃突刺群'],
-    hp: 1500,
+    signatureMoves: ['十二向折射扇弹', '三联狙击点射', '锋刃突刺群'],
+    hp: 2480,
     radius: 48,
-    speed: 74,
+    speed: 82,
     shieldSegments: 4,
     phaseThresholds: [0.5],
     accentColor: '#ff4791',
@@ -139,20 +139,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'prism_volley',
     visualShape: 'hex_core',
     volley: {
-      attackInterval: 3.1,
-      orbCount: 10,
-      orbSpeed: 290,
+      attackInterval: 2.62,
+      orbCount: 12,
+      orbSpeed: 315,
       orbRadius: 9,
-      orbDamage: 12,
-      orbLife: 3.2,
+      orbDamage: 14,
+      orbLife: 3.3,
       spiralStepRad: 0.26,
       beamCount: 0,
-      beamTelegraphSec: 0.9,
-      beamLength: 760,
-      beamDamage: 18,
-      sniperSalvoCount: 2,
-      sniperBoltSpeed: 480,
-      phaseTempoBoost: 1.18,
+      beamTelegraphSec: 0.86,
+      beamLength: 780,
+      beamDamage: 20,
+      sniperSalvoCount: 3,
+      sniperBoltSpeed: 510,
+      phaseTempoBoost: 1.2,
     },
     shardReward: 38,
     isEndless: false,
@@ -166,9 +166,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '六面旋转盾墙配交错折光射线',
     loreQuote: '「检测到 14 号船坞失联的工程盾阵，它现在冲我们飞过来了。」',
     signatureMoves: ['六面旋转护盾', '双轨交错激光', '重甲壁垒方阵'],
-    hp: 3600,
+    hp: 6120,
     radius: 56,
-    speed: 68,
+    speed: 75,
     shieldSegments: 6,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#ff8a3d',
@@ -176,20 +176,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'hex_bulwark',
     visualShape: 'hex_bulwark',
     volley: {
-      attackInterval: 2.95,
-      orbCount: 12,
-      orbSpeed: 310,
+      attackInterval: 2.5,
+      orbCount: 14,
+      orbSpeed: 340,
       orbRadius: 10,
-      orbDamage: 14,
-      orbLife: 3.4,
+      orbDamage: 16,
+      orbLife: 3.5,
       spiralStepRad: 0.52,
       beamCount: 2,
-      beamTelegraphSec: 0.92,
-      beamLength: 820,
-      beamDamage: 20,
+      beamTelegraphSec: 0.88,
+      beamLength: 840,
+      beamDamage: 24,
       sniperSalvoCount: 3,
-      sniperBoltSpeed: 500,
-      phaseTempoBoost: 1.2,
+      sniperBoltSpeed: 535,
+      phaseTempoBoost: 1.22,
     },
     shardReward: 55,
     isEndless: false,
@@ -203,9 +203,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '三轨狙击交叉网与裂变母晶投送',
     loreQuote: '「每砸碎它一块外壳，读数就翻一倍。别让碎片落地。」',
     signatureMoves: ['三轨交叉射线', '四连高速狙弹', '裂变母晶群'],
-    hp: 7200,
+    hp: 12600,
     radius: 60,
-    speed: 82,
+    speed: 90,
     shieldSegments: 8,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#c85bff',
@@ -213,20 +213,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'fission_nova',
     visualShape: 'fission_core',
     volley: {
-      attackInterval: 2.75,
-      orbCount: 14,
-      orbSpeed: 335,
+      attackInterval: 2.32,
+      orbCount: 16,
+      orbSpeed: 365,
       orbRadius: 9.5,
-      orbDamage: 16,
-      orbLife: 3.4,
+      orbDamage: 19,
+      orbLife: 3.5,
       spiralStepRad: 0.38,
       beamCount: 3,
-      beamTelegraphSec: 0.85,
-      beamLength: 880,
-      beamDamage: 22,
+      beamTelegraphSec: 0.82,
+      beamLength: 900,
+      beamDamage: 26,
       sniperSalvoCount: 4,
-      sniperBoltSpeed: 530,
-      phaseTempoBoost: 1.22,
+      sniperBoltSpeed: 565,
+      phaseTempoBoost: 1.24,
     },
     shardReward: 75,
     isEndless: false,
@@ -240,9 +240,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '双旋引力弹涡配四象限坍缩脉冲',
     loreQuote: '「姿态推进器已超载 140%，这东西的重力井在把整个航道往里扯。」',
     signatureMoves: ['四向坍缩激光', '双旋引力弹幕', '脉动环护卫潮'],
-    hp: 13200,
+    hp: 23500,
     radius: 66,
-    speed: 88,
+    speed: 96,
     shieldSegments: 10,
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: '#38e8ff',
@@ -250,20 +250,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'singularity_pulse',
     visualShape: 'singularity_vortex',
     volley: {
-      attackInterval: 2.55,
-      orbCount: 16,
-      orbSpeed: 355,
+      attackInterval: 2.16,
+      orbCount: 18,
+      orbSpeed: 390,
       orbRadius: 10,
-      orbDamage: 18,
-      orbLife: 3.6,
+      orbDamage: 22,
+      orbLife: 3.7,
       spiralStepRad: 0.44,
       beamCount: 4,
-      beamTelegraphSec: 0.8,
-      beamLength: 920,
-      beamDamage: 24,
-      sniperSalvoCount: 4,
-      sniperBoltSpeed: 550,
-      phaseTempoBoost: 1.24,
+      beamTelegraphSec: 0.76,
+      beamLength: 940,
+      beamDamage: 29,
+      sniperSalvoCount: 5,
+      sniperBoltSpeed: 585,
+      phaseTempoBoost: 1.26,
     },
     shardReward: 100,
     isEndless: false,
@@ -276,10 +276,10 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     shortName: '棱镜圣渊',
     subtitle: '六轨圣渊天灾射线与全频混编狂潮',
     loreQuote: '「所有旧日信号都在同一频段沉默了。前方是光潮的源头。」',
-    signatureMoves: ['六轨天灾扫射', '十八向全频弹海', '全系精英禁卫'],
-    hp: 23500,
+    signatureMoves: ['六轨天灾扫射', '二十向全频弹海', '全系精英禁卫'],
+    hp: 42300,
     radius: 74,
-    speed: 94,
+    speed: 102,
     shieldSegments: 12,
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: '#ffd166',
@@ -287,20 +287,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'abyss_cataclysm',
     visualShape: 'abyss_emperor',
     volley: {
-      attackInterval: 2.35,
-      orbCount: 18,
-      orbSpeed: 375,
+      attackInterval: 1.98,
+      orbCount: 20,
+      orbSpeed: 410,
       orbRadius: 10.5,
-      orbDamage: 20,
-      orbLife: 3.8,
+      orbDamage: 24,
+      orbLife: 3.9,
       spiralStepRad: 0.34,
       beamCount: 6,
-      beamTelegraphSec: 0.78,
-      beamLength: 980,
-      beamDamage: 28,
-      sniperSalvoCount: 5,
-      sniperBoltSpeed: 575,
-      phaseTempoBoost: 1.26,
+      beamTelegraphSec: 0.74,
+      beamLength: 1000,
+      beamDamage: 34,
+      sniperSalvoCount: 6,
+      sniperBoltSpeed: 610,
+      phaseTempoBoost: 1.28,
     },
     shardReward: 150,
     isEndless: false,
@@ -316,9 +316,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '双菱同步镜像齐射与连体双星夹击',
     loreQuote: '「雷达回波分裂成两份，相位完全镜像。先拆掉带连线的护卫。」',
     signatureMoves: ['双菱镜像齐射', '同步预警射线', '双星连线夹击'],
-    hp: 1580,
+    hp: 2620,
     radius: 50,
-    speed: 80,
+    speed: 88,
     shieldSegments: 4,
     phaseThresholds: [0.5],
     accentColor: '#5eead4',
@@ -326,20 +326,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'twin_seraph',
     visualShape: 'twin_seraph',
     volley: {
-      attackInterval: 2.95,
-      orbCount: 10,
-      orbSpeed: 305,
+      attackInterval: 2.5,
+      orbCount: 12,
+      orbSpeed: 330,
       orbRadius: 9,
-      orbDamage: 12,
-      orbLife: 3.2,
+      orbDamage: 14,
+      orbLife: 3.3,
       spiralStepRad: 0.42,
       beamCount: 2,
-      beamTelegraphSec: 0.94,
-      beamLength: 780,
-      beamDamage: 18,
-      sniperSalvoCount: 2,
-      sniperBoltSpeed: 495,
-      phaseTempoBoost: 1.18,
+      beamTelegraphSec: 0.9,
+      beamLength: 800,
+      beamDamage: 21,
+      sniperSalvoCount: 3,
+      sniperBoltSpeed: 525,
+      phaseTempoBoost: 1.2,
     },
     shardReward: 42,
     isEndless: false,
@@ -353,9 +353,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '高速旋锯弹涡与锯齿爆楔冲锋阵',
     loreQuote: '「听见外壳共振了吗？那是工业拆解轮在全速空转。」',
     signatureMoves: ['八翼旋锯弹涡', '双轨切割激光', '爆楔自爆冲锋'],
-    hp: 3850,
+    hp: 6550,
     radius: 58,
-    speed: 78,
+    speed: 86,
     shieldSegments: 6,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#fb7185',
@@ -363,20 +363,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'gear_emperor',
     visualShape: 'gear_emperor',
     volley: {
-      attackInterval: 2.8,
-      orbCount: 14,
-      orbSpeed: 325,
+      attackInterval: 2.38,
+      orbCount: 16,
+      orbSpeed: 355,
       orbRadius: 9.5,
-      orbDamage: 14,
-      orbLife: 3.4,
+      orbDamage: 17,
+      orbLife: 3.5,
       spiralStepRad: 0.28,
       beamCount: 2,
-      beamTelegraphSec: 0.88,
-      beamLength: 840,
-      beamDamage: 21,
-      sniperSalvoCount: 3,
-      sniperBoltSpeed: 520,
-      phaseTempoBoost: 1.22,
+      beamTelegraphSec: 0.84,
+      beamLength: 860,
+      beamDamage: 25,
+      sniperSalvoCount: 4,
+      sniperBoltSpeed: 550,
+      phaseTempoBoost: 1.24,
     },
     shardReward: 60,
     isEndless: false,
@@ -390,9 +390,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '高机动九节龙躯配螺旋星梭封锁',
     loreQuote: '「它把整条折光输能管道拼成了脊柱，转弯半径比截击艇还小。」',
     signatureMoves: ['九节高速游弋', '三向折光扫射', '涡轮星梭阵'],
-    hp: 7500,
+    hp: 13100,
     radius: 54,
-    speed: 102,
+    speed: 112,
     shieldSegments: 8,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#34d399',
@@ -400,20 +400,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'prism_serpent',
     visualShape: 'prism_serpent',
     volley: {
-      attackInterval: 2.65,
-      orbCount: 14,
-      orbSpeed: 340,
+      attackInterval: 2.24,
+      orbCount: 16,
+      orbSpeed: 370,
       orbRadius: 9.5,
-      orbDamage: 16,
-      orbLife: 3.5,
+      orbDamage: 19,
+      orbLife: 3.6,
       spiralStepRad: 0.48,
       beamCount: 3,
-      beamTelegraphSec: 0.84,
-      beamLength: 890,
-      beamDamage: 22,
+      beamTelegraphSec: 0.8,
+      beamLength: 910,
+      beamDamage: 26,
       sniperSalvoCount: 4,
-      sniperBoltSpeed: 540,
-      phaseTempoBoost: 1.24,
+      sniperBoltSpeed: 575,
+      phaseTempoBoost: 1.26,
     },
     shardReward: 82,
     isEndless: false,
@@ -426,10 +426,10 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     shortName: '虚空超立方',
     subtitle: '双重嵌套十字光束与圣盾隐翼禁卫',
     loreQuote: '「测距仪显示它在四百米外，但光学传感说它就在舱盖正前方。」',
-    signatureMoves: ['四维十字光束', '十六向棱镜阵', '圣盾隐翼联防'],
-    hp: 13800,
+    signatureMoves: ['四维十字光束', '十八向棱镜阵', '圣盾隐翼联防'],
+    hp: 24500,
     radius: 66,
-    speed: 86,
+    speed: 94,
     shieldSegments: 10,
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: '#818cf8',
@@ -437,20 +437,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'void_tesseract',
     visualShape: 'void_tesseract',
     volley: {
-      attackInterval: 2.48,
-      orbCount: 16,
-      orbSpeed: 360,
+      attackInterval: 2.1,
+      orbCount: 18,
+      orbSpeed: 395,
       orbRadius: 10,
-      orbDamage: 18,
-      orbLife: 3.6,
+      orbDamage: 22,
+      orbLife: 3.7,
       spiralStepRad: 0.39,
       beamCount: 4,
-      beamTelegraphSec: 0.78,
-      beamLength: 940,
-      beamDamage: 25,
-      sniperSalvoCount: 4,
-      sniperBoltSpeed: 560,
-      phaseTempoBoost: 1.25,
+      beamTelegraphSec: 0.74,
+      beamLength: 960,
+      beamDamage: 30,
+      sniperSalvoCount: 5,
+      sniperBoltSpeed: 595,
+      phaseTempoBoost: 1.27,
     },
     shardReward: 112,
     isEndless: false,
@@ -464,9 +464,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '旋转寒霜射线配双层雪花晶碎环',
     loreQuote: '「舱外温差骤降 210 开尔文，冷却管结霜前必须打穿它的冰棱罩。」',
     signatureMoves: ['三轨旋转寒霜射线', '六芒晶碎双环', '圣盾重甲护域'],
-    hp: 3950,
+    hp: 6720,
     radius: 58,
-    speed: 74,
+    speed: 82,
     shieldSegments: 6,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#67e8f9',
@@ -474,20 +474,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'cryo_sovereign',
     visualShape: 'cryo_sovereign',
     volley: {
-      attackInterval: 2.75,
+      attackInterval: 2.34,
       orbCount: 12,
-      orbSpeed: 315,
+      orbSpeed: 345,
       orbRadius: 9.5,
-      orbDamage: 14,
-      orbLife: 3.5,
+      orbDamage: 17,
+      orbLife: 3.6,
       spiralStepRad: 0.5236, // PI/6 snowflake symmetry
       beamCount: 3,
-      beamTelegraphSec: 0.88,
-      beamLength: 860,
-      beamDamage: 21,
-      sniperSalvoCount: 3,
-      sniperBoltSpeed: 515,
-      phaseTempoBoost: 1.22,
+      beamTelegraphSec: 0.84,
+      beamLength: 880,
+      beamDamage: 25,
+      sniperSalvoCount: 4,
+      sniperBoltSpeed: 545,
+      phaseTempoBoost: 1.24,
     },
     shardReward: 64,
     isEndless: false,
@@ -501,9 +501,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '高速侧翼突袭配纵横光矛狙击网',
     loreQuote: '「识别码属于第七护航舰队原型机，火控回路已被光潮接管。」',
     signatureMoves: ['纵横光矛走廊', '五连高速狙弹', '相移跃迁夹击'],
-    hp: 7800,
+    hp: 13650,
     radius: 56,
-    speed: 108,
+    speed: 118,
     shieldSegments: 8,
     phaseThresholds: [0.66, 0.33],
     accentColor: '#f472b6',
@@ -511,20 +511,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'photon_valkyrie',
     visualShape: 'photon_valkyrie',
     volley: {
-      attackInterval: 2.55,
-      orbCount: 14,
-      orbSpeed: 345,
+      attackInterval: 2.16,
+      orbCount: 16,
+      orbSpeed: 378,
       orbRadius: 9.5,
-      orbDamage: 16,
-      orbLife: 3.4,
+      orbDamage: 19,
+      orbLife: 3.5,
       spiralStepRad: 0.36,
       beamCount: 4,
-      beamTelegraphSec: 0.8,
-      beamLength: 920,
-      beamDamage: 23,
+      beamTelegraphSec: 0.76,
+      beamLength: 940,
+      beamDamage: 27,
       sniperSalvoCount: 5,
-      sniperBoltSpeed: 565,
-      phaseTempoBoost: 1.25,
+      sniperBoltSpeed: 600,
+      phaseTempoBoost: 1.27,
     },
     shardReward: 88,
     isEndless: false,
@@ -538,9 +538,9 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     subtitle: '六轨光牢封锁与引力信标联合作战',
     loreQuote: '「十二道同心环同时起振。别让锚核和聚能信标撑到读秒结束。」',
     signatureMoves: ['六轨十二环光牢', '逆向双旋弹幕', '锚核信标联合阵'],
-    hp: 14600,
+    hp: 26000,
     radius: 70,
-    speed: 86,
+    speed: 94,
     shieldSegments: 12,
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: '#fde047',
@@ -548,20 +548,20 @@ export const ALL_BOSS_TEMPLATES: readonly BossDef[] = [
     attackPattern: 'omega_throne',
     visualShape: 'omega_throne',
     volley: {
-      attackInterval: 2.4,
-      orbCount: 16,
-      orbSpeed: 365,
+      attackInterval: 2.02,
+      orbCount: 18,
+      orbSpeed: 400,
       orbRadius: 10,
-      orbDamage: 19,
-      orbLife: 3.7,
+      orbDamage: 23,
+      orbLife: 3.8,
       spiralStepRad: 0.2618, // PI/12 twelve-ring symmetry
       beamCount: 6,
-      beamTelegraphSec: 0.76,
-      beamLength: 980,
-      beamDamage: 26,
-      sniperSalvoCount: 5,
-      sniperBoltSpeed: 580,
-      phaseTempoBoost: 1.26,
+      beamTelegraphSec: 0.72,
+      beamLength: 1000,
+      beamDamage: 31,
+      sniperSalvoCount: 6,
+      sniperBoltSpeed: 615,
+      phaseTempoBoost: 1.28,
     },
     shardReward: 126,
     isEndless: false,
@@ -646,9 +646,9 @@ export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | nu
     subtitle: `无尽第 ${w} 波强化构型，${template.subtitle}`,
     loreQuote: template.loreQuote,
     signatureMoves: template.signatureMoves,
-    hp: Math.round(lastCampaign.hp * Math.pow(1.44, extra)),
+    hp: Math.round(lastCampaign.hp * Math.pow(1.52, extra)),
     radius: Math.min(84, template.radius + Math.min(18, extra * 3)),
-    speed: Math.min(134, template.speed + extra * 5),
+    speed: Math.min(144, template.speed + extra * 5),
     shieldSegments: Math.min(16, lastCampaign.shieldSegments + Math.floor(extra * 0.8)),
     phaseThresholds: [0.75, 0.5, 0.25],
     accentColor: template.accentColor,
@@ -656,20 +656,20 @@ export function getBossDefForWave(waveNumber: number, runSeed = 0): BossDef | nu
     attackPattern: template.attackPattern,
     visualShape: template.visualShape,
     volley: {
-      attackInterval: Math.max(1.62, Number((baseVolley.attackInterval - extra * 0.09).toFixed(2))),
-      orbCount: Math.min(26, baseVolley.orbCount + extra * 2),
-      orbSpeed: Math.min(445, baseVolley.orbSpeed + extra * 14),
+      attackInterval: Math.max(1.45, Number((baseVolley.attackInterval - extra * 0.08).toFixed(2))),
+      orbCount: Math.min(28, baseVolley.orbCount + extra * 2),
+      orbSpeed: Math.min(475, baseVolley.orbSpeed + extra * 14),
       orbRadius: baseVolley.orbRadius,
       orbDamage: Math.round(baseVolley.orbDamage + extra * 3),
       orbLife: baseVolley.orbLife,
       spiralStepRad: baseVolley.spiralStepRad,
       beamCount: Math.min(8, Math.max(2, baseVolley.beamCount + Math.floor((extra + 1) * 0.5))),
-      beamTelegraphSec: Math.max(0.62, Number((baseVolley.beamTelegraphSec - extra * 0.03).toFixed(2))),
-      beamLength: Math.min(1120, baseVolley.beamLength + extra * 25),
+      beamTelegraphSec: Math.max(0.58, Number((baseVolley.beamTelegraphSec - extra * 0.03).toFixed(2))),
+      beamLength: Math.min(1150, baseVolley.beamLength + extra * 25),
       beamDamage: Math.round(baseVolley.beamDamage + extra * 4),
       sniperSalvoCount: Math.min(7, baseVolley.sniperSalvoCount + Math.floor((extra + 1) * 0.5)),
-      sniperBoltSpeed: Math.min(645, baseVolley.sniperBoltSpeed + extra * 16),
-      phaseTempoBoost: Math.min(1.42, Number((baseVolley.phaseTempoBoost + extra * 0.03).toFixed(2))),
+      sniperBoltSpeed: Math.min(680, baseVolley.sniperBoltSpeed + extra * 16),
+      phaseTempoBoost: Math.min(1.46, Number((baseVolley.phaseTempoBoost + extra * 0.03).toFixed(2))),
     },
     shardReward: lastCampaign.shardReward + extra * 48,
     isEndless: true,
@@ -686,65 +686,77 @@ export function getWaveConfig(waveNumber: number, runSeed = 0): WaveConfig {
       ? CHAPTER_NAMES[chapterIndex]
       : `无尽深空 ${chapterIndex - CHAPTER_NAMES.length + 1}`;
 
-  // Smooth progressive scaling across Campaign Waves 1..15 and Endless Waves 16+
+  // Tight, high-tempo wave cadence (20~32s max, 11~17s fast-clear floor)
   const wIdx = wave - 1;
   const endlessExtra = Math.max(0, wave - CAMPAIGN_FINAL_WAVE);
 
-  const durationSec = bossWave ? 0 : Math.min(52, 38 + Math.floor(wIdx * 1.2));
-  const minDurationSec = bossWave ? 0 : Math.min(38, 26 + Math.floor(wIdx * 2.3));
+  const durationSec = bossWave
+    ? 0
+    : Math.min(32, Math.round(20 + Math.pow(wIdx, 0.82) * 1.55));
+  const minDurationSec = bossWave
+    ? 0
+    : Math.min(17, Math.round(11 + Math.pow(wIdx, 0.82) * 0.75));
   const killTarget = bossWave
     ? 0
-    : Math.round(440 + wIdx * 300 + Math.pow(wIdx, 1.48) * 42);
+    : Math.round(180 + wIdx * 135 + Math.pow(wIdx, 1.48) * 32);
 
   const targetCount = Math.min(
     16500,
-    Math.round(480 + wIdx * 370 + Math.pow(wIdx, 1.82) * 30 + endlessExtra * 640),
+    Math.round(520 + wIdx * 390 + Math.pow(wIdx, 1.82) * 32 + endlessExtra * 660),
   );
   const spawnPerSec = Math.min(
-    1050,
-    Math.round(74 + wIdx * 25 + Math.pow(wIdx, 1.42) * 4.4 + endlessExtra * 38),
+    1150,
+    Math.round(82 + wIdx * 28 + Math.pow(wIdx, 1.42) * 4.6 + endlessExtra * 24),
   );
-  const wallInterval = Math.max(3.2, Number((7.4 - wIdx * 0.19 - endlessExtra * 0.08).toFixed(2)));
-  const wallCount = Math.min(1300, Math.round(105 + wIdx * 35 + endlessExtra * 55));
+  const wallInterval = Math.max(2.8, Number((5.8 - wIdx * 0.16 - endlessExtra * 0.08).toFixed(2)));
+  const wallCount = Math.min(1350, Math.round(115 + wIdx * 38 + endlessExtra * 55));
 
-  // Smooth approachable start (Wave 1-2) -> steady escalation -> endless ramp
+  // Steep exponential HP scaling matching Relic/Synergy/Evolution power curve:
+  // W1: 25 (survives 2+ shots from base PRISM-01), W3: ~2.5x, W6: ~6.9x, W9: ~15.7x, W12: ~32.8x, W15: 65x, Endless: x1.25/wave
+  const campaignFinalHp = 25 * (1 + 0.42 * (CAMPAIGN_FINAL_WAVE - 1)) * Math.pow(1.174, CAMPAIGN_FINAL_WAVE - 1);
   const enemyHp =
     wave <= CAMPAIGN_FINAL_WAVE
-      ? Math.round(13 + wIdx * 4.1 + Math.pow(wIdx, 1.62) * 0.52)
-      : Math.round(90 * Math.pow(1.16, endlessExtra));
-  const enemySpeed = Math.min(210, Math.round(100 + wIdx * 3.9 + endlessExtra * 3));
+      ? Math.round(25 * (1 + 0.42 * wIdx) * Math.pow(1.174, wIdx))
+      : Math.round(campaignFinalHp * Math.pow(1.25, endlessExtra));
+  const enemySpeed = Math.min(255, Math.round(112 + wIdx * 5.8 + endlessExtra * 1.2));
 
-  // Core 6 enemies (normalized cleanly so standard swarm always stays healthy)
-  const heavyChance = Math.min(0.11, Number((0.045 + wIdx * 0.0045).toFixed(3)));
-  const fastChance = Math.min(0.15, Number((0.1 + wIdx * 0.004).toFixed(3)));
-  const sniperChance =
-    wave <= 1 ? 0.02 : Math.min(0.08, Number((0.028 + (wIdx - 1) * 0.004).toFixed(3)));
-  const splitterChance = Math.min(0.095, Number((0.042 + wIdx * 0.0038).toFixed(3)));
-  const pulseChance = wave <= 1 ? 0.015 : Math.min(0.08, Number((0.022 + wIdx * 0.0038).toFixed(3)));
+  // Progressive specialty enemy mix (sum stays <= 0.79 normal / <= 0.95 under eliteSwarm x1.25):
+  // Wave 1: Dart Strikers (fast) + Prism Snipers + Pulse Vortexes pressuring right away
+  // Wave 2: Hex Bastions (heavy) + Aegis Pentagons + Splitters + Stealth Kites
+  // Wave 3: Saw Chargers + Prism Minelayers + Twin Orbits
+  // Wave 4: Spiral Crosses + Phase Blinkers
+  // Wave 5+: Grav Anchors + Nova Beacons + Octo Hives
+  const fastChance = Math.max(
+    0.095,
+    Math.min(0.15, Number((0.15 - Math.max(0, wIdx - 2) * 0.0045).toFixed(3))),
+  );
+  const sniperChance = Math.min(0.062, Number((0.052 + wIdx * 0.0012).toFixed(3)));
+  const pulseChance = Math.min(0.056, Number((0.042 + wIdx * 0.0015).toFixed(3)));
+  const heavyChance =
+    wave < 2 ? 0 : Math.min(0.072, Number((0.052 + (wave - 2) * 0.002).toFixed(3)));
+  const splitterChance =
+    wave < 2 ? 0 : Math.min(0.062, Number((0.044 + (wave - 2) * 0.0018).toFixed(3)));
 
-  // Smooth progressive unlocking of geometric enemy shapes
   const stealthKiteChance =
-    wave < 3 ? 0 : Math.min(0.075, Number((0.032 + (wave - 3) * 0.0045).toFixed(3)));
-  const sawChargerChance =
-    wave < 3 ? 0 : Math.min(0.07, Number((0.028 + (wave - 3) * 0.004).toFixed(3)));
+    wave < 2 ? 0 : Math.min(0.052, Number((0.036 + (wave - 2) * 0.0016).toFixed(3)));
   const aegisPentagonChance =
-    wave < 4 ? 0 : Math.min(0.06, Number((0.024 + (wave - 4) * 0.0035).toFixed(3)));
-  const spiralCrossChance =
-    wave < 5 ? 0 : Math.min(0.065, Number((0.026 + (wave - 5) * 0.004).toFixed(3)));
-  const twinOrbitChance =
-    wave < 6 ? 0 : Math.min(0.048, Number((0.02 + (wave - 6) * 0.003).toFixed(3)));
-  const octoHiveChance =
-    wave < 7 ? 0 : Math.min(0.042, Number((0.016 + (wave - 7) * 0.0026).toFixed(3)));
-
-  // Wave 4..7+ tactical units
+    wave < 2 ? 0 : Math.min(0.048, Number((0.032 + (wave - 2) * 0.0016).toFixed(3)));
+  const sawChargerChance =
+    wave < 3 ? 0 : Math.min(0.048, Number((0.032 + (wave - 3) * 0.0016).toFixed(3)));
   const minelayerChance =
-    wave < 4 ? 0 : Math.min(0.052, Number((0.022 + (wave - 4) * 0.0032).toFixed(3)));
+    wave < 3 ? 0 : Math.min(0.044, Number((0.028 + (wave - 3) * 0.0016).toFixed(3)));
+  const twinOrbitChance =
+    wave < 3 ? 0 : Math.min(0.04, Number((0.024 + (wave - 3) * 0.0016).toFixed(3)));
+  const spiralCrossChance =
+    wave < 4 ? 0 : Math.min(0.048, Number((0.03 + (wave - 4) * 0.0018).toFixed(3)));
   const phaseBlinkerChance =
-    wave < 5 ? 0 : Math.min(0.054, Number((0.022 + (wave - 5) * 0.0034).toFixed(3)));
+    wave < 4 ? 0 : Math.min(0.046, Number((0.028 + (wave - 4) * 0.0018).toFixed(3)));
   const gravAnchorChance =
-    wave < 6 ? 0 : Math.min(0.044, Number((0.018 + (wave - 6) * 0.0028).toFixed(3)));
+    wave < 5 ? 0 : Math.min(0.038, Number((0.024 + (wave - 5) * 0.0014).toFixed(3)));
   const novaBeaconChance =
-    wave < 7 ? 0 : Math.min(0.044, Number((0.018 + (wave - 7) * 0.0028).toFixed(3)));
+    wave < 5 ? 0 : Math.min(0.038, Number((0.024 + (wave - 5) * 0.0014).toFixed(3)));
+  const octoHiveChance =
+    wave < 5 ? 0 : Math.min(0.034, Number((0.02 + (wave - 5) * 0.0014).toFixed(3)));
 
   return {
     wave,

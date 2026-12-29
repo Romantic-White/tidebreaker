@@ -274,6 +274,143 @@ function traceHullSilhouette(ctx: CanvasRenderingContext2D, hullId: HullId, simT
     return;
   }
 
+  if (hullId === 'tempestR') {
+    // TEMPEST-R: Forward Twin-Rail Lightning Fork + Swept Chrome-Blue Storm Wings
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(1.5, 8);
+    ctx.lineTo(29, 6.5);
+    ctx.lineTo(35, 8);
+    ctx.lineTo(26, 14.5);
+    ctx.lineTo(12, 14.5);
+    ctx.lineTo(-5, 33);
+    ctx.lineTo(-20, 31.5);
+    ctx.lineTo(-27, 20);
+    ctx.lineTo(-18, 12);
+    ctx.lineTo(-27, 15);
+    ctx.lineTo(-34, 12);
+    ctx.lineTo(-29, 4);
+    ctx.lineTo(-33, 0);
+    ctx.lineTo(-29, -4);
+    ctx.lineTo(-34, -12);
+    ctx.lineTo(-27, -15);
+    ctx.lineTo(-18, -12);
+    ctx.lineTo(-27, -20);
+    ctx.lineTo(-20, -31.5);
+    ctx.lineTo(-5, -33);
+    ctx.lineTo(12, -14.5);
+    ctx.lineTo(26, -14.5);
+    ctx.lineTo(35, -8);
+    ctx.lineTo(29, -6.5);
+    ctx.lineTo(1.5, -8);
+    ctx.closePath();
+    return;
+  }
+
+  if (hullId === 'bastionM') {
+    // BASTION-M: Wide-Body Heavy Octagonal Twin-Wing Fortress + 4 Protruding Turret Barrels
+    ctx.beginPath();
+    ctx.moveTo(25, 0);
+    ctx.lineTo(25, 9.5);
+    ctx.lineTo(35, 9.5); // inner lower cannon barrel
+    ctx.lineTo(35, 16);
+    ctx.lineTo(23, 16);
+    ctx.lineTo(15, 22);
+    ctx.lineTo(29, 24); // outer wing-sponson cannon barrel
+    ctx.lineTo(29, 30.5);
+    ctx.lineTo(16, 30.5);
+    ctx.lineTo(11, 35);
+    ctx.lineTo(-14, 36);
+    ctx.lineTo(-24, 27);
+    ctx.lineTo(-21, 19);
+    ctx.lineTo(-29, 13);
+    ctx.lineTo(-29, -13);
+    ctx.lineTo(-21, -19);
+    ctx.lineTo(-24, -27);
+    ctx.lineTo(-14, -36);
+    ctx.lineTo(11, -35);
+    ctx.lineTo(16, -30.5);
+    ctx.lineTo(29, -30.5);
+    ctx.lineTo(29, -24);
+    ctx.lineTo(15, -22);
+    ctx.lineTo(23, -16);
+    ctx.lineTo(35, -16);
+    ctx.lineTo(35, -9.5);
+    ctx.lineTo(25, -9.5);
+    ctx.closePath();
+    return;
+  }
+
+  if (hullId === 'mirageN') {
+    // MIRAGE-N: Symmetrical Butterfly Twin-Mirror Refracting Wings + Floating Light Rhombi
+    const fy = 1.2 * Math.sin(simTime * 4.2);
+    const fx = 0.8 * Math.cos(simTime * 4.2);
+    ctx.beginPath();
+    // Central prism-needle fuselage + symmetrical butterfly wings
+    ctx.moveTo(34, 0);
+    ctx.lineTo(7, 8);
+    ctx.lineTo(20, 17);
+    ctx.lineTo(12, 33);
+    ctx.lineTo(-6.5, 29.5);
+    ctx.lineTo(-9.5, 9.5);
+    ctx.lineTo(-12.5, 25);
+    ctx.lineTo(-31, 21.5);
+    ctx.lineTo(-25, 8.5);
+    ctx.lineTo(-30, 0);
+    ctx.lineTo(-25, -8.5);
+    ctx.lineTo(-31, -21.5);
+    ctx.lineTo(-12.5, -25);
+    ctx.lineTo(-9.5, -9.5);
+    ctx.lineTo(-6.5, -29.5);
+    ctx.lineTo(12, -33);
+    ctx.lineTo(20, -17);
+    ctx.lineTo(7, -8);
+    ctx.closePath();
+    // Detached floating refracting light-rhombi
+    for (const sign of [-1, 1]) {
+      const rx = 26.5 + fx;
+      const ry = sign * (26 + fy);
+      ctx.moveTo(rx + 7, ry);
+      ctx.lineTo(rx, ry + 5);
+      ctx.lineTo(rx - 7, ry);
+      ctx.lineTo(rx, ry - 5);
+      ctx.closePath();
+    }
+    return;
+  }
+
+  if (hullId === 'novaX') {
+    // NOVA-X: Encircling Eclipse Gravitational Outer Ring + Crown Prow + Suspended Central Accretion Hub
+    ctx.beginPath();
+    // Outer eclipse ring + prow & rear stabilizer silhouette
+    ctx.arc(0, 0, 33, 0, Math.PI * 2);
+    ctx.moveTo(26, 0);
+    ctx.arc(0, 0, 26, 0, Math.PI * 2, true);
+    // Forward eclipse crown prow
+    ctx.moveTo(37, 0);
+    ctx.lineTo(27, 10.5);
+    ctx.lineTo(22, 6.5);
+    ctx.lineTo(23.5, 0);
+    ctx.lineTo(22, -6.5);
+    ctx.lineTo(27, -10.5);
+    ctx.closePath();
+    // Swept aft eclipse fins (both clockwise to match outer ring winding)
+    ctx.moveTo(-13, 28.5);
+    ctx.lineTo(-27, 35.5);
+    ctx.lineTo(-36.5, 23.5);
+    ctx.lineTo(-28.5, 16.5);
+    ctx.closePath();
+    ctx.moveTo(-13, -28.5);
+    ctx.lineTo(-28.5, -16.5);
+    ctx.lineTo(-36.5, -23.5);
+    ctx.lineTo(-27, -35.5);
+    ctx.closePath();
+    // Suspended central obsidian accretion hub
+    ctx.moveTo(15.5, 0);
+    ctx.arc(0, 0, 15.5, 0, Math.PI * 2);
+    return;
+  }
+
   // PRISM-01 Classic Balanced Delta Needle Dart
   ctx.beginPath();
   ctx.moveTo(28, 0);
@@ -1602,6 +1739,74 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
+    // Friendly Ground Pickups (Soft Rounded XP Pearls & Solid Emerald Medical-Cross Medkits)
+    const pk = sim.pickups;
+    if (pk.count > 0) {
+      const pkCol = rgbaStr(theme.pickupColor, 0.78);
+      ctx.save();
+      for (let i = 0; i < pk.count; i++) {
+        const px = pk.x[i];
+        const py = pk.y[i];
+        if (px < minX || px > maxX || py < minY || py > maxY) continue;
+        const pKind = pk.kind[i];
+        if (pKind === 2) {
+          // Friendly Medkit: Outer rotating pulsing emerald ring + deep-emerald solid circle + bold upright pure-white '+' cross
+          const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.5 + i);
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.strokeStyle = `rgba(52, 245, 153, ${(0.55 + 0.35 * breath).toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 15.5 + breath * 2.5, sim.simTime * 2.2, sim.simTime * 2.2 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#064e3b';
+          ctx.strokeStyle = '#34f599';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-2.4, -7.2, 4.8, 14.4);
+          ctx.fillRect(-7.2, -2.4, 14.4, 4.8);
+          ctx.restore();
+        } else if (pKind === 1) {
+          // High-value rich stardust: warm-gold soft starlight halo + rounded glowing orb
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
+          ctx.beginPath();
+          ctx.arc(px, py, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 232, 138, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px - 8.5, py);
+          ctx.lineTo(px + 8.5, py);
+          ctx.moveTo(px, py - 8.5);
+          ctx.lineTo(px, py + 8.5);
+          ctx.stroke();
+          ctx.fillStyle = '#fff3b0';
+          ctx.beginPath();
+          ctx.arc(px, py, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Regular XP stardust: soft rounded luminous pearl (no sharp enemy wireframe!)
+          ctx.fillStyle = 'rgba(84, 240, 224, 0.22)';
+          ctx.beginPath();
+          ctx.arc(px, py, 6.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = pkCol;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     // Theme-Curated 4-Ghost Afterimages matching the active hull's exact silhouette!
     const hullId = sim.activeHullDef.id;
     if (sim.player.dashTimer > 0 || sim.overdriveActive) {
@@ -1885,6 +2090,71 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.closePath();
         ctx.fill();
       }
+    } else if (hullId === 'tempestR') {
+      // TEMPEST-R: Twin high-voltage storm-blue/violet thrusters + crackling fork arc bridge
+      ctx.fillStyle = 'rgba(56,189,248,0.92)';
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-24, sign * 9.5);
+        ctx.lineTo(-24 - plumeLen * 1.2, sign * 13.5);
+        ctx.lineTo(-24, sign * 17.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const j = Math.sin(sim.simTime * 46) * 2.5;
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(16, -6.5);
+      ctx.lineTo(18 + j, 0);
+      ctx.lineTo(16, 6.5);
+      ctx.moveTo(25, -6.5);
+      ctx.lineTo(23 - j, 0);
+      ctx.lineTo(25, 6.5);
+      ctx.stroke();
+    } else if (hullId === 'bastionM') {
+      // BASTION-M: Broad central golden fortress booster + twin emerald wing-sponson thrusters
+      ctx.fillStyle = 'rgba(251,191,36,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(-28, -7);
+      ctx.lineTo(-28 - plumeLen * 1.12, 0);
+      ctx.lineTo(-28, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(52,211,153,0.88)';
+      for (const sign of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-22, sign * 21);
+        ctx.lineTo(-22 - plumeLen * 0.88, sign * 25);
+        ctx.lineTo(-22, sign * 29);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (hullId === 'mirageN') {
+      // MIRAGE-N: Twin violet-cyan holographic refractive plumes
+      ctx.fillStyle = 'rgba(232,121,249,0.86)';
+      ctx.beginPath();
+      ctx.moveTo(-24, 7.5);
+      ctx.lineTo(-24 - plumeLen * 1.12, 11.5);
+      ctx.lineTo(-24, 14.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(56,232,255,0.86)';
+      ctx.beginPath();
+      ctx.moveTo(-24, -7.5);
+      ctx.lineTo(-24 - plumeLen * 1.12, -11.5);
+      ctx.lineTo(-24, -14.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (hullId === 'novaX') {
+      // NOVA-X: Royal violet-magenta singularity main drive plume
+      ctx.fillStyle = 'rgba(168,85,247,0.92)';
+      ctx.beginPath();
+      ctx.moveTo(-30, -6.5);
+      ctx.lineTo(-30 - plumeLen * 1.24, 0);
+      ctx.lineTo(-30, 6.5);
+      ctx.closePath();
+      ctx.fill();
     } else {
       // PRISM-01 twin thruster plumes
       ctx.fillStyle = rgbaStr(p.dashTimer > 0 ? theme.playerCore : theme.playerTrim, 0.85);
@@ -1898,7 +2168,7 @@ export class Canvas2DRenderer implements IRenderer {
       }
     }
 
-    // Layers 2 & 3: Rich Metallic / Crystalline 3D Gradient Armor + Signature Bevel Trim (All 7 Hulls)
+    // Layers 2 & 3: Rich Metallic / Crystalline 3D Gradient Armor + Signature Bevel Trim (All 11 Hulls)
     const bodyGrad = ctx.createLinearGradient(-32, -26, 34, 26);
     const trimGrad = ctx.createLinearGradient(-32, -24, 34, 24);
     if (hullId === 'auroraX') {
@@ -1943,6 +2213,34 @@ export class Canvas2DRenderer implements IRenderer {
       trimGrad.addColorStop(0, '#e11d48');
       trimGrad.addColorStop(0.6, '#fb7185');
       trimGrad.addColorStop(1, '#facc15');
+    } else if (hullId === 'tempestR') {
+      bodyGrad.addColorStop(0, '#0d1e38');
+      bodyGrad.addColorStop(0.55, '#1d3e6a');
+      bodyGrad.addColorStop(1, '#265688');
+      trimGrad.addColorStop(0, '#818cf8');
+      trimGrad.addColorStop(0.55, '#38bdf8');
+      trimGrad.addColorStop(1, '#fde047');
+    } else if (hullId === 'bastionM') {
+      bodyGrad.addColorStop(0, '#171b24');
+      bodyGrad.addColorStop(0.55, '#2b3242');
+      bodyGrad.addColorStop(1, '#3b4456');
+      trimGrad.addColorStop(0, '#d97706');
+      trimGrad.addColorStop(0.55, '#fbbf24');
+      trimGrad.addColorStop(1, '#fef08a');
+    } else if (hullId === 'mirageN') {
+      bodyGrad.addColorStop(0, '#160c2b');
+      bodyGrad.addColorStop(0.55, '#311a5c');
+      bodyGrad.addColorStop(1, '#1c3b5c');
+      trimGrad.addColorStop(0, '#e879f9');
+      trimGrad.addColorStop(0.55, '#a855f7');
+      trimGrad.addColorStop(1, '#38e8ff');
+    } else if (hullId === 'novaX') {
+      bodyGrad.addColorStop(0, '#080412');
+      bodyGrad.addColorStop(0.55, '#1e0e38');
+      bodyGrad.addColorStop(1, '#33124a');
+      trimGrad.addColorStop(0, '#a855f7');
+      trimGrad.addColorStop(0.55, '#ff5d8f');
+      trimGrad.addColorStop(1, '#ffd166');
     } else {
       bodyGrad.addColorStop(0, '#111c2a');
       bodyGrad.addColorStop(0.55, '#1f344c');
@@ -2060,6 +2358,78 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.beginPath();
       ctx.arc(-4, 0, 5.2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (hullId === 'tempestR') {
+      // Chrome-blue storm canopy + high-voltage gold prong tips + electric core
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-1, 4.8);
+      ctx.lineTo(-11, 0);
+      ctx.lineTo(-1, -4.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(28, 7.5, 5, 3);
+      ctx.fillRect(28, -10.5, 5, 3);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(-4, 0, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (hullId === 'bastionM') {
+      // 4 bright gold cannon muzzle tips + unmistakable central emerald shield core & guard ring
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(32, 10.5, 4, 4);
+      ctx.fillRect(32, -14.5, 4, 4);
+      ctx.fillRect(26, 25, 4, 4);
+      ctx.fillRect(26, -29, 4, 4);
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(-2, 0, 10.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.beginPath();
+      ctx.arc(-2, 0, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (hullId === 'mirageN') {
+      // Dichroic mirror wing fold lines + iridescent orchid-cyan core
+      ctx.strokeStyle = '#38e8ff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(15, 16);
+      ctx.lineTo(-4, 24);
+      ctx.moveTo(15, -16);
+      ctx.lineTo(-4, -24);
+      ctx.stroke();
+      ctx.fillStyle = '#f0abfc';
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(1, 5.2);
+      ctx.lineTo(-8, 0);
+      ctx.lineTo(1, -5.2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (hullId === 'novaX') {
+      // Rotating molten-gold/magenta event horizon ring + pitch-black singularity pit
+      ctx.save();
+      ctx.rotate(sim.simTime * 2.8);
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      ctx.strokeStyle = '#ff5d8f';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#05020a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.fillStyle = '#d8ffff';
       ctx.beginPath();
@@ -2117,7 +2487,7 @@ export class Canvas2DRenderer implements IRenderer {
       const x = features.x[i];
       const y = features.y[i];
       const rad = features.radius[i];
-      if (x + rad * 1.4 < minX || x - rad * 1.4 > maxX || y + rad * 1.4 < minY || y - rad * 1.4 > maxY) continue;
+      if (x + rad * 1.4 < minX || x - rad * 1.4 > maxX || y + rad * 1.4 < minY || y - Math.max(rad * 1.4, 240) > maxY) continue;
 
       const kind = features.kind[i];
       const st = features.state[i];
@@ -2130,23 +2500,37 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.save();
       ctx.translate(x, y);
       if (kind === FEATURE_BEACON) {
-        // Capture perimeter & live progress arc + octagonal tower
-        ctx.strokeStyle = rgbFloatStr(features.colorR[i], features.colorG[i], features.colorB[i], inside ? 0.65 : 0.3);
-        ctx.lineWidth = 2.2;
+        // Friendly emerald ground pad + inward-contracting breathing "fly in here!" ring + capture perimeter & live progress arc
+        ctx.fillStyle = inside ? 'rgba(16, 185, 129, 0.2)' : 'rgba(16, 185, 129, 0.1)';
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.fill();
+
+        const inwardCycle = (simTime * 0.72 + i * 0.31) % 1.0;
+        const inwardR = rad * (1.0 - inwardCycle * 0.66);
+        const inwardAlpha = Math.sin(inwardCycle * Math.PI) * (inside ? 0.8 : 0.58);
+        ctx.strokeStyle = `rgba(52, 245, 178, ${inwardAlpha.toFixed(2)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, inwardR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = inside ? 'rgba(74, 222, 128, 0.85)' : 'rgba(44, 242, 194, 0.55)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.arc(0, 0, rad, 0, Math.PI * 2);
         ctx.stroke();
 
         if (prog > 0.005) {
-          ctx.strokeStyle = inside ? '#b8fff6' : col;
-          ctx.lineWidth = 4.2;
+          ctx.strokeStyle = inside ? '#b8fff6' : '#34f5b8';
+          ctx.lineWidth = 4.4;
           ctx.beginPath();
           ctx.arc(0, 0, rad + 5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
           ctx.stroke();
         }
         const pylonR = Math.max(14, rad * 0.2);
-        ctx.fillStyle = 'rgba(12, 32, 42, 0.92)';
-        ctx.strokeStyle = col;
+        ctx.fillStyle = 'rgba(10, 38, 34, 0.94)';
+        ctx.strokeStyle = '#34f5b8';
         ctx.lineWidth = 2.4;
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
@@ -2160,6 +2544,10 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.fill();
         ctx.stroke();
       } else if (kind === FEATURE_REFRACT_PILLAR) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.beginPath();
+        ctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = hitFlash ? 'rgba(200,252,255,0.65)' : 'rgba(20, 52, 66, 0.9)';
         ctx.strokeStyle = hitFlash ? '#ffffff' : col;
         ctx.lineWidth = hitFlash ? 3.8 : 2.6;
@@ -2175,6 +2563,26 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.fill();
         ctx.stroke();
       } else if (kind === FEATURE_VOID_RIFT) {
+        // Hostile 16-tooth crimson-dark-purple serrated sawtooth hazard outer ring
+        ctx.save();
+        ctx.rotate(-simTime * 1.35 + i);
+        ctx.fillStyle = 'rgba(128, 12, 56, 0.24)';
+        ctx.strokeStyle = hitFlash ? '#ffffff' : '#ff2255';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        for (let k = 0; k < 32; k++) {
+          const a = (k / 32) * Math.PI * 2;
+          const tr = (k & 1) === 0 ? rad * 1.36 : rad * 1.12;
+          const tx = Math.cos(a) * tr;
+          const ty = Math.sin(a) * tr;
+          if (k === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
         ctx.fillStyle = 'rgba(16, 4, 28, 0.94)';
         ctx.strokeStyle = hitFlash ? '#ffffff' : col;
         ctx.lineWidth = 3.0;
@@ -2187,10 +2595,10 @@ export class Canvas2DRenderer implements IRenderer {
           features.maxHp[i] > 0.001
             ? Math.max(0, Math.min(1, features.hp[i] / features.maxHp[i]))
             : Math.max(0, Math.min(1, features.timer[i] / Math.max(0.01, features.maxTimer[i])));
-        ctx.strokeStyle = '#f472b6';
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#ff3b72';
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
-        ctx.arc(0, 0, rad * 1.08, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hpFrac);
+        ctx.arc(0, 0, rad * 1.06, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hpFrac);
         ctx.stroke();
       } else if (kind === FEATURE_SLIPSTREAM) {
         if (st === FEATURE_STATE_COOLDOWN) {
@@ -2200,6 +2608,10 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
           ctx.stroke();
         } else {
+          ctx.fillStyle = 'rgba(32, 236, 176, 0.12)';
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 1.1, 0, Math.PI * 2);
+          ctx.fill();
           ctx.strokeStyle = '#38f8cc';
           ctx.lineWidth = 3.0;
           ctx.setLineDash([12, 8]);
@@ -2215,7 +2627,11 @@ export class Canvas2DRenderer implements IRenderer {
         }
       } else if (kind === FEATURE_DROP_POD) {
         if (st === FEATURE_STATE_TELEGRAPH) {
-          ctx.strokeStyle = 'rgba(255, 214, 102, 0.72)';
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.12)';
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 214, 102, 0.76)';
           ctx.lineWidth = 2.4;
           ctx.beginPath();
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
@@ -2226,6 +2642,21 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.arc(0, 0, rad * (1 - prog * 0.75), 0, Math.PI * 2);
           ctx.stroke();
         } else if (st === FEATURE_STATE_ACTIVE) {
+          // Friendly warm-gold/emerald ground guidance circle + tall vertical golden supply beacon pillar
+          const pillarPulse = 0.78 + 0.22 * Math.sin(simTime * 6.0 + i);
+          const beamGrad = ctx.createLinearGradient(0, 0, 0, -220);
+          beamGrad.addColorStop(0, `rgba(255, 209, 102, ${(0.55 * pillarPulse).toFixed(2)})`);
+          beamGrad.addColorStop(0.65, `rgba(255, 214, 102, ${(0.22 * pillarPulse).toFixed(2)})`);
+          beamGrad.addColorStop(1, 'rgba(255, 214, 102, 0)');
+          ctx.fillStyle = beamGrad;
+          ctx.fillRect(-13, -220, 26, 220);
+
+          ctx.strokeStyle = `rgba(74, 222, 128, ${(0.62 * pillarPulse).toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+          ctx.stroke();
+
           ctx.fillStyle = 'rgba(54, 42, 14, 0.94)';
           ctx.strokeStyle = hitFlash ? '#ffffff' : '#ffd166';
           ctx.lineWidth = 3.0;

@@ -297,11 +297,11 @@ kbd {
   width: clamp(388px, 34vw, 456px);
   height: 100dvh;
   margin-left: clamp(28px, 3.8vw, 56px);
-  padding: calc(28px + var(--safe-top)) 0 calc(24px + var(--safe-bottom));
+  padding: calc(18px + var(--safe-top)) 0 calc(16px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 16px;
+  gap: 11px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -499,6 +499,18 @@ kbd {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+}
+
+.loadout-plate-trial {
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--shard);
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .loadout-plate-mastery {
@@ -901,6 +913,159 @@ kbd {
   opacity: 1;
 }
 
+/* Prominent Manual & Starport Missions Top Row in Nav Bar */
+.util-guide-btn {
+  grid-column: 1 / -1;
+  min-height: 36px;
+  padding: 6px 12px;
+  gap: 7px;
+  border-right: none;
+  border-bottom: 1px solid var(--hairline);
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-sunk));
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.util-guide-btn.has-claimable {
+  border-left-color: var(--shard);
+  background: color-mix(in srgb, var(--shard) 15%, var(--surface-sunk));
+}
+
+.util-guide-btn.has-claimable .btn-icon {
+  color: var(--shard);
+  opacity: 1;
+}
+
+.util-guide-badge {
+  position: relative;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+/* Compact Active Starport Bounty Strip Above Key Hints */
+.title-mission-strip {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface-sunk) 90%, transparent);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.12s ease;
+}
+
+.title-mission-strip:hover {
+  border-color: var(--accent);
+  background: var(--surface-elevated);
+  transform: translateX(2px);
+}
+
+.title-mission-strip.is-claimable {
+  border-color: color-mix(in srgb, var(--shard) 72%, var(--hairline));
+  border-left-color: var(--shard);
+  background: color-mix(in srgb, var(--shard) 13%, var(--surface-sunk));
+}
+
+.title-mission-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.title-mission-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 46%, var(--hairline));
+  background: var(--surface-elevated);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-bright);
+}
+
+.title-mission-strip.is-claimable .title-mission-tag {
+  border-color: var(--shard);
+  background: var(--shard);
+  color: var(--ink-on-accent);
+}
+
+.title-mission-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-mission-reward {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--shard);
+}
+
+.title-mission-bottom {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.title-mission-track {
+  flex: 1;
+  height: 4px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.title-mission-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.title-mission-strip.is-claimable .title-mission-fill {
+  background: var(--shard);
+}
+
+.title-mission-prog {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.title-mission-strip.is-claimable .title-mission-prog {
+  color: var(--shard);
+  font-weight: 900;
+}
+
 /* Minimal 1-Line Key Hint */
 .controls-legend {
   display: flex;
@@ -1169,6 +1334,14 @@ kbd {
   font-size: 12px;
 }
 
+.metric-tag {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.85;
+  letter-spacing: 0.01em;
+}
+
 .metric-shard {
   color: var(--shard);
   border-color: color-mix(in srgb, var(--shard) 36%, var(--hairline));
@@ -1373,6 +1546,67 @@ kbd {
   border-left: 2px solid var(--anomaly-c, var(--accent));
   background: var(--surface-sunk);
   pointer-events: auto;
+}
+
+/* Real-Time Contextual Action Guide Strip (Non-Intrusive Top-Center Bar) */
+.hud-guide-strip {
+  order: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(680px, 74vw);
+  padding: 5px 14px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 52%, var(--hairline));
+  border-left: 3px solid var(--accent-bright);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.32;
+  pointer-events: none;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  animation: hud-guide-in 0.2s cubic-bezier(0.2, 0.9, 0.28, 1);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+@keyframes hud-guide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hud-guide-strip.fading {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.hud-guide-badge {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.hud-guide-headline {
+  flex-shrink: 0;
+  font-weight: 900;
+  color: var(--accent-bright);
+}
+
+.hud-guide-action {
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
 }
 
 /* Hard-Edged Chamfered Dual-Layer Boss HP Bar */
@@ -3402,6 +3636,64 @@ html[data-theme='umbra'] .end-run-title-badge {
   font-weight: 800;
 }
 
+.end-mission-banner {
+  margin-bottom: 11px;
+  padding: 9px 13px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--shard) 68%, var(--hairline));
+  border-left: 4px solid var(--shard);
+  background: color-mix(in srgb, var(--shard) 13%, var(--surface-sunk));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.end-mission-copy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.end-mission-tag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.end-mission-text {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.end-mission-btn {
+  appearance: none;
+  flex-shrink: 0;
+  padding: 6px 13px;
+  border-radius: 2px;
+  border: 1px solid var(--shard);
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+
+.end-mission-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
 .end-stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -5177,7 +5469,7 @@ html[data-theme='umbra'] .end-dps-row:nth-child(3) {
 .toast-notice {
   position: fixed;
   left: 50%;
-  bottom: calc(134px + var(--safe-bottom));
+  bottom: calc(158px + var(--safe-bottom));
   z-index: 70;
   transform: translateX(-50%);
   max-width: min(560px, calc(100vw - 32px));
@@ -5637,12 +5929,18 @@ body.touch-active .touch-layer {
     width: 60px;
   }
   .metric-swarm,
+  .metric-tag,
   .right-top-row,
   #btn-mute,
   .hud-key-hint,
   #hud-build-strip,
   .player-command-bar {
     display: none;
+  }
+  .hud-guide-strip {
+    max-width: calc(100vw - 24px);
+    padding: 4px 9px;
+    font-size: 11px;
   }
   #btn-autoaim,
   #btn-tactical {
@@ -5753,6 +6051,7 @@ body.touch-active .touch-layer {
     width: 72px;
   }
   .metric-swarm,
+  .metric-tag,
   .right-top-row,
   #btn-mute,
   .hud-key-hint,

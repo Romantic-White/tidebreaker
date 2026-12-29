@@ -37,12 +37,14 @@
               </div>
             </div>
             <div class="sub-stat">
-              <span id="hud-shards" class="hud-metric metric-shard" data-tip="当前潮晶 · 可在星港科技树永久强化">
+              <span id="hud-shards" class="hud-metric metric-shard" data-tip="当前潮晶 · 局外永久货币，用于星港科技树与解锁战舰">
                 <span class="metric-icon" data-icon-slot="shard"></span>
+                <span class="metric-tag">潮晶(星港)</span>
                 <strong id="hud-shards-num">0</strong>
               </span>
               <span id="hud-dust" class="hud-metric metric-dust" data-tip="星尘碎屑 · 局内星界商站与棱镜熔炉货币">
                 <span class="metric-icon" data-icon-slot="dust"></span>
+                <span class="metric-tag">碎屑(商站)</span>
                 <strong id="hud-dust-num">0</strong>
               </span>
               <span id="hud-swarm-count" class="hud-metric metric-swarm" data-tip="当前战区敌群数量">0 潮</span>
@@ -68,6 +70,13 @@
                 <div id="hud-wave-fill" class="bar-fill wave-fill"></div>
               </div>
               <div id="hud-anomaly-pill" class="anomaly-pill hidden" role="status"></div>
+            </div>
+
+            <!-- Real-Time Plain-Language Contextual Action Guide Strip -->
+            <div id="hud-guide-strip" class="hud-guide-strip hidden" role="status" aria-live="polite">
+              <span class="hud-guide-badge">指引</span>
+              <strong id="hud-guide-headline" class="hud-guide-headline"></strong>
+              <span id="hud-guide-action" class="hud-guide-action"></span>
             </div>
 
             <!-- Epic Hard-Edged Chamfered Boss HP Bar -->
@@ -367,6 +376,7 @@
               <div class="loadout-plate-head">
                 <strong id="title-hull-name" class="loadout-plate-hull">PRISM-01 棱镜标配</strong>
                 <div class="loadout-plate-badges">
+                  <span id="title-hull-trial" class="loadout-plate-trial hidden">试飞</span>
                   <span id="title-hull-mastery" class="loadout-plate-mastery">Lv.1</span>
                   <span id="title-challenge-tag" class="loadout-plate-mult">×1.00</span>
                 </div>
@@ -440,10 +450,16 @@
             </div>
 
             <nav class="title-util-bar" aria-label="系统与档案导航">
-              <button id="btn-open-codex" class="util-link-btn" type="button" data-tip="查阅 140 项敌群、首领、技能、奇物与异象档案">
+              <button id="btn-open-guide" class="util-link-btn util-guide-btn" type="button" data-tip="一页看懂所有新增系统获取路径、战场物体与星港悬赏领奖 (H)">
+                <span class="btn-icon" data-icon-slot="lore"></span>
+                <span>手册与悬赏</span>
+                <kbd class="kbd-hint">H</kbd>
+                <span id="btn-guide-badge" class="util-guide-badge hidden">可领 0</span>
+              </button>
+              <button id="btn-open-codex" class="util-link-btn" type="button" data-tip="查阅 144 项敌群、首领、技能、奇物与异象档案">
                 <span class="btn-icon" data-icon-slot="codex"></span>
                 <span>图鉴</span>
-                <span id="btn-codex-badge" class="util-count">0/140</span>
+                <span id="btn-codex-badge" class="util-count">0/144</span>
               </button>
               <button id="btn-open-archive" class="util-link-btn" type="button" data-tip="查阅 36 项荣誉勋章与 16 份黑匣子密档">
                 <span class="btn-icon" data-icon-slot="medal"></span>
@@ -461,6 +477,26 @@
             </nav>
           </div>
 
+          <!-- Compact Active Starport Bounty Strip (Click to Open Missions & Claim) -->
+          <button
+            id="title-mission-strip"
+            class="title-mission-strip"
+            type="button"
+            data-tip="点击打开星港悬赏指令与作战手册 (H) · 完成后立即领取潮晶"
+          >
+            <div class="title-mission-top">
+              <span id="title-mission-tag" class="title-mission-tag">星港悬赏</span>
+              <strong id="title-mission-name" class="title-mission-name">接管共振信标</strong>
+              <span id="title-mission-reward" class="title-mission-reward">+90 潮晶</span>
+            </div>
+            <div class="title-mission-bottom">
+              <div class="title-mission-track">
+                <div id="title-mission-fill" class="title-mission-fill"></div>
+              </div>
+              <span id="title-mission-prog" class="title-mission-prog">0 / 1 座</span>
+            </div>
+          </button>
+
           <!-- Ultra-Minimal 1-Line Key Hint (Hidden on Touch/Mobile) -->
           <div class="controls-legend">
             <span><kbd>WASD</kbd> 移动</span>
@@ -469,6 +505,7 @@
             <span><kbd>SPACE</kbd> 冲刺</span>
             <span><kbd>T</kbd> 过载</span>
             <span><kbd>Tab</kbd> 战术屏</span>
+            <span><kbd>H</kbd> 手册悬赏</span>
             <span><kbd>R</kbd> 自瞄</span>
             <span><kbd>F</kbd> 主题</span>
           </div>
@@ -586,6 +623,7 @@
             <button id="btn-resume" class="primary-btn" type="button">继续突围</button>
             <button id="btn-pause-autoaim" class="ghost-btn" type="button"><span>瞄准模式：自动索敌</span><span class="kbd-hint"> (R)</span></button>
             <button id="btn-pause-theme" class="ghost-btn" type="button" data-tip="循环切换 4 套视觉主题 (F)">主题：弦面 (F)</button>
+            <button id="btn-pause-guide" class="ghost-btn guide-cta-btn" type="button" data-tip="随时翻查系统获取途径、战场物体识别与星港悬赏"><span>作战手册与获取指引</span><span class="kbd-hint"> (H)</span></button>
             <button id="btn-pause-codex" class="ghost-btn codex-cta-btn" type="button" data-tip="查看已点亮的敌群、首领与奇物图鉴">战区图鉴</button>
             <button id="btn-pause-settings" class="ghost-btn settings-cta-btn" type="button" data-tip="打开画面光效、音量及存档管理">系统设置</button>
             <button id="btn-pause-fullscreen" class="ghost-btn fs-pause-btn hidden" type="button" data-tip="一键进入或退出全屏">
@@ -625,6 +663,14 @@
             <div class="end-shards-wallet">
               当前结余 <strong id="end-shards-total">0</strong> 潮晶
             </div>
+          </div>
+
+          <div id="end-mission-banner" class="end-mission-banner hidden" role="status">
+            <div class="end-mission-copy">
+              <span class="end-mission-tag">星港悬赏达成</span>
+              <span id="end-mission-text" class="end-mission-text">星港悬赏已完成，前往领取 +0 潮晶！</span>
+            </div>
+            <button id="btn-end-claim-missions" class="end-mission-btn" type="button">前往领取潮晶</button>
           </div>
 
           <div id="end-stats" class="end-stats-grid"></div>

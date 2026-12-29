@@ -144,7 +144,7 @@ export function hydrateStaticIcons(): void {
 }
 
 /**
- * High-precision geometric 1:1 hull emblem fallback renderer for all 7 interceptor hulls.
+ * High-precision geometric 1:1 hull emblem fallback renderer for all 11 interceptor hulls.
  * Used seamlessly if `buildHullEmblemSvg` is unavailable at call time.
  */
 export function buildFallbackHullSvg(hull: InterceptorHullDef): SVGSVGElement {
@@ -173,10 +173,14 @@ export function buildFallbackHullSvg(hull: InterceptorHullDef): SVGSVGElement {
     prism01: '32,10 39,27 52,48 48,51 40,42 32,45 24,42 16,51 12,48 25,27',
     auroraX: '32,21 37,29 43,10 51,26 53,39 36,41 41,53 32,49 23,53 28,41 11,39 13,26 21,10 27,29',
     heliosV: '22,12 28,12 28,25 36,25 36,12 42,12 52,28 50,49 41,52 38,44 26,44 23,52 14,49 12,28',
+    tempestR: '24,10 28,10 28,25 36,25 36,10 40,10 42,24 54,36 52,46 42,42 39,51 32,48 25,51 22,42 12,46 10,36 22,24',
     hyperOmega: '32,9 46,20 54,32 46,44 32,55 18,44 10,32 18,20',
     valkyrieS: '32,12 41,22 55,34 49,42 40,38 38,51 32,47 26,51 24,38 15,42 9,34 23,22',
+    bastionM: '26,12 38,12 48,18 55,25 55,40 48,47 38,52 26,52 16,47 9,40 9,25 16,18',
     chronosK: '32,9 43,23 53,23 44,36 51,49 32,43 13,49 20,36 11,23 21,23',
     reaperV: '32,10 39,24 54,19 46,38 39,52 32,45 25,52 18,38 10,19 25,24',
+    mirageN: '32,9 38,24 54,16 51,32 39,34 51,48 36,44 32,54 28,44 13,48 25,34 13,32 10,16 26,24',
+    novaX: '32,8 37,22 49,17 48,31 53,45 38,44 32,54 26,44 11,45 16,31 15,17 27,22',
   };
 
   svg.appendChild(
@@ -314,6 +318,10 @@ export class HudController {
   private readonly bossEtaEl = document.getElementById('hud-boss-eta')!;
   private readonly waveFill = document.getElementById('hud-wave-fill')!;
   private readonly anomalyPillEl = document.getElementById('hud-anomaly-pill');
+  private readonly guideStripEl = document.getElementById('hud-guide-strip');
+  private readonly guideHeadlineEl = document.getElementById('hud-guide-headline');
+  private readonly guideActionEl = document.getElementById('hud-guide-action');
+  private guideTipTimer = 0;
 
   private readonly bossWrap = document.getElementById('boss-bar-wrap')!;
   private readonly bossTitleEl = document.getElementById('boss-bar-title')!;
@@ -549,6 +557,11 @@ export class HudController {
       this.anomalyPillEl.classList.add('hidden');
       this.anomalyPillEl.textContent = '';
     }
+    this.guideTipTimer = 0;
+    if (this.guideStripEl) {
+      this.guideStripEl.classList.add('hidden');
+      this.guideStripEl.classList.remove('fading');
+    }
     this.vignetteEl.classList.remove('active');
     this.lastHpLow = false;
     this.lastDashCdTenths = -1;
@@ -683,6 +696,14 @@ export class HudController {
     // Visual intensity is now cleanly controlled via SettingsModal; kept as no-op for compatibility.
   }
 
+  showContextualTip(_tipId: string, headline: string, actionHint: string): void {
+    if (!this.guideStripEl || !this.guideHeadlineEl || !this.guideActionEl) return;
+    this.guideHeadlineEl.textContent = headline;
+    this.guideActionEl.textContent = actionHint;
+    this.guideStripEl.classList.remove('hidden', 'fading');
+    this.guideTipTimer = 4.8;
+  }
+
   showZoomIndicator(userCameraZoom: number): void {
     if (!this.zoomPillEl) return;
     const pct = Math.round(userCameraZoom * 100);
@@ -712,6 +733,18 @@ export class HudController {
         this.zoomPillTimer = 0;
         this.zoomPillEl.classList.add('hidden');
         this.zoomPillEl.classList.remove('fading');
+      }
+    }
+
+    if (this.guideTipTimer > 0 && this.guideStripEl) {
+      this.guideTipTimer -= dt;
+      if (this.guideTipTimer <= 0.45) {
+        this.guideStripEl.classList.add('fading');
+      }
+      if (this.guideTipTimer <= 0) {
+        this.guideTipTimer = 0;
+        this.guideStripEl.classList.add('hidden');
+        this.guideStripEl.classList.remove('fading');
       }
     }
 

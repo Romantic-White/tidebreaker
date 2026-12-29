@@ -9,7 +9,7 @@ import {
   type UpgradeId,
 } from './upgrades.ts';
 
-/* ==================== 7 Hull Signature Overdrives (战舰专属终极过载) ==================== */
+/* ==================== 11 Hull Signature Overdrives (战舰专属终极过载) ==================== */
 
 export type HullOverdriveKind =
   | 'prism_rain'
@@ -18,7 +18,11 @@ export type HullOverdriveKind =
   | 'singularity_overclock'
   | 'sky_swarm'
   | 'chrono_stasis'
-  | 'crimson_reap';
+  | 'crimson_reap'
+  | 'sky_thunder_array'
+  | 'absolute_bastion'
+  | 'mirage_kaleidoscope'
+  | 'event_horizon';
 
 export interface HullOverdriveParams {
   // prism01: 6-way refracted split rain every N shots
@@ -52,6 +56,29 @@ export interface HullOverdriveParams {
   readonly killShieldGain?: number;
   readonly killOverdriveExtendSec?: number;
   readonly maxExtendSec?: number;
+  // tempestR: periodic multi-bolt chained sky lightning with guaranteed arc crits
+  readonly lightningIntervalSec?: number;
+  readonly lightningBoltsPerStrike?: number;
+  readonly lightningChainJumps?: number;
+  readonly lightningDamageMult?: number;
+  readonly forceArcCrit?: boolean;
+  // bastionM: 360-degree reflective energy dome + 8-way continuous bombardment
+  readonly domeRadiusPx?: number;
+  readonly domeReflectDamageMult?: number;
+  readonly bombardmentDirections?: number;
+  readonly bombardmentIntervalSec?: number;
+  readonly bombardmentDamageMult?: number;
+  // mirageN: instant 3 cooperative mirage turrets forming a geometric refracted lattice
+  readonly spawnMirageTurretCount?: number;
+  readonly mirageTurretDurationSec?: number;
+  readonly crossLatticeDamageMult?: number;
+  // novaX: forward super-blackhole devouring enemies/bullets + supernova collapse blast on end
+  readonly blackholeForwardOffsetPx?: number;
+  readonly blackholePullRadiusPx?: number;
+  readonly blackholeDpsMult?: number;
+  readonly blackholeAbsorbBullets?: boolean;
+  readonly collapseBlastRadiusPx?: number;
+  readonly collapseBlastDamageMult?: number;
 }
 
 export interface HullOverdriveSpec {
@@ -181,6 +208,77 @@ export const HULL_OVERDRIVE_SPECS: Record<HullId, HullOverdriveSpec> = {
       killShieldGain: 3,
       killOverdriveExtendSec: 0.14,
       maxExtendSec: 4.5,
+    },
+  },
+  tempestR: {
+    hullId: 'tempestR',
+    kind: 'sky_thunder_array',
+    name: '天穹雷暴阵',
+    enName: 'SKY THUNDER ARRAY',
+    glyph: '⚡',
+    accentColor: '#38bdf8',
+    bannerTitle: '终极过载：天穹雷暴阵',
+    summary: '[过载] 期间每 {0.35 秒} 召落多道高压全屏连锁天雷，所有 [电弧] 强制 [暴击]',
+    plainSummary: '过载期间每 0.35 秒召落多道高压全屏连锁天雷，所有电弧强制暴击',
+    params: {
+      lightningIntervalSec: 0.35,
+      lightningBoltsPerStrike: 4,
+      lightningChainJumps: 4,
+      lightningDamageMult: 1.45,
+      forceArcCrit: true,
+    },
+  },
+  bastionM: {
+    hullId: 'bastionM',
+    kind: 'absolute_bastion',
+    name: '绝对壁垒',
+    enName: 'ABSOLUTE BASTION',
+    glyph: '⬡',
+    accentColor: '#fbbf24',
+    bannerTitle: '终极过载：绝对壁垒',
+    summary: '[过载] 开启即展开 {360°} 弹反能量穹顶，清除并反弹近身弹幕同时向 {8 方向} 持续轰炸',
+    plainSummary: '开启即展开 360° 弹反能量穹顶，清除并反弹近身弹幕同时向 8 方向持续轰炸',
+    params: {
+      domeRadiusPx: 210,
+      domeReflectDamageMult: 2.4,
+      bombardmentDirections: 8,
+      bombardmentIntervalSec: 0.42,
+      bombardmentDamageMult: 1.35,
+    },
+  },
+  mirageN: {
+    hullId: 'mirageN',
+    kind: 'mirage_kaleidoscope',
+    name: '万象镜界',
+    enName: 'MIRAGE KALEIDOSCOPE',
+    glyph: '⟐',
+    accentColor: '#e879f9',
+    bannerTitle: '终极过载：万象镜界',
+    summary: '[过载] 瞬间部署 {3 架} 协同折射分身炮台，所有主炮交织形成几何交叉 [折射] 光网',
+    plainSummary: '瞬间部署 3 架协同折射分身炮台，所有主炮形成几何交叉光网',
+    params: {
+      spawnMirageTurretCount: 3,
+      mirageTurretDurationSec: 6.5,
+      crossLatticeDamageMult: 1.25,
+    },
+  },
+  novaX: {
+    hullId: 'novaX',
+    kind: 'event_horizon',
+    name: '事件视界',
+    enName: 'EVENT HORIZON',
+    glyph: '◉',
+    accentColor: '#a855f7',
+    bannerTitle: '终极过载：事件视界',
+    summary: '[过载] 在前方撕开持续吞噬敌群与弹幕的超级 [黑洞]，结束时触发毁天灭地超新星坍缩 [爆破]',
+    plainSummary: '在前方撕开持续吞噬敌群与弹幕的超级黑洞，结束时触发毁天灭地超新星坍缩爆裂',
+    params: {
+      blackholeForwardOffsetPx: 260,
+      blackholePullRadiusPx: 380,
+      blackholeDpsMult: 1.85,
+      blackholeAbsorbBullets: true,
+      collapseBlastRadiusPx: 460,
+      collapseBlastDamageMult: 5.2,
     },
   },
 };
@@ -1372,7 +1470,10 @@ export function computeRunTitle(summary: RunTitleSummaryInput): RunTitleBadge {
   ) {
     return RUN_TITLE_MAP.crimson_reaper;
   }
-  if (dominantArchetype === '雷弧') {
+  if (
+    dominantArchetype === '雷弧' ||
+    (summary.hullId === 'tempestR' && wave >= 4)
+  ) {
     return RUN_TITLE_MAP.sky_thunderlord;
   }
   if (
@@ -1383,17 +1484,21 @@ export function computeRunTitle(summary: RunTitleSummaryInput): RunTitleBadge {
   }
   if (
     dominantArchetype === '光束' ||
+    (summary.hullId === 'mirageN' && wave >= 4) ||
     (totalDamage > 0 && beamAndRefractDamage / totalDamage >= 0.3)
   ) {
     return RUN_TITLE_MAP.refract_fortress;
   }
   if (
     dominantArchetype === '爆破' ||
-    (summary.hullId === 'heliosV' && wave >= 4)
+    ((summary.hullId === 'heliosV' || summary.hullId === 'novaX') && wave >= 4)
   ) {
     return RUN_TITLE_MAP.singularity_demolisher;
   }
-  if (dominantArchetype === '生存') {
+  if (
+    dominantArchetype === '生存' ||
+    (summary.hullId === 'bastionM' && wave >= 4)
+  ) {
     return RUN_TITLE_MAP.aegis_bastion;
   }
   if (

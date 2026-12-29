@@ -154,9 +154,9 @@ export interface ExtendedBuildLevels {
 
 export function createInitialBuildLevels(): ExtendedBuildLevels {
   return {
-    contagion: 1,
+    contagion: 0,
     pierce: 1,
-    blades: 1,
+    blades: 0,
     chainAmp: 0,
     multishot: 0,
     fireRate: 0,
@@ -218,9 +218,9 @@ export function createInitialBuildLevels(): ExtendedBuildLevels {
 }
 
 export function resetBuildLevels(target: ExtendedBuildLevels): void {
-  target.contagion = 1;
+  target.contagion = 0;
   target.pierce = 1;
-  target.blades = 1;
+  target.blades = 0;
   target.chainAmp = 0;
   target.multishot = 0;
   target.fireRate = 0;
@@ -310,10 +310,22 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     track: 'core',
     accentColor: '#ff3df0',
     maxLevel: 8,
-    getEffectLines: (lv) => [
-      `[传染] 扩散 [范围] {+18%}`,
-      `击破引爆 [殉爆]，最多传染 {${Math.min(6, 1 + lv)}} 名邻近目标`,
-    ],
+    getEffectLines: (lv) => {
+      const spreadM = toMeters(58 + lv * 11);
+      const blastM = toMeters(64 + lv * 12);
+      const targets = Math.min(4, 1 + Math.ceil(lv * 0.6));
+      const gens = 1 + Math.min(2, Math.floor(lv * 0.5));
+      if (lv <= 1) {
+        return [
+          `解锁击破 [传染]：敌机阵亡向 {${spreadM}} 内最多 {${targets}} 名邻敌扩散标记`,
+          `引爆 {${blastM}} 范围 [殉爆] 冲击，链式传递上限 {${gens}} 代`,
+        ];
+      }
+      return [
+        `[传染] 扩散 [范围] 扩至 {${spreadM}}，[殉爆] 半径 {${blastM}} 且威力提升`,
+        `单次击破最多传染 {${targets}} 名邻敌，链式传递上限 {${gens}} 代`,
+      ];
+    },
   }),
   makeUpgrade({
     id: 'pierce',
@@ -340,10 +352,19 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     track: 'core',
     accentColor: '#ff70c8',
     maxLevel: 8,
-    getEffectLines: (lv) => [
-      `环绕 [旋刃] 增至 {${Math.min(10, lv + 1)} 枚}`,
-      `同步拉高转速、切削 [范围] 与近身 [伤害]`,
-    ],
+    getEffectLines: (lv) => {
+      const count = Math.min(10, lv);
+      if (lv <= 1) {
+        return [
+          `解锁 {${count} 枚} 环绕 [旋刃]，自动切割近身敌潮`,
+          `提供近身护航 [伤害] 与击退，后续升级叠加刃数与转速`,
+        ];
+      }
+      return [
+        `环绕 [旋刃] 增至 {${count} 枚}`,
+        `同步拉高转速、切削 [范围] 与近身 [伤害]`,
+      ];
+    },
   }),
   makeUpgrade({
     id: 'chainAmp',

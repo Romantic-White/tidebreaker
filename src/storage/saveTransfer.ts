@@ -5,6 +5,7 @@ import {
   HullId,
   isChallengeId,
   isHullId,
+  isHullPlayable,
   isWeaponModId,
   loadActiveChallenges,
   loadSelectedHull,
@@ -16,6 +17,7 @@ import {
   type WeaponModId,
 } from '../config/challenges.ts';
 import { createDefaultMetaLevels, META_UPGRADES } from '../config/metaUpgrades.ts';
+import { isMissionId, type MissionId } from '../config/missions.ts';
 import { type GameModeId, isGameModeId } from '../config/modes.ts';
 import { type CurseId, isCurseId, isRelicId, type RelicId } from '../config/relics.ts';
 import { DEFAULT_THEME_INDEX, THEMES } from '../config/themes.ts';
@@ -71,6 +73,16 @@ import {
   MetaState,
   saveMeta,
 } from './meta.ts';
+import {
+  createDefaultMissionState,
+  isDefaultMissionState,
+  loadMissionState,
+  MISSIONS_STORAGE_KEY,
+  type MissionSlotState,
+  type MissionStoreState,
+  sanitizeMissionState,
+  saveMissionState,
+} from './missions.ts';
 import { loadRecords, LocalRecords, sanitizeVisualIntensity, saveRecords, VisualIntensity } from './records.ts';
 import {
   DEFAULT_VISUAL_SETTINGS,
@@ -100,6 +112,7 @@ export const SAVE_STORAGE_KEYS = {
   achievements: ACHIEVEMENTS_STORAGE_KEY,
   loadouts: LOADOUT_STORAGE_KEY,
   mastery: MASTERY_STORAGE_KEY,
+  missions: MISSIONS_STORAGE_KEY,
 } as const;
 
 export interface SaveSummary {
@@ -123,6 +136,7 @@ export interface SavePayloadData {
   readonly achievements?: AchievementStoreState;
   readonly loadoutPrefs?: LoadoutPrefs;
   readonly mastery?: MasteryStoreState;
+  readonly missions?: MissionStoreState;
 }
 
 export interface SaveEnvelope {
@@ -234,6 +248,20 @@ interface SlimMasteryV2 {
   ac?: 1;
 }
 
+/**
+ * Compact active mission slot tuple:
+ * `[missionId, progress]` or `[missionId, progress, usedHulls]`.
+ * (`completed` is deterministically reconstructed from `progress >= target` on hydration.)
+ */
+type SlimMissionSlotTuple = [MissionId, number] | [MissionId, number, HullId[]];
+
+interface SlimMissionsV2 {
+  a?: SlimMissionSlotTuple[];
+  c?: MissionId[];
+  tc?: number;
+  pc?: number;
+}
+
 interface SlimSaveV2 {
   app: typeof SAVE_APP_ID;
   v: 2;
@@ -268,6 +296,7 @@ interface SlimSaveV2 {
   ac?: SlimAchievementsV2;
   lp?: SlimLoadoutPrefsV2;
   hm?: SlimMasteryV2;
+  ms?: SlimMissionsV2;
 }
 
 /**
@@ -613,6 +642,7 @@ export function readCurrentSaveData(): SavePayloadData {
     achievements: loadAchievementState(),
     loadoutPrefs: loadLoadoutPrefs(),
     mastery: loadMasteryState(),
+    missions: loadMissionState(),
   };
 }
 
@@ -632,6 +662,7 @@ export function buildSaveEnvelope(
     ...(data.achievements ? { achievements: sanitizeAchievementState(data.achievements) } : {}),
     ...(data.loadoutPrefs ? { loadoutPrefs: sanitizeLoadoutPrefs(data.loadoutPrefs) } : {}),
     ...(data.mastery ? { mastery: sanitizeMasteryState(data.mastery) } : {}),
+    ...(data.missions ? { missions: sanitizeMissionState(data.missions) } : {}),
   };
   const checksum = computeFnv1aHex(canonicalStringify(cleanData));
   return {
@@ -943,6 +974,30 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
     }
   }
 
+  // Starport persistent missions: omit when untouched default state
+  if (d.missions && !isDefaultMissionState(d.missions)) {
+    const ms: SlimMissionsV2 = {};
+    if (d.missions.active.length > 0) {
+      ms.a = d.missions.active.map((slot): SlimMissionSlotTuple =>
+        slot.usedHulls && slot.usedHulls.length > 0
+          ? [slot.id, slot.progress, [...slot.usedHulls]]
+          : [slot.id, slot.progress],
+      );
+    }
+    if (d.missions.completedIds.length > 0) {
+      ms.c = [...d.missions.completedIds];
+    }
+    if (d.missions.totalClaimed > 0) {
+      ms.tc = d.missions.totalClaimed;
+    }
+    if (d.missions.poolCursor > 0) {
+      ms.pc = d.missions.poolCursor;
+    }
+    if (ms.a || ms.c || ms.tc || ms.pc) {
+      slim.ms = ms;
+    }
+  }
+
   return slim;
 }
 
@@ -1190,6 +1245,32 @@ function hydrateSlimV2ToEnvelope(
     });
   }
 
+  let hydratedMissions: MissionStoreState | undefined;
+  if (obj.ms && typeof obj.ms === 'object' && !Array.isArray(obj.ms)) {
+    const ms = obj.ms as SlimMissionsV2;
+    const rawActive: Partial<MissionSlotState>[] = [];
+    if (Array.isArray(ms.a)) {
+      for (let i = 0; i < ms.a.length; i++) {
+        const tuple = ms.a[i];
+        if (!Array.isArray(tuple) || !isMissionId(tuple[0])) continue;
+        const usedHulls = Array.isArray(tuple[2])
+          ? tuple[2].filter((h): h is HullId => isHullId(h))
+          : undefined;
+        rawActive.push({
+          id: tuple[0],
+          progress: sanitizeNonNegInt(tuple[1], 0),
+          ...(usedHulls && usedHulls.length > 0 ? { usedHulls } : {}),
+        });
+      }
+    }
+    hydratedMissions = sanitizeMissionState({
+      active: rawActive as MissionSlotState[],
+      completedIds: Array.isArray(ms.c) ? ms.c.filter((id): id is MissionId => isMissionId(id)) : [],
+      totalClaimed: sanitizeNonNegInt(ms.tc, 0),
+      poolCursor: sanitizeNonNegInt(ms.pc, 0),
+    });
+  }
+
   const cleanData: SavePayloadData = {
     meta,
     records,
@@ -1202,6 +1283,7 @@ function hydrateSlimV2ToEnvelope(
     achievements: hydratedAchievements ?? createEmptyAchievementState(),
     loadoutPrefs: hydratedLoadoutPrefs ?? createDefaultLoadoutPrefs(),
     mastery: hydratedMastery ?? createEmptyMasteryState(),
+    missions: hydratedMissions ?? createDefaultMissionState(),
   };
 
   const tNum = Number(obj.t);
@@ -1364,6 +1446,7 @@ function parseV1JsonEnvelope(
       ? { loadoutPrefs: sanitizeLoadoutPrefs(rawData.loadoutPrefs) }
       : {}),
     ...(rawData.mastery ? { mastery: sanitizeMasteryState(rawData.mastery) } : {}),
+    ...(rawData.missions ? { missions: sanitizeMissionState(rawData.missions) } : {}),
   };
 
   const exportedAt =
@@ -1537,6 +1620,11 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
       ? sanitizeMasteryState(envelope.data.mastery)
       : createEmptyMasteryState(),
   );
+  saveMissionState(
+    envelope.data.missions
+      ? sanitizeMissionState(envelope.data.missions)
+      : createDefaultMissionState(),
+  );
 
   // Derived backfills for legacy/partial saves
   seedCodexFromLeaderboard(cleanLeaderboard);
@@ -1544,6 +1632,7 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
   const topLbWave = cleanLeaderboard.reduce((m, e) => Math.max(m, e.wave), 0);
   const topLbKills = cleanLeaderboard.reduce((m, e) => Math.max(m, e.kills), 0);
   const topLbBosses = cleanLeaderboard.reduce((m, e) => Math.max(m, e.bossesDefeated), 0);
+  const topLbChain = cleanLeaderboard.reduce((m, e) => Math.max(m, e.maxChain), 0);
   const { unlocked: syncedHulls } = syncMilestoneUnlockedHulls({
     totalKills: Math.max(cleanRecords.totalKills, cleanAchievements.stats.totalKills),
     bestKills: Math.max(
@@ -1563,12 +1652,17 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
       topLbBosses,
       cleanAchievements.stats.bestBossesInRun,
     ),
+    bestChain: Math.max(
+      cleanRecords.bestChain,
+      topLbChain,
+      cleanAchievements.stats.bestChain,
+    ),
   });
 
   const requestedHull = envelope.data.selectedHull
     ? (sanitizeOptionalHullId(envelope.data.selectedHull) ?? 'prism01')
     : 'prism01';
-  saveSelectedHull(syncedHulls.includes(requestedHull) ? requestedHull : 'prism01');
+  saveSelectedHull(isHullPlayable(requestedHull, syncedHulls) ? requestedHull : 'prism01');
 
   return readCurrentSaveData();
 }
@@ -1608,6 +1702,7 @@ export function resetAllLocalSaveData(): SavePayloadData {
   saveAchievementState(createEmptyAchievementState());
   saveLoadoutPrefs(createDefaultLoadoutPrefs());
   saveMasteryState(createEmptyMasteryState());
+  saveMissionState(createDefaultMissionState());
 
   return readCurrentSaveData();
 }
