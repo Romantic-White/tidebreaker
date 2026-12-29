@@ -92,8 +92,9 @@ void main() {
   vec3 sceneCol = safeRgb(texture(u_scene, v_uv).rgb);
   vec3 emisCol = safeRgb(texture(u_emissive, v_uv).rgb);
   // Compress stacked emissive first so multi-skill overlaps keep crisp elemental hues inside bloom!
-  vec3 emisCapped = compressBloomSeed(emisCol * 1.12);
-  vec3 combined = sceneCol * 0.42 + emisCapped;
+  // L1/L2 scene floor contribution kept low (0.30) so only focal peaks & sharp neon edges bloom!
+  vec3 emisCapped = compressBloomSeed(emisCol * 1.06);
+  vec3 combined = sceneCol * 0.30 + emisCapped;
 
   float lum = max(combined.r, max(combined.g, combined.b));
   float soft = lum - u_threshold + u_knee;
@@ -101,8 +102,8 @@ void main() {
   soft = (soft * soft) / max(4.0 * u_knee, 0.0001);
   float contrib = max(soft, lum - u_threshold) / max(lum, 0.0001);
 
-  vec3 bloomSeed = compressBloomSeed(combined * clamp(contrib, 0.0, 1.28));
-  bloomSeed = liftChroma(bloomSeed, 1.14);
+  vec3 bloomSeed = compressBloomSeed(combined * clamp(contrib, 0.0, 1.24));
+  bloomSeed = liftChroma(bloomSeed, 1.18);
   fragColor = vec4(bloomSeed, 1.0);
 }
 `;
@@ -419,13 +420,17 @@ void main() {
   vec3 hdr = s + eCompressed + bJewel * u_bloomStrength + flareJewel * u_flareStrength + rippleJewel;
   hdr = compressMaxChannel(hdr, 1.38, 0.52, 0.18);
 
+  // Subtle deep-space shadow-floor polish: deepens dark blacks without clipping vivid colored edges
+  float hdrPeak = max(hdr.r, max(hdr.g, hdr.b));
+  hdr = max(vec3(0.0), hdr - vec3(0.007) * (1.0 - smoothstep(0.0, 0.16, hdrPeak)));
+
   // Subtle optical lens sanctuary vignette (preserves center clarity, deepens corners)
-  float vig = 1.0 - smoothstep(0.48, 0.98, distC) * 0.15;
+  float vig = 1.0 - smoothstep(0.48, 0.98, distC) * 0.16;
   hdr *= vig;
 
   vec3 mapped = chromaPreservingFilmic(hdr * u_exposure);
-  // Subtle jewel-clarity vibrance finish so overlapping hues stay lush & separated
-  mapped = clamp(boostVibrance(mapped, 1.06), 0.0, 1.0);
+  // Subtle jewel-clarity vibrance finish so overlapping hues stay lush & sharp against deep blacks
+  mapped = clamp(boostVibrance(mapped, 1.08), 0.0, 1.0);
   // Subtle +/- 0.5 LSB dither removes dark nebula 8-bit color banding cleanly
   mapped = clamp(mapped + ignDither(gl_FragCoord.xy) * (1.0 / 255.0), 0.0, 1.0);
   fragColor = vec4(mapped, 1.0);
@@ -1022,21 +1027,21 @@ export class PostProcessPipeline {
     }
 
     // Real-time VisualSettings optical scaling:
-    // Restrained default peak brightness + jewel-vibrant chromatic bloom; threatClarity preserves bullets via dark contours instead of strangling VFX beauty!
+    // Tighter bloom diffusion + refined gain suppress cluttered haze overlap while keeping blacks deeper and colored edges razor-sharp!
     const bright = s.vfxBrightness; // 0.30..1.40
     const opac = s.vfxOpacity; // 0.20..1.00
-    const clarityCap = s.threatClarity ? 0.98 : 1.05;
+    const clarityCap = s.threatClarity ? 0.95 : 1.04;
 
-    const baseBloom = this.hdrSupported ? 0.46 : 0.42;
+    const baseBloom = this.hdrSupported ? 0.38 : 0.34;
     const bloomStrength = baseBloom * bright * (0.48 + 0.52 * opac) * clarityCap;
-    const baseFlare = this.hdrSupported ? 0.36 : 0.31;
+    const baseFlare = this.hdrSupported ? 0.32 : 0.27;
     const flareStrength = baseFlare * Math.max(0, bright - 0.14) * opac;
-    const emissiveGain = (0.42 + 0.54 * bright) * (s.threatClarity ? 0.98 : 1.05);
+    const emissiveGain = (0.4 + 0.5 * bright) * (s.threatClarity ? 0.94 : 1.02);
     const chromaScale = Math.max(0, (bright - 0.26) * 0.94) * (s.threatClarity ? 0.92 : 1.08);
     const steadyChroma = bright > 0.92 ? 0.0005 * (bright - 0.5) : 0.0;
     const activeChroma = steadyChroma + this.chromaImpulse * chromaScale;
     const exposure = (this.hdrSupported ? 0.98 : 0.96) + 0.09 * bright;
-    const causticGain = 0.84 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.96 : 1.16);
+    const causticGain = 0.8 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.94 : 1.14);
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quadVao);
@@ -1055,11 +1060,11 @@ export class PostProcessPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.emissiveTarget.tex);
     gl.uniform1i(this.brightLoc.emissive, 1);
 
-    gl.uniform1f(this.brightLoc.threshold, this.hdrSupported ? 0.78 : 0.7);
-    gl.uniform1f(this.brightLoc.knee, 0.26);
+    gl.uniform1f(this.brightLoc.threshold, this.hdrSupported ? 0.86 : 0.76);
+    gl.uniform1f(this.brightLoc.knee, 0.22);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 2. 4-Level Dual-Kawase Downsample (1/2 -> 1/4 -> 1/8 -> 1/16)
+    // 2. 4-Level Dual-Kawase Downsample (1/2 -> 1/4 -> 1/8 -> 1/16) with tighter halo radius
     gl.useProgram(this.downProgram);
     gl.uniform1i(this.downLoc.tex, 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -1071,11 +1076,11 @@ export class PostProcessPipeline {
       gl.viewport(0, 0, dst.width, dst.height);
       gl.bindTexture(gl.TEXTURE_2D, src.tex);
       gl.uniform2f(this.downLoc.halfPixel, 0.5 / src.width, 0.5 / src.height);
-      gl.uniform1f(this.downLoc.offset, i === 1 ? 0.9 : 1.05);
+      gl.uniform1f(this.downLoc.offset, i === 1 ? 0.78 : 0.9);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // 3. 4-Level Dual-Kawase Upsample (1/16 -> 1/8 -> 1/4 -> 1/2)
+    // 3. 4-Level Dual-Kawase Upsample (1/16 -> 1/8 -> 1/4 -> 1/2) emphasizing crisp near-edge jewel glow over wide haze
     gl.useProgram(this.upProgram);
     gl.uniform1i(this.upLoc.lowTex, 0);
     gl.uniform1i(this.upLoc.highTex, 1);
@@ -1094,9 +1099,9 @@ export class PostProcessPipeline {
       gl.bindTexture(gl.TEXTURE_2D, highTarget.tex);
 
       gl.uniform2f(this.upLoc.halfPixel, 0.5 / lowTarget.width, 0.5 / lowTarget.height);
-      gl.uniform1f(this.upLoc.offset, i === 0 ? 0.9 : 1.05);
-      gl.uniform1f(this.upLoc.highWeight, i === 0 ? 0.8 : i === 1 ? 0.7 : 0.58);
-      gl.uniform1f(this.upLoc.lowWeight, i === 0 ? 0.44 : i === 1 ? 0.48 : 0.46);
+      gl.uniform1f(this.upLoc.offset, i === 0 ? 0.75 : 0.88);
+      gl.uniform1f(this.upLoc.highWeight, i === 0 ? 0.82 : i === 1 ? 0.66 : 0.5);
+      gl.uniform1f(this.upLoc.lowWeight, i === 0 ? 0.34 : i === 1 ? 0.38 : 0.36);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       lowTarget = outTarget;

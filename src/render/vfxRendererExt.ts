@@ -234,20 +234,20 @@ export const VFX_EXTRA_SDF_GLSL = `
     float inner = 1.0 - thick;
     float band = smoothstep(inner - 0.042, inner + 0.015, hex) * smoothstep(1.0, 0.938, hex);
     float ridge = smoothstep(inner + thick * 0.25, inner + thick * 0.56, hex) * smoothstep(1.0, inner + thick * 0.72, hex);
-    // Secondary refractive frost echo ring
-    float innerEcho = smoothstep(inner - 0.17, inner - 0.12, hex) * (1.0 - smoothstep(inner - 0.08, inner - 0.04, hex)) * 0.62;
+    // Secondary refractive frost echo ring (translucent interior keeps foreground crystal clear!)
+    float innerEcho = smoothstep(inner - 0.17, inner - 0.12, hex) * (1.0 - smoothstep(inner - 0.08, inner - 0.04, hex)) * 0.42;
     // 6-petal dendritic snowflake crystalline geometry inside the ring
     float ang = atan(v_uv.y, v_uv.x);
     float sector = 1.04719755; // 2*PI/6
     float localA = abs(mod(ang + sector * 0.5 + 6.2831853, sector) - sector * 0.5);
     float spokeDist = r * sin(localA);
-    float spoke = smoothstep(0.036, 0.008, spokeDist) * smoothstep(inner - 0.32, inner - 0.06, r) * smoothstep(0.98, 0.84, r);
+    float spoke = smoothstep(0.034, 0.008, spokeDist) * smoothstep(inner - 0.30, inner - 0.06, r) * smoothstep(0.98, 0.84, r);
     // Chevron crystal branches branching off each of the 6 snowflake petals
-    float chev1 = smoothstep(0.032, 0.008, abs(spokeDist - (r - (inner - 0.18)) * 0.65))
+    float chev1 = smoothstep(0.030, 0.008, abs(spokeDist - (r - (inner - 0.18)) * 0.65))
                 * smoothstep(inner - 0.22, inner - 0.12, r) * smoothstep(inner + 0.02, inner - 0.04, r);
     float vertexGlow = pow(max(0.0001, cos(ang * 6.0)), 8.0) * band;
-    float snowPattern = clamp(spoke * 0.78 + chev1 * 0.65, 0.0, 1.0);
-    float alpha = v_color.a * clamp(band + innerEcho + snowPattern * 0.75, 0.0, 1.0);
+    float snowPattern = clamp(spoke * 0.72 + chev1 * 0.58, 0.0, 1.0);
+    float alpha = v_color.a * clamp(band + innerEcho + snowPattern * 0.62, 0.0, 1.0);
     if (alpha < 0.012) discard;
 
     // 3-band Frost gradient: Deep Ice Abyss #0c68c8 -> Ice Crystal Cyan #28d8ff -> Frost Jade #a8fff8
@@ -342,7 +342,7 @@ export const VFX_EXTRA_SDF_GLSL = `
     float cellWire = smoothstep(0.085, 0.015, hexD);
     float shimmer = 0.76 + 0.24 * sin(u_time * 9.0 - r * 14.0 + atan(v_uv.y, v_uv.x) * 6.0);
 
-    float pattern = clamp(outerRim * 1.15 + innerRim * 0.82 + ringEnv * (0.24 + cellWire * 0.92), 0.0, 1.25);
+    float pattern = clamp(outerRim * 1.15 + innerRim * 0.82 + ringEnv * (0.14 + cellWire * 0.88), 0.0, 1.2);
     float alpha = v_color.a * clamp(pattern, 0.0, 1.0);
     if (alpha < 0.015) discard;
     vec3 deepEmerald = vec3(0.047, 0.533, 0.345);
@@ -360,14 +360,14 @@ export const VFX_EXTRA_SDF_GLSL = `
     if (r > 1.0 || r < 0.14) discard;
     float ang = atan(v_uv.y, v_uv.x);
     float swirl = ang + log(max(r, 0.08)) * 3.8 - u_time * 4.2;
-    float armA = pow(max(0.0001, 0.5 + 0.5 * sin(swirl * 3.0)), 2.2);
-    float armB = pow(max(0.0001, 0.5 + 0.5 * sin(swirl * 3.0 + 3.14159265)), 2.6);
+    float armA = pow(max(0.0001, 0.5 + 0.5 * sin(swirl * 3.0)), 2.6);
+    float armB = pow(max(0.0001, 0.5 + 0.5 * sin(swirl * 3.0 + 3.14159265)), 3.0);
     float radialEnv = smoothstep(0.18, 0.38, r) * smoothstep(1.0, 0.42, r);
     // Razor gravitational-lensing photon ring hugging the abyssal event horizon + outer lensing echo
-    float dPhoton = (r - 0.28) / 0.045;
-    float dLens = (r - 0.82) / 0.048;
+    float dPhoton = (r - 0.28) / 0.042;
+    float dLens = (r - 0.82) / 0.042;
     float photonRing = exp(-(dPhoton * dPhoton));
-    float lensRing = exp(-(dLens * dLens)) * 0.72;
+    float lensRing = exp(-(dLens * dLens)) * 0.74;
 
     vec3 colA;
     vec3 colB;
@@ -389,11 +389,11 @@ export const VFX_EXTRA_SDF_GLSL = `
       lensCol = vec3(1.0, 0.82, 0.44);
     }
 
-    vec3 spiralCol = colA * (armA * 1.18) + colB * (armB * 1.15);
+    vec3 spiralCol = colA * (armA * 1.12) + colB * (armB * 1.08);
     vec3 c = spiralCol * radialEnv
            + mix(colA, lensCol, 0.65) * (photonRing * 1.25)
-           + mix(colB, lensCol, 0.55) * (lensRing * 0.92);
-    float alpha = v_color.a * clamp((armA + armB) * 0.62 * radialEnv + photonRing * 0.98 + lensRing * 0.78, 0.0, 1.0);
+           + mix(colB, lensCol, 0.55) * (lensRing * 0.94);
+    float alpha = v_color.a * clamp((armA + armB) * 0.42 * radialEnv + photonRing * 0.96 + lensRing * 0.76, 0.0, 1.0);
     if (alpha < 0.015) discard;
     fragColor = vec4(c, alpha);
     return;
@@ -475,11 +475,11 @@ export function pushVfxInstances(
     const g = isHot ? solRim[1] : solP[1];
     const b = isHot ? solRim[2] : solP[2];
 
-    // Deep crimson outer molten wash + turbulent rolling heat-wave ring (param = -0.22 activates flame turbulence!)
-    pushInstance(x, y, rad * 1.54, rad * 1.54, 0, SHAPE_GLOW, 0, 0, solRim[0], solRim[1], solRim[2], t * 0.24);
-    pushInstance(x, y, rad * 1.48, rad * 1.48, wake.spin[i] * 0.5, SHAPE_RING, -0.22, 0, solP[0], solP[1], solP[2], t * 0.62);
+    // Deep crimson outer molten wash (translucent L3 fill!) + crisp rolling heat-wave ring (param = -0.22 activates flame turbulence!)
+    pushInstance(x, y, rad * 1.54, rad * 1.54, 0, SHAPE_GLOW, 0, 0, solRim[0], solRim[1], solRim[2], t * 0.15);
+    pushInstance(x, y, rad * 1.48, rad * 1.48, wake.spin[i] * 0.5, SHAPE_RING, -0.22, 0, solP[0], solP[1], solP[2], t * 0.58);
     // Spinning amber-gold ember core crystal (tinted gold, never white!)
-    pushInstance(x, y, rad * 0.78, rad * 0.78, wake.spin[i], SHAPE_DIAMOND, 0, 0, solC[0], solC[1], solC[2], t * 0.68);
+    pushInstance(x, y, rad * 0.76, rad * 0.76, wake.spin[i], SHAPE_DIAMOND, 0, 0, solC[0], solC[1], solC[2], t * 0.56);
 
     // Connect consecutive fresh wake nodes into a glowing 2-band magma ribbon
     if (i > 0) {
@@ -491,8 +491,8 @@ export function pushVfxInstances(
       if (dSq > 16 && dSq < 92 * 92) {
         const dist = Math.sqrt(dSq);
         const ang = Math.atan2(dy, dx);
-        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.78, ang, SHAPE_BEAM, 0, 0, r, g, b, t * 0.48);
-        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 6, rad * 0.26, ang, SHAPE_BEAM, 0, 0, solC[0], solC[1], solC[2], t * 0.52);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.76, ang, SHAPE_BEAM, 0, 0, r, g, b, t * 0.34);
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 6, rad * 0.25, ang, SHAPE_BEAM, 0, 0, solC[0], solC[1], solC[2], t * 0.44);
       }
     }
   }
@@ -506,14 +506,14 @@ export function pushVfxInstances(
     const rad = novas.radius[i];
     const rot = novas.rot[i];
 
-    // Deep ice abyss outer refraction ring
-    pushInstance(x, y, rad * 2.16, rad * 2.16, rot, SHAPE_RING, 0.048, 0, frRim[0], frRim[1], frRim[2], t * 0.72);
+    // Deep ice abyss outer refraction ring (crisp contour!)
+    pushInstance(x, y, rad * 2.16, rad * 2.16, rot, SHAPE_RING, 0.044, 0, frRim[0], frRim[1], frRim[2], t * 0.68);
     // Primary 6-petal snowflake crystalline frost magic ring
-    pushInstance(x, y, rad * 2.02, rad * 2.02, rot, VFX_SHAPE_HEX_RING, 0.16, 0.28, frP[0], frP[1], frP[2], t * 0.94);
-    // Counter-rotated frost-jade inner refractive hex
-    pushInstance(x, y, rad * 1.66, rad * 1.66, -rot * 0.8 + 0.5236, VFX_SHAPE_HEX_RING, 0.1, 0.12, frC[0], frC[1], frC[2], t * 0.68);
-    // Deep sapphire chill pool whisper
-    pushInstance(x, y, rad * 1.12, rad * 1.12, 0, SHAPE_GLOW, 0, 0, frRim[0], frRim[1], frRim[2], t * 0.14);
+    pushInstance(x, y, rad * 2.02, rad * 2.02, rot, VFX_SHAPE_HEX_RING, 0.15, 0.24, frP[0], frP[1], frP[2], t * 0.82);
+    // Counter-rotated frost-jade inner refractive hex (airy watercolor transparency!)
+    pushInstance(x, y, rad * 1.66, rad * 1.66, -rot * 0.8 + 0.5236, VFX_SHAPE_HEX_RING, 0.09, 0.1, frC[0], frC[1], frC[2], t * 0.50);
+    // Deep sapphire chill pool whisper (reduced interior fill so enemies/bullets stay 100% readable)
+    pushInstance(x, y, rad * 1.08, rad * 1.08, 0, SHAPE_GLOW, 0, 0, frRim[0], frRim[1], frRim[2], t * 0.08);
   }
 
   const fMarks = vfx.frostMarks;
@@ -555,9 +555,9 @@ export function pushVfxInstances(
     const mainCol = wellMode >= 2 ? frP : isStellar ? solP : vdP;
     const lensCol = wellMode >= 2 ? frC : isStellar ? solC : solC; // Gold-violet gravitational lensing ring!
 
-    // Outer subtle gravitational horizon wash
-    pushInstance(x, y, rad * 1.32, rad * 1.32, 0, SHAPE_GLOW, 0, 0, rimCol[0], rimCol[1], rimCol[2], 0.26);
-    // Multi-arm rotating dual-hue accretion vortex disk (VFX_SHAPE_ACCRETION_VORTEX)
+    // Outer subtle gravitational horizon wash (L3 translucent fill!)
+    pushInstance(x, y, rad * 1.32, rad * 1.32, 0, SHAPE_GLOW, 0, 0, rimCol[0], rimCol[1], rimCol[2], 0.16);
+    // Multi-arm rotating dual-hue accretion vortex disk (translucent jewel ribbon, never smudges foreground!)
     pushInstance(
       x,
       y,
@@ -570,10 +570,10 @@ export function pushVfxInstances(
       mainCol[0],
       mainCol[1],
       mainCol[2],
-      0.92,
+      0.66,
     );
     // Outer segmented gravitational-lensing refraction halo (gold-violet contrast!)
-    pushInstance(x, y, rad * 1.18, rad * 1.18, -spin * 0.75, SHAPE_HALO, 0, 0, lensCol[0], lensCol[1], lensCol[2], 0.62);
+    pushInstance(x, y, rad * 1.18, rad * 1.18, -spin * 0.75, SHAPE_HALO, 0, 0, lensCol[0], lensCol[1], lensCol[2], 0.56);
     // Razor luminous photon sphere hugging the abyssal black core
     pushInstance(
       x,
@@ -582,12 +582,12 @@ export function pushVfxInstances(
       coreR * 2.26 * collapseWarn,
       0,
       SHAPE_RING,
-      0.085,
+      0.08,
       0,
       lensCol[0] * 1.08,
       lensCol[1] * 1.05,
       lensCol[2] * 1.08,
-      0.92,
+      0.88,
     );
   }
 
@@ -632,16 +632,16 @@ export function pushVfxInstances(
     const g = lasers.g[i];
     const b = lasers.b[i];
 
-    // Layer 1: Wide jewel-toned outer aura sheath
-    pushInstance(mx, my, len + 26, w * 2.55, ang, SHAPE_BEAM, 2.0, 0, r * 0.92, g * 0.92, b * 1.05, 0.44 * fade);
+    // Layer 1: Wide jewel-toned outer aura sheath (translucent so bullets/hero shine straight through!)
+    pushInstance(mx, my, len + 26, w * 2.45, ang, SHAPE_BEAM, 2.0, 0, r * 0.92, g * 0.92, b * 1.05, 0.28 * fade);
     // Layer 2: Prismatic flowing energy ribbon with real thin-film spectral rainbow edges (param = 2.0!)
-    pushInstance(mx, my, len + 12, w * 1.28, ang, SHAPE_BEAM, 2.0, 0, r * 1.12, g * 1.12, b * 1.14, 0.92 * fade);
+    pushInstance(mx, my, len + 12, w * 1.24, ang, SHAPE_BEAM, 2.0, 0, r * 1.12, g * 1.12, b * 1.14, 0.84 * fade);
     // Layer 3: Luminous cyan-gold tinted filament spine (NEVER dead white!)
     pushInstance(
       mx,
       my,
       len,
-      w * 0.42,
+      w * 0.4,
       ang,
       SHAPE_BEAM,
       0,
@@ -649,17 +649,17 @@ export function pushVfxInstances(
       Math.min(1.15, r * 0.55 + prC[0] * 0.52),
       Math.min(1.15, g * 0.55 + prC[1] * 0.52),
       Math.min(1.15, b * 0.55 + prC[2] * 0.52),
-      0.88 * fade,
+      0.8 * fade,
     );
 
     const emitX = ox + cosA * 22;
     const emitY = oy + sinA * 22;
-    pushInstance(emitX, emitY, w * 2.2, w * 2.2, 0, SHAPE_GLOW, 0, 0, r, g, b, 0.58 * fade);
-    pushInstance(emitX, emitY, w * 1.55, w * 1.55, simTime * 6, VFX_SHAPE_STARBURST, 1.25, 0, prP[0], prP[1], prP[2], 0.8 * fade);
+    pushInstance(emitX, emitY, w * 2.0, w * 2.0, 0, SHAPE_GLOW, 0, 0, r, g, b, 0.36 * fade);
+    pushInstance(emitX, emitY, w * 1.5, w * 1.5, simTime * 6, VFX_SHAPE_STARBURST, 1.25, 0, prP[0], prP[1], prP[2], 0.74 * fade);
 
     const tipX = ox + cosA * len;
     const tipY = oy + sinA * len;
-    pushInstance(tipX, tipY, w * 2.1, w * 2.1, -simTime * 8, VFX_SHAPE_STARBURST, 1.15, 0, r, g, b, 0.84 * fade);
+    pushInstance(tipX, tipY, w * 1.95, w * 1.95, -simTime * 8, VFX_SHAPE_STARBURST, 1.15, 0, r, g, b, 0.78 * fade);
   }
 
   // 6. Homing Prism Missiles (Barrage Emerald-Jade #0c9868 -> #28f0a8 -> Pale Gold #e8ff90 + Guidance Lock Ring)
@@ -770,12 +770,12 @@ export function pushVfxInstances(
     const b = isSolar ? solP[2] : cr.b[i] * 0.55 + blP[2] * 0.45;
     const rim = isSolar ? solRim : blRim;
 
-    // Deep obsidian-violet / crimson trailing shadow crescent
+    // Deep obsidian-violet / crimson trailing shadow crescent (translucent silk!)
     const backX = x - Math.cos(ang) * 15;
     const backY = y - Math.sin(ang) * 15;
-    pushInstance(backX, backY, dia * 0.92, dia * 0.92, ang, VFX_SHAPE_CRESCENT, 0.85, 0, rim[0], rim[1], rim[2], t * 0.66);
+    pushInstance(backX, backY, dia * 0.92, dia * 0.92, ang, VFX_SHAPE_CRESCENT, 0.85, 0, rim[0], rim[1], rim[2], t * 0.46);
     // Primary blazing neon blade crescent (rose-gold / amber leading edge built into Shape 15!)
-    pushInstance(x, y, dia, dia, ang, VFX_SHAPE_CRESCENT, 1.0, 0.25, r, g, b, t * 0.96);
+    pushInstance(x, y, dia, dia, ang, VFX_SHAPE_CRESCENT, 1.0, 0.25, r, g, b, t * 0.88);
   }
 
   // 9. Chain Lightning Jagged Arcs & Crackling Electric Starburst Nodes (Indigo #2a2eff -> Electric Violet #6a78ff -> Sky Cyan #a8f0ff)
@@ -835,9 +835,9 @@ export function pushVfxInstances(
     const g = sb.g[i];
     const b = sb.b[i];
 
-    pushInstance(x, y, sc * 2.0, sc * 2.0, sb.rot[i], VFX_SHAPE_STARBURST, 1.15, 0.25, r, g, b, t * 0.95);
-    pushInstance(x, y, sc * 1.18, sc * 1.18, -sb.rot[i] + Math.PI * 0.25, VFX_SHAPE_STARBURST, 1.4, 0.35, solC[0], solC[1], solC[2], t * 0.78);
-    pushInstance(x, y, sc * 0.96, sc * 0.96, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.18);
+    pushInstance(x, y, sc * 2.0, sc * 2.0, sb.rot[i], VFX_SHAPE_STARBURST, 1.15, 0.25, r, g, b, t * 0.88);
+    pushInstance(x, y, sc * 1.18, sc * 1.18, -sb.rot[i] + Math.PI * 0.25, VFX_SHAPE_STARBURST, 1.4, 0.35, solC[0], solC[1], solC[2], t * 0.72);
+    pushInstance(x, y, sc * 0.92, sc * 0.92, 0, SHAPE_GLOW, 0, 0, r, g, b, t * 0.11);
   }
 
   // 11. Quantum Prism Boomerangs + Obsidian-Violet / Neon-Magenta / Rose-Gold Ribbons
@@ -884,27 +884,27 @@ export function pushVfxInstances(
       prevY = ty;
     }
 
-    pushInstance(x, y, dia * 1.2, dia * 1.2, 0, SHAPE_GLOW, 0, 0, blRim[0], blRim[1], blRim[2], 0.28);
-    pushInstance(x, y, dia, dia, bm.spin[i], VFX_SHAPE_BOOMERANG, 1.0, 0.28, blP[0] * 1.15, blP[1] * 1.15, blP[2] * 1.18, 0.98);
-    pushInstance(x, y, dia * 0.82, dia * 0.82, -bm.spin[i] * 1.3, SHAPE_RING, 0.08, 0, blC[0], blC[1], blC[2], 0.65);
+    pushInstance(x, y, dia * 1.16, dia * 1.16, 0, SHAPE_GLOW, 0, 0, blRim[0], blRim[1], blRim[2], 0.18);
+    pushInstance(x, y, dia, dia, bm.spin[i], VFX_SHAPE_BOOMERANG, 1.0, 0.28, blP[0] * 1.15, blP[1] * 1.15, blP[2] * 1.18, 0.94);
+    pushInstance(x, y, dia * 0.82, dia * 0.82, -bm.spin[i] * 1.3, SHAPE_RING, 0.08, 0, blC[0], blC[1], blC[2], 0.62);
   }
 
-  // 12. Star-Abyss Mortar Shells & Rolling Heat-Wave Magma / Chrono Zones
+  // 12. Star-Abyss Mortar Shells & Rolling Heat-Wave Magma / Chrono Zones (translucent ground fill, crisp perimeter!)
   const mZones = vfx.mortarZones;
   for (let i = 0; i < mZones.count; i++) {
     const t = mZones.life[i] / mZones.maxLife[i];
     const dia = mZones.radius[i] * 2.0;
     const isChrono = mZones.isChrono[i] !== 0;
     if (isChrono) {
-      // Chrono Judgement: golden clock-dial zone ring + celestial blue aura
-      pushInstance(mZones.x[i], mZones.y[i], dia, dia, simTime * 0.4 + i, SHAPE_RING, -0.5, 0, chP[0], chP[1], chP[2], t * 0.86);
-      pushInstance(mZones.x[i], mZones.y[i], dia * 0.78, dia * 0.78, -simTime * 1.2 + i, SHAPE_HALO, 0, 0, chC[0], chC[1], chC[2], t * 0.62);
-      pushInstance(mZones.x[i], mZones.y[i], dia * 0.68, dia * 0.68, 0, SHAPE_GLOW, 0, 0, chRim[0], chRim[1], chRim[2], t * 0.22);
+      // Chrono Judgement: crisp golden clock-dial zone ring + airy translucent blue fill
+      pushInstance(mZones.x[i], mZones.y[i], dia, dia, simTime * 0.4 + i, SHAPE_RING, -0.5, 0, chP[0], chP[1], chP[2], t * 0.78);
+      pushInstance(mZones.x[i], mZones.y[i], dia * 0.78, dia * 0.78, -simTime * 1.2 + i, SHAPE_HALO, 0, 0, chC[0], chC[1], chC[2], t * 0.48);
+      pushInstance(mZones.x[i], mZones.y[i], dia * 0.66, dia * 0.66, 0, SHAPE_GLOW, 0, 0, chRim[0], chRim[1], chRim[2], t * 0.13);
     } else {
-      // Solar Magma Pool: crimson outer rim + turbulent flame-wave ring + amber-gold embers!
-      pushInstance(mZones.x[i], mZones.y[i], dia, dia, simTime * 0.8 + i, SHAPE_RING, -0.22, 0, solP[0], solP[1], solP[2], t * 0.84);
-      pushInstance(mZones.x[i], mZones.y[i], dia * 0.76, dia * 0.76, -simTime * 1.4 + i, SHAPE_HALO, 0, 0, solC[0], solC[1], solC[2], t * 0.56);
-      pushInstance(mZones.x[i], mZones.y[i], dia * 0.72, dia * 0.72, 0, SHAPE_GLOW, 0, 0, solRim[0], solRim[1], solRim[2], t * 0.24);
+      // Solar Magma Pool: crisp turbulent flame-wave perimeter + restrained translucent molten ground fill!
+      pushInstance(mZones.x[i], mZones.y[i], dia, dia, simTime * 0.8 + i, SHAPE_RING, -0.22, 0, solP[0], solP[1], solP[2], t * 0.76);
+      pushInstance(mZones.x[i], mZones.y[i], dia * 0.76, dia * 0.76, -simTime * 1.4 + i, SHAPE_HALO, 0, 0, solC[0], solC[1], solC[2], t * 0.44);
+      pushInstance(mZones.x[i], mZones.y[i], dia * 0.68, dia * 0.68, 0, SHAPE_GLOW, 0, 0, solRim[0], solRim[1], solRim[2], t * 0.14);
     }
   }
 
@@ -919,10 +919,10 @@ export function pushVfxInstances(
     const body = isChrono ? chP : solP;
     const core = isChrono ? chC : solC;
 
-    pushInstance(tx, ty, rad * 2.0, rad * 2.0, 0, SHAPE_RING, isChrono ? -0.5 : -0.22, 0, body[0], body[1], body[2], 0.34 + prog * 0.52);
-    pushInstance(tx, ty, rad * 2.0 * (1 - prog * 0.8), rad * 2.0 * (1 - prog * 0.8), simTime * 3, SHAPE_HALO, 0, 0, core[0], core[1], core[2], 0.48 + prog * 0.42);
-    pushInstance(mShells.x[i], mShells.y[i], 30, 30, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.15, 0.3, core[0], core[1], core[2], 0.96);
-    pushInstance(mShells.x[i], mShells.y[i], 36, 36, 0, SHAPE_GLOW, 0, 0, rim[0], rim[1], rim[2], 0.52);
+    pushInstance(tx, ty, rad * 2.0, rad * 2.0, 0, SHAPE_RING, isChrono ? -0.5 : -0.22, 0, body[0], body[1], body[2], 0.28 + prog * 0.44);
+    pushInstance(tx, ty, rad * 2.0 * (1 - prog * 0.8), rad * 2.0 * (1 - prog * 0.8), simTime * 3, SHAPE_HALO, 0, 0, core[0], core[1], core[2], 0.4 + prog * 0.36);
+    pushInstance(mShells.x[i], mShells.y[i], 30, 30, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.15, 0.3, core[0], core[1], core[2], 0.92);
+    pushInstance(mShells.x[i], mShells.y[i], 34, 34, 0, SHAPE_GLOW, 0, 0, rim[0], rim[1], rim[2], 0.34);
   }
 
   // 13. Mirror Turrets / Phase Turrets & Refracted Spectral Prism Beams
@@ -985,21 +985,21 @@ export function pushVfxInstances(
     const x = cNovas.x[i];
     const y = cNovas.y[i];
     // Golden Clock-Dial Tick Ring (param = -0.5 renders 12 major + 36 minor golden clock ticks!)
-    pushInstance(x, y, rad * 2.04, rad * 2.04, cNovas.rot[i] * 0.35, SHAPE_RING, -0.5, 0, chP[0], chP[1], chP[2], t * 0.94);
+    pushInstance(x, y, rad * 2.04, rad * 2.04, cNovas.rot[i] * 0.35, SHAPE_RING, -0.5, 0, chP[0], chP[1], chP[2], t * 0.86);
     // Rotating golden clock-hand halo
-    pushInstance(x, y, rad * 1.76, rad * 1.76, cNovas.rot[i], SHAPE_HALO, 0, 0, chC[0], chC[1], chC[2], t * 0.76);
+    pushInstance(x, y, rad * 1.76, rad * 1.76, cNovas.rot[i], SHAPE_HALO, 0, 0, chC[0], chC[1], chC[2], t * 0.62);
     // Inner celestial cobalt refraction ring
-    pushInstance(x, y, rad * 1.24, rad * 1.24, -cNovas.rot[i] * 1.4, SHAPE_RING, 0.05, 0, chRim[0], chRim[1], chRim[2], t * 0.62);
+    pushInstance(x, y, rad * 1.24, rad * 1.24, -cNovas.rot[i] * 1.4, SHAPE_RING, 0.045, 0, chRim[0], chRim[1], chRim[2], t * 0.46);
   }
 
-  // 15. Expanding Multi-Harmonic Optical Photon Wavefronts (Rich Dual-Color Chromatic Harmonics)
+  // 15. Expanding Multi-Harmonic Optical Photon Wavefronts (Translucent Dual-Color Jewel Harmonics!)
   if (lightWaveStrength > 0.01) {
     const pw = vfx.photonWaves;
     const lwGain = Math.min(1.25, lightWaveStrength);
     for (let i = 0; i < pw.count; i++) {
       const t = pw.life[i] / pw.maxLife[i];
       const rad = pw.radius[i];
-      const alpha = Math.pow(t, 1.15) * 0.88 * lwGain;
+      const alpha = Math.pow(t, 1.15) * 0.64 * lwGain;
       pushInstance(
         pw.x[i],
         pw.y[i],
@@ -1012,7 +1012,7 @@ export function pushVfxInstances(
         pw.r[i] * 1.12,
         pw.g[i] * 1.12,
         pw.b[i] * 1.15,
-        Math.min(1.0, alpha),
+        Math.min(0.88, alpha),
       );
     }
   }
@@ -1029,19 +1029,19 @@ export function pushVfxInstances(
     const body = isStorm ? ltP : solP;
     const core = isStorm ? ltC : solC;
 
-    pushInstance(x, y, rad * 2.0, rad * 2.0, 0, SHAPE_RING, isStorm ? 0.05 : -0.22, 0, body[0], body[1], body[2], 0.34 + prog * 0.56);
+    pushInstance(x, y, rad * 2.0, rad * 2.0, 0, SHAPE_RING, isStorm ? 0.045 : -0.22, 0, body[0], body[1], body[2], 0.28 + prog * 0.48);
     const lockDia = rad * 2.0 * (1.0 - prog * 0.86);
-    pushInstance(x, y, lockDia, lockDia, simTime * 4 + i, VFX_SHAPE_HEX_RING, 0.12, prog * 0.6, core[0], core[1], core[2], 0.48 + prog * 0.46);
+    pushInstance(x, y, lockDia, lockDia, simTime * 4 + i, VFX_SHAPE_HEX_RING, 0.11, prog * 0.55, core[0], core[1], core[2], 0.42 + prog * 0.42);
 
     const fallHeight = (1.0 - prog) * 520;
     const my = y - fallHeight;
     const pillarLen = 190 + prog * 140;
     const pillarW = (18 + prog * 22) * (isStorm ? 1.22 : 1.0);
-    // 3-band orbital drop pillar: deep rim outer aura -> vibrant body -> luminous tinted core (NO white slab!)
-    pushInstance(x, my - pillarLen * 0.45, pillarLen + 20, pillarW * 1.75, Math.PI * 0.5, SHAPE_BEAM, isStorm ? 3.0 : 1.0, 0, rim[0], rim[1], rim[2], 0.56);
-    pushInstance(x, my - pillarLen * 0.45, pillarLen, pillarW, Math.PI * 0.5, SHAPE_BEAM, isStorm ? 3.0 : 1.0, 0, body[0] * 1.15, body[1] * 1.15, body[2] * 1.18, 0.9);
-    pushInstance(x, my - pillarLen * 0.45, pillarLen * 0.86, pillarW * 0.38, Math.PI * 0.5, SHAPE_BEAM, 0, 0, core[0] * 1.15, core[1] * 1.15, core[2] * 1.15, 0.94);
-    pushInstance(x, my, 42 + prog * 26, 42 + prog * 26, simTime * 10 + i, VFX_SHAPE_STARBURST, 1.2, 0.3, core[0], core[1], core[2], 0.92);
+    // 3-band orbital drop pillar: translucent outer aura -> vibrant body -> luminous tinted core (NO white slab!)
+    pushInstance(x, my - pillarLen * 0.45, pillarLen + 20, pillarW * 1.68, Math.PI * 0.5, SHAPE_BEAM, isStorm ? 3.0 : 1.0, 0, rim[0], rim[1], rim[2], 0.36);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen, pillarW, Math.PI * 0.5, SHAPE_BEAM, isStorm ? 3.0 : 1.0, 0, body[0] * 1.15, body[1] * 1.15, body[2] * 1.18, 0.8);
+    pushInstance(x, my - pillarLen * 0.45, pillarLen * 0.86, pillarW * 0.36, Math.PI * 0.5, SHAPE_BEAM, 0, 0, core[0] * 1.15, core[1] * 1.15, core[2] * 1.15, 0.86);
+    pushInstance(x, my, 42 + prog * 26, 42 + prog * 26, simTime * 10 + i, VFX_SHAPE_STARBURST, 1.2, 0.3, core[0], core[1], core[2], 0.86);
   }
 
   // 17. Resonance Rings / Aegis Pulse & Aegis Citadel (Precision Hexagonal Honeycomb Forcefield!) / Harmonic Tide
@@ -1053,18 +1053,18 @@ export function pushVfxInstances(
     const isTide = rr.isHarmonicTide[i] !== 0;
 
     if (ringKind >= 1) {
-      // Sacred Aegis Honeycomb Forcefield: Deep Temple Emerald #0c8858 -> Emerald #24e898 -> Sacred Gold #ffe688!
-      pushInstance(rr.x[i], rr.y[i], rad * 2.06, rad * 2.06, simTime * 0.6 + i, VFX_SHAPE_HONEYCOMB_RING, ringKind === 2 ? 0.28 : 0.22, t * 0.5, aeP[0], aeP[1], aeP[2], t * 0.94);
-      pushInstance(rr.x[i], rr.y[i], rad * 2.0, rad * 2.0, -simTime * 0.9, SHAPE_RING, 0.048, 0, aeC[0], aeC[1], aeC[2], t * 0.78);
-      pushInstance(rr.x[i], rr.y[i], rad * 1.72, rad * 1.72, simTime * 1.2, SHAPE_HALO, 0, 0, aeRim[0], aeRim[1], aeRim[2], t * 0.64);
+      // Sacred Aegis Honeycomb Forcefield: crisp emerald-gold wireframe pattern with translucent interior!
+      pushInstance(rr.x[i], rr.y[i], rad * 2.06, rad * 2.06, simTime * 0.6 + i, VFX_SHAPE_HONEYCOMB_RING, ringKind === 2 ? 0.26 : 0.2, t * 0.45, aeP[0], aeP[1], aeP[2], t * 0.72);
+      pushInstance(rr.x[i], rr.y[i], rad * 2.0, rad * 2.0, -simTime * 0.9, SHAPE_RING, 0.044, 0, aeC[0], aeC[1], aeC[2], t * 0.74);
+      pushInstance(rr.x[i], rr.y[i], rad * 1.72, rad * 1.72, simTime * 1.2, SHAPE_HALO, 0, 0, aeRim[0], aeRim[1], aeRim[2], t * 0.46);
     } else if (isTide) {
-      // Harmonic Tide Fusion: Glacial Snowflake Frost + Indigo Resonance dual-wavefront
-      pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, 4.5, t, frP[0] * 1.12, frP[1] * 1.12, frP[2] * 1.16, t * 0.92);
-      pushInstance(rr.x[i], rr.y[i], rad * 1.96, rad * 1.96, -simTime * 0.7, VFX_SHAPE_HEX_RING, 0.1, 0.2, frC[0], frC[1], frC[2], t * 0.74);
+      // Harmonic Tide Fusion: translucent jewel wave + crisp snowflake hex contour
+      pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, 4.5, t, frP[0] * 1.12, frP[1] * 1.12, frP[2] * 1.16, t * 0.66);
+      pushInstance(rr.x[i], rr.y[i], rad * 1.96, rad * 1.96, -simTime * 0.7, VFX_SHAPE_HEX_RING, 0.095, 0.18, frC[0], frC[1], frC[2], t * 0.68);
     } else {
-      // Standard Resonance Ring: Celestial Blue + Golden Harmonic Crest
-      pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, 3.2, t, chP[0] * 1.12, chP[1] * 1.12, chP[2] * 1.16, t * 0.92);
-      pushInstance(rr.x[i], rr.y[i], rad * 1.94, rad * 1.94, -simTime * 0.5, SHAPE_RING, -0.5, 0, chC[0], chC[1], chC[2], t * 0.68);
+      // Standard Resonance Ring: translucent harmonic wave + crisp golden clock edge
+      pushInstance(rr.x[i], rr.y[i], rad * 2.04, rad * 2.04, simTime * 1.1 + i, VFX_SHAPE_PHOTON_WAVE, 3.2, t, chP[0] * 1.12, chP[1] * 1.12, chP[2] * 1.16, t * 0.64);
+      pushInstance(rr.x[i], rr.y[i], rad * 1.94, rad * 1.94, -simTime * 0.5, SHAPE_RING, -0.5, 0, chC[0], chC[1], chC[2], t * 0.66);
     }
   }
 
@@ -1088,14 +1088,14 @@ export function pushVfxInstances(
     const w = spec.width[i] * (0.38 + 0.62 * t);
     const offset = w * 0.36;
 
-    // Dual neon prism flanking rails (Indigo-Cyan & Neon-Magenta)
-    pushInstance(mx + nx * offset, my + ny * offset, dist + 16, w * 1.08, ang, SHAPE_BEAM, 2.0, 0, prRim[0], prRim[1] + 0.22, prRim[2], t * 0.72);
-    pushInstance(mx - nx * offset, my - ny * offset, dist + 16, w * 1.08, ang, SHAPE_BEAM, 2.0, 0, SPECTRUM_TRIAD.c[0], SPECTRUM_TRIAD.c[1], SPECTRUM_TRIAD.c[2], t * 0.72);
+    // Dual neon prism flanking rails (translucent watercolor silk!)
+    pushInstance(mx + nx * offset, my + ny * offset, dist + 16, w * 1.02, ang, SHAPE_BEAM, 2.0, 0, prRim[0], prRim[1] + 0.22, prRim[2], t * 0.5);
+    pushInstance(mx - nx * offset, my - ny * offset, dist + 16, w * 1.02, ang, SHAPE_BEAM, 2.0, 0, SPECTRUM_TRIAD.c[0], SPECTRUM_TRIAD.c[1], SPECTRUM_TRIAD.c[2], t * 0.5);
     // Central full-spectrum thin-film interference energy ribbon (param = 2.4 triggers rich prismatic edges!)
-    pushInstance(mx, my, dist + 12, w * 1.48, ang, SHAPE_BEAM, 2.4, 0, prP[0] * 1.12, prP[1] * 1.12, prP[2] * 1.14, t * 0.9);
+    pushInstance(mx, my, dist + 12, w * 1.42, ang, SHAPE_BEAM, 2.4, 0, prP[0] * 1.12, prP[1] * 1.12, prP[2] * 1.14, t * 0.76);
     // Luminous flowing cyan-gold spine (zero dead white!)
-    pushInstance(mx, my, dist + 4, w * 0.44, ang, SHAPE_BEAM, 1.0, 0, prC[0] * 1.12, prC[1] * 1.12, prC[2] * 1.12, t * 0.92);
-    pushInstance(x1, y1, w * 2.6, w * 2.6, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.25, 0.35, prC[0], prC[1], prC[2], t * 0.92);
+    pushInstance(mx, my, dist + 4, w * 0.42, ang, SHAPE_BEAM, 1.0, 0, prC[0] * 1.12, prC[1] * 1.12, prC[2] * 1.12, t * 0.82);
+    pushInstance(x1, y1, w * 2.4, w * 2.4, simTime * 9 + i, VFX_SHAPE_STARBURST, 1.25, 0.35, prC[0], prC[1], prC[2], t * 0.84);
   }
 
   // 19. Aurora Ribbon (Iridescent Flowing Spectral Silk Ribbon with Prism Dispersion Edges!)
@@ -1110,7 +1110,7 @@ export function pushVfxInstances(
     const g = col[1];
     const b = col[2];
 
-    pushInstance(x, y, rad * 1.16, rad * 1.16, simTime * 2.5 + i, SHAPE_DIAMOND, 0, 0, r * 1.08, g * 1.08, b * 1.12, t * 0.56);
+    pushInstance(x, y, rad * 1.12, rad * 1.12, simTime * 2.5 + i, SHAPE_DIAMOND, 0, 0, r * 1.08, g * 1.08, b * 1.12, t * 0.4);
     if (i > 0) {
       const px = an.x[i - 1];
       const py = an.y[i - 1];
@@ -1120,13 +1120,13 @@ export function pushVfxInstances(
       if (dSq > 16 && dSq < 110 * 110) {
         const dist = Math.sqrt(dSq);
         const ang = Math.atan2(dy, dx);
-        // Spectral rainbow-edged aurora silk ribbon (param = 2.0) + tinted inner luster
-        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.96, ang, SHAPE_BEAM, 2.0, 0, r * 1.12, g * 1.12, b * 1.14, t * 0.8);
+        // Spectral rainbow-edged aurora silk ribbon (translucent jewel ribbon!)
+        pushInstance((x + px) * 0.5, (y + py) * 0.5, dist + 14, rad * 0.92, ang, SHAPE_BEAM, 2.0, 0, r * 1.12, g * 1.12, b * 1.14, t * 0.58);
         pushInstance(
           (x + px) * 0.5,
           (y + py) * 0.5,
           dist + 6,
-          rad * 0.28,
+          rad * 0.26,
           ang,
           SHAPE_BEAM,
           0,
@@ -1134,7 +1134,7 @@ export function pushVfxInstances(
           Math.min(1.15, r * 0.6 + prC[0] * 0.45),
           Math.min(1.15, g * 0.6 + prC[1] * 0.45),
           Math.min(1.15, b * 0.6 + prC[2] * 0.45),
-          t * 0.82,
+          t * 0.68,
         );
       }
     }
@@ -1193,18 +1193,18 @@ export function renderVfxCanvas2D(
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = Math.max(0.15, Math.min(1.0, vfxOpacity));
 
-  // 1. Plasma Wake
+  // 1. Plasma Wake (translucent L3 molten fill, crisp ember rim!)
   const wake = vfx.plasmaWake;
   for (let i = 0; i < wake.count; i++) {
     const t = wake.life[i] / wake.maxLife[i];
     const rad = wake.radius[i] * (0.65 + 0.35 * t);
     const hot = wake.heat[i] > 0.5;
-    ctx.fillStyle = rgbStr(1.0, hot ? 0.36 : 0.62, hot ? 0.48 : 0.16, t * 0.35);
+    ctx.fillStyle = rgbStr(1.0, hot ? 0.36 : 0.62, hot ? 0.48 : 0.16, t * 0.22);
     ctx.beginPath();
     ctx.arc(wake.x[i], wake.y[i], rad, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = rgbStr(1.0, 0.85, 0.38, t * 0.65);
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = rgbStr(1.0, 0.85, 0.38, t * 0.62);
+    ctx.lineWidth = 2.0;
     ctx.stroke();
   }
 
@@ -1289,14 +1289,14 @@ export function renderVfxCanvas2D(
     const w = lasers.width[i] * fade;
 
     ctx.lineCap = 'round';
-    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.35 * fade);
+    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.22 * fade);
     ctx.lineWidth = w * 1.85;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.9 * fade);
+    ctx.strokeStyle = rgbStr(lasers.r[i], lasers.g[i], lasers.b[i], 0.82 * fade);
     ctx.lineWidth = w * 0.88;
     ctx.stroke();
 
@@ -1563,7 +1563,7 @@ export function renderVfxCanvas2D(
     for (let i = 0; i < pw.count; i++) {
       const t = pw.life[i] / pw.maxLife[i];
       const rad = pw.radius[i];
-      const a = Math.min(1, t * 0.82 * lwGain);
+      const a = Math.min(0.85, t * 0.62 * lwGain);
       ctx.strokeStyle = rgbStr(pw.r[i], pw.g[i], pw.b[i], a);
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -1609,17 +1609,17 @@ export function renderVfxCanvas2D(
   for (let i = 0; i < rr.count; i++) {
     const t = rr.life[i] / rr.maxLife[i];
     if (rr.ringKind[i] >= 1) {
-      ctx.strokeStyle = rgbStr(cAeP[0], cAeP[1], cAeP[2], t * 0.92);
-      ctx.lineWidth = 4.6;
+      ctx.strokeStyle = rgbStr(cAeP[0], cAeP[1], cAeP[2], t * 0.72);
+      ctx.lineWidth = 4.2;
       drawHexagonPath(ctx, rr.x[i], rr.y[i], rr.radius[i], simTime * 0.6 + i);
       ctx.stroke();
-      ctx.strokeStyle = rgbStr(cAeC[0], cAeC[1], cAeC[2], t * 0.76);
-      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = rgbStr(cAeC[0], cAeC[1], cAeC[2], t * 0.64);
+      ctx.lineWidth = 1.8;
       drawHexagonPath(ctx, rr.x[i], rr.y[i], rr.radius[i] * 0.86, -simTime * 0.8 + i);
       ctx.stroke();
     } else {
-      ctx.strokeStyle = rgbStr(cChP[0], cChP[1], cChP[2], t * 0.92);
-      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = rgbStr(cChP[0], cChP[1], cChP[2], t * 0.72);
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
       ctx.arc(rr.x[i], rr.y[i], rr.radius[i], 0, Math.PI * 2);
       ctx.stroke();
@@ -1630,17 +1630,17 @@ export function renderVfxCanvas2D(
   const spec = vfx.spectrumBeams;
   for (let i = 0; i < spec.count; i++) {
     const t = spec.life[i] / spec.maxLife[i];
-    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.c[0], SPECTRUM_TRIAD.c[1], SPECTRUM_TRIAD.c[2], t * 0.62);
-    ctx.lineWidth = spec.width[i] * 1.25 * t;
+    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.c[0], SPECTRUM_TRIAD.c[1], SPECTRUM_TRIAD.c[2], t * 0.44);
+    ctx.lineWidth = spec.width[i] * 1.2 * t;
     ctx.beginPath();
     ctx.moveTo(spec.x1[i], spec.y1[i]);
     ctx.lineTo(spec.x2[i], spec.y2[i]);
     ctx.stroke();
-    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2], t * 0.86);
-    ctx.lineWidth = spec.width[i] * 0.78 * t;
+    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.a[0], SPECTRUM_TRIAD.a[1], SPECTRUM_TRIAD.a[2], t * 0.72);
+    ctx.lineWidth = spec.width[i] * 0.74 * t;
     ctx.stroke();
-    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2], t * 0.95);
-    ctx.lineWidth = Math.max(3, spec.width[i] * 0.34 * t);
+    ctx.strokeStyle = rgbStr(SPECTRUM_TRIAD.b[0], SPECTRUM_TRIAD.b[1], SPECTRUM_TRIAD.b[2], t * 0.84);
+    ctx.lineWidth = Math.max(3, spec.width[i] * 0.32 * t);
     ctx.stroke();
   }
 

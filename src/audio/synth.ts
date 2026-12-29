@@ -8,7 +8,7 @@ type ZzfxParams = readonly (number | undefined)[];
 type VoicePriority = 0 | 1 | 2; // 0 = P0 critical (never dropped), 1 = normal, 2 = high-frequency spam
 
 /**
- * 52 pre-baked procedural sci-fi arcade SFX powered by official `zzfx` (`ZZFX.buildSamples`)
+ * 55 pre-baked procedural sci-fi arcade SFX powered by official `zzfx` (`ZZFX.buildSamples`)
  * paired with the adaptive procedural BGM engine (`AdaptiveBgmEngine`).
  *
  * Mixing graph:
@@ -65,7 +65,7 @@ const SFX_IDS = [
   'shopBuy',
   'rerollClick',
   'achievementUnlock',
-  // Polarity, Evolution & Sector Systems (7)
+  // Polarity, Evolution, Peak Action & Sector Systems (10)
   'polarityShift',
   'polarityAbsorb',
   'counterLance',
@@ -73,6 +73,9 @@ const SFX_IDS = [
   'contractComplete',
   'encounterChoice',
   'sectorWarp',
+  'perfectDash',
+  'polaritySurge',
+  'bossStagger',
 ] as const;
 
 export type SfxId = (typeof SFX_IDS)[number];
@@ -469,7 +472,44 @@ const SFX_RECIPES: Record<SfxId, SfxRecipe> = {
     pitchVar: 0.02,
     priority: 0,
   },
+  perfectDash: {
+    // Crisp zero-drift D5 (587.33Hz) -> D6 starlight crystal flash with glassy echo shimmer
+    params: [0.92, 0, 587.33, 0.002, 0.022, 0.155, 1, 1.18, 1.2, 0, 587.33, 0.022, 0, 0.05, 14, 0, 0.026, 0.8, 0.012],
+    gain: 0.44,
+    cooldown: 0.14,
+    pitchVar: 0.02,
+    priority: 0,
+  },
+  polaritySurge: {
+    // Pure zero-slide D4 (293.66Hz) prism storm chord voice for dazzling D minor pentatonic triad bloom
+    params: [0.98, 0, 293.66, 0.008, 0.14, 0.42, 1, 1.42, 0, 0, 0, 0, 0, 0.05, 7, 0, 0.048, 0.84, 0.035],
+    gain: 0.46,
+    cooldown: 0.22,
+    pitchVar: 0.015,
+    priority: 0,
+  },
+  bossStagger: {
+    // Heavy armor-shatter core-exposure rupture (F3 saw crunch + plate fracture pitch drop + shrapnel)
+    params: [1.0, 0, 174.61, 0.005, 0.11, 0.34, 2, 1.85, -5.5, -0.4, -68, 0.065, 0, 0.68, 0, 0.14, 0.038, 0.88, 0.045],
+    gain: 0.56,
+    cooldown: 0.3,
+    pitchVar: 0.015,
+    priority: 0,
+  },
 };
+
+// High-frequency combat SFX that share a 100ms sliding-window density attenuator
+const DENSE_SFX_SET: ReadonlySet<SfxId> = new Set<SfxId>([
+  'hitTick',
+  'shotMain',
+  'shotPierce',
+  'chainLightning',
+  'pickupXp',
+]);
+const DENSITY_WINDOW_SEC = 0.1;
+const DENSITY_RING_SIZE = 16; // Power of 2 for zero-branch bitmask wrapping
+const DENSITY_MIN_GAIN = 0.54;
+const DENSITY_SLOPE = 0.14;
 
 // Strict D Minor Pentatonic intervals (D, F, G, A, C across 2 octaves)
 const D_MINOR_PENTATONIC_SEMITONES = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24] as const;
@@ -502,6 +542,8 @@ export class SoundSynth {
   private readonly bgm = new AdaptiveBgmEngine();
   private readonly buffers = new Map<SfxId, AudioBuffer>();
   private readonly lastPlayed = new Map<SfxId, number>();
+  private readonly denseTriggerTimes = new Float64Array(DENSITY_RING_SIZE).fill(-99);
+  private denseTriggerCursor = 0;
 
   private muted: boolean;
   private sfxVolume = DEFAULT_SFX_VOLUME;
@@ -708,12 +750,12 @@ export class SoundSynth {
    * Pure sine sub-bass impact layer dropping into 40..48Hz with a 100ms cooldown
    * to add tactile weight to heavy impacts without muddying the low end.
    */
-  playSubImpact(startHz: number, endHz: number, duration: number, gain: number): void {
+  playSubImpact(startHz: number, endHz: number, duration: number, gain: number, force = false): void {
     const ctx = this.ready();
     if (!ctx || !this.sfxToneFilter || this.sfxVolume <= 0) return;
 
     const now = ctx.currentTime;
-    if (now - this.lastSubImpactTime < SUB_IMPACT_COOLDOWN_SEC) return;
+    if (!force && now - this.lastSubImpactTime < SUB_IMPACT_COOLDOWN_SEC) return;
     this.lastSubImpactTime = now;
 
     const safeStart = Math.max(48, startHz);
@@ -765,6 +807,10 @@ export class SoundSynth {
     this.compressor = null;
     this.masterGain = null;
     this.buffers.clear();
+    this.lastPlayed.clear();
+    this.denseTriggerTimes.fill(-99);
+    this.denseTriggerCursor = 0;
+    this.activeVoices = 0;
   }
 
   private bindVisibilityListener(): void {
@@ -793,18 +839,89 @@ export class SoundSynth {
     return this.ctx;
   }
 
-  private triggerBgmDuck(depth = 0.35, releaseSec = 0.32): void {
+  private triggerBgmDuck(depth = 0.35, releaseSec = 0.32, holdSec = 0.05): void {
     if (!this.ctx || !this.bgmDuckGain || this.muted || this.bgmVolume <= 0) return;
     const now = this.ctx.currentTime;
     const gainParam = this.bgmDuckGain.gain;
     const duckedLevel = Math.max(0.2, 1 - depth);
+    const attackSec = 0.025;
+    const holdEnd = now + attackSec + Math.max(0, holdSec);
 
     gainParam.cancelScheduledValues(now);
     gainParam.setValueAtTime(Math.max(0.05, gainParam.value), now);
-    gainParam.linearRampToValueAtTime(duckedLevel, now + 0.025);
-    gainParam.setValueAtTime(duckedLevel, now + 0.075);
+    gainParam.linearRampToValueAtTime(duckedLevel, now + attackSec);
+    gainParam.setValueAtTime(duckedLevel, holdEnd);
     // Exponential ramp in linear gain gives a smooth, non-pumping linear-dB recovery
-    gainParam.exponentialRampToValueAtTime(1.0, now + 0.075 + releaseSec);
+    gainParam.exponentialRampToValueAtTime(1.0, holdEnd + Math.max(0.05, releaseSec));
+  }
+
+  private playSuctionSweep(
+    startHz: number,
+    endHz: number,
+    duration: number,
+    gain: number,
+    worldX?: number,
+  ): void {
+    const ctx = this.ready();
+    if (!ctx || !this.sfxToneFilter || this.sfxVolume <= 0) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(Math.max(80, startHz), now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(48, endHz), now + duration * 0.9);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(2.4, now);
+    filter.frequency.setValueAtTime(Math.min(ctx.sampleRate * 0.45, startHz * 3.2), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(120, endHz * 1.8), now + duration);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    let panner: StereoPannerNode | null = null;
+    const pan = this.computePan(worldX);
+    osc.connect(filter);
+    filter.connect(env);
+    if (Math.abs(pan) > 0.02 && typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = pan;
+      env.connect(panner);
+      panner.connect(this.sfxToneFilter);
+    } else {
+      env.connect(this.sfxToneFilter);
+    }
+
+    osc.start(now);
+    osc.stop(now + duration + 0.015);
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      env.disconnect();
+      panner?.disconnect();
+    };
+  }
+
+  private computeDensityAttenuation(id: SfxId, triggerTime: number): number {
+    if (!DENSE_SFX_SET.has(id)) return 1.0;
+
+    let recentCount = 0;
+    for (let i = 0; i < DENSITY_RING_SIZE; i++) {
+      const dt = triggerTime - this.denseTriggerTimes[i];
+      if (dt >= 0 && dt <= DENSITY_WINDOW_SEC) {
+        recentCount++;
+      }
+    }
+
+    this.denseTriggerTimes[this.denseTriggerCursor] = triggerTime;
+    this.denseTriggerCursor = (this.denseTriggerCursor + 1) & (DENSITY_RING_SIZE - 1);
+
+    if (recentCount <= 1) return 1.0;
+    const attenuated = 1 / (1 + (recentCount - 1) * DENSITY_SLOPE);
+    return attenuated < DENSITY_MIN_GAIN ? DENSITY_MIN_GAIN : attenuated;
   }
 
   private computePan(worldX?: number): number {
@@ -849,8 +966,11 @@ export class SoundSynth {
     // Ceiling 4.35 preserves full 2-octave pentatonic ratio (4.0x) plus micro-jitter without detuning
     source.playbackRate.value = Math.max(0.35, Math.min(4.35, basePitch * jitter));
 
+    const startAt = opts?.delaySec ? now + opts.delaySec : now;
+    const densityAttenuation = this.computeDensityAttenuation(id, startAt);
+
     const gainNode = ctx.createGain();
-    gainNode.gain.value = recipe.gain * (opts?.gainScale ?? 1.0);
+    gainNode.gain.value = recipe.gain * (opts?.gainScale ?? 1.0) * densityAttenuation;
 
     let panner: StereoPannerNode | null = null;
     const pan = this.computePan(opts?.worldX);
@@ -873,7 +993,6 @@ export class SoundSynth {
       panner?.disconnect();
     };
 
-    const startAt = opts?.delaySec ? now + opts.delaySec : now;
     source.start(startAt);
     return true;
   }
@@ -1196,5 +1315,121 @@ export class SoundSynth {
     this.playBuffer('sectorWarp', { pitch: 1.0, gainScale: 1.0, ignoreCooldown: true });
     this.playBuffer('sectorWarp', { pitch: 1.4983, gainScale: 0.52, delaySec: 0.09, ignoreCooldown: true });
     this.playSubImpact(128, 38, 0.42, 0.52);
+  }
+
+  /**
+   * Peak clutch-dodge audio: P0 protected + brief 220ms light music ducking,
+   * bullet-time suction down-sweep, crystalline starlight chime, and tight low-end pushback.
+   */
+  playPerfectDash(worldX?: number): void {
+    if (!this.playBuffer('perfectDash', { pitch: 1.0, gainScale: 0.96, worldX, delaySec: 0.018 })) {
+      return;
+    }
+    this.triggerBgmDuck(0.26, 0.175, 0.02); // 25ms attack + 20ms hold + 175ms release = 220ms
+    this.playSuctionSweep(460, 92, 0.085, 0.22, worldX);
+    this.playBuffer('perfectDash', {
+      pitch: 1.4983,
+      gainScale: 0.72,
+      worldX,
+      delaySec: 0.044,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('perfectDash', {
+      pitch: 2.0,
+      gainScale: 0.44,
+      worldX,
+      delaySec: 0.072,
+      ignoreCooldown: true,
+    });
+    this.playSubImpact(132, 46, 0.14, 0.38, true);
+  }
+
+  /**
+   * Dual-polarity storm detonation after absorbing 5 polarity orbs: P0 protected + music ducking,
+   * radiant D minor pentatonic triad bloom (D4-F4-A4-D5-A5) and deep surging sub-bass dive.
+   */
+  playPolaritySurge(worldX?: number): void {
+    if (!this.playBuffer('polaritySurge', { pitch: PENTATONIC_RATIOS[0], gainScale: 0.94, worldX })) {
+      return;
+    }
+    this.triggerBgmDuck(0.36, 0.36);
+    this.playBuffer('polaritySurge', {
+      pitch: PENTATONIC_RATIOS[1],
+      gainScale: 0.84,
+      worldX,
+      delaySec: 0.014,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('polaritySurge', {
+      pitch: PENTATONIC_RATIOS[3],
+      gainScale: 0.86,
+      worldX,
+      delaySec: 0.028,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('polaritySurge', {
+      pitch: PENTATONIC_RATIOS[5],
+      gainScale: 0.78,
+      worldX,
+      delaySec: 0.046,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('polaritySurge', {
+      pitch: PENTATONIC_RATIOS[8],
+      gainScale: 0.56,
+      worldX,
+      delaySec: 0.068,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('mirrorRefract', {
+      pitch: 1.0,
+      gainScale: 0.54,
+      worldX,
+      delaySec: 0.02,
+      ignoreCooldown: true,
+    });
+    this.playSubImpact(148, 38, 0.42, 0.56, true);
+  }
+
+  /**
+   * Boss shield-break into 3.5s exposed core stagger window: P0 protected + music ducking,
+   * heavy armor rupture crunch + bright heroic assault horn cue (A4 -> D5/A5 power fifth).
+   */
+  playBossStagger(worldX?: number): void {
+    if (!this.playBuffer('bossStagger', { pitch: 1.0, gainScale: 1.0, worldX })) {
+      return;
+    }
+    this.triggerBgmDuck(0.42, 0.42);
+    this.playSubImpact(142, 38, 0.4, 0.56, true);
+    // Secondary high armor-plate splinter
+    this.playBuffer('bossStagger', {
+      pitch: 1.42,
+      gainScale: 0.54,
+      worldX,
+      delaySec: 0.045,
+      ignoreCooldown: true,
+    });
+    // Bright heroic assault horn rally (A4 -> D5 + A5 fifth stack) using P0 brassy resonance
+    this.playBuffer('evolutionUnlock', {
+      pitch: 1.4983,
+      gainScale: 0.76,
+      worldX,
+      delaySec: 0.095,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('evolutionUnlock', {
+      pitch: 2.0,
+      gainScale: 0.9,
+      worldX,
+      delaySec: 0.175,
+      ignoreCooldown: true,
+    });
+    this.playBuffer('evolutionUnlock', {
+      pitch: 2.9966,
+      gainScale: 0.66,
+      worldX,
+      delaySec: 0.185,
+      ignoreCooldown: true,
+    });
   }
 }

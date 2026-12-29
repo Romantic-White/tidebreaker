@@ -18,6 +18,7 @@ export interface VisualSettings {
   bgmVolume: number;         // 0.00 .. 1.00 (adaptive BGM volume)
   sfxVolume: number;         // 0.00 .. 1.00 (procedural SFX volume)
   showDamageNumbers: boolean; // toggle floating damage & crit numbers
+  autoOpenLevelUp: boolean;   // auto-open upgrade draft modal on level-up (default false: bank & press C/U)
 }
 
 export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
@@ -31,6 +32,7 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   bgmVolume: 0.65,
   sfxVolume: 0.85,
   showDamageNumbers: true,
+  autoOpenLevelUp: false,
 };
 
 export const VISUAL_PRESETS: Record<
@@ -52,6 +54,7 @@ export const VISUAL_PRESETS: Record<
       bgmVolume: 0.65,
       sfxVolume: 0.85,
       showDamageNumbers: true,
+      autoOpenLevelUp: false,
     },
   },
   balanced: {
@@ -69,6 +72,7 @@ export const VISUAL_PRESETS: Record<
       bgmVolume: 0.65,
       sfxVolume: 0.85,
       showDamageNumbers: true,
+      autoOpenLevelUp: false,
     },
   },
   spectacle: {
@@ -86,6 +90,7 @@ export const VISUAL_PRESETS: Record<
       bgmVolume: 0.65,
       sfxVolume: 0.85,
       showDamageNumbers: true,
+      autoOpenLevelUp: false,
     },
   },
 };
@@ -152,6 +157,10 @@ export function sanitizeVisualSettings(raw: Partial<VisualSettings> | null | und
       typeof raw.showDamageNumbers === 'boolean'
         ? raw.showDamageNumbers
         : DEFAULT_VISUAL_SETTINGS.showDamageNumbers,
+    autoOpenLevelUp:
+      typeof raw.autoOpenLevelUp === 'boolean'
+        ? raw.autoOpenLevelUp
+        : DEFAULT_VISUAL_SETTINGS.autoOpenLevelUp,
   };
 }
 

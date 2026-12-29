@@ -141,6 +141,7 @@ import {
   createEmptyExtendedHudState,
   createEmptyRunAchievementDelta,
   ExtendedHudState,
+  getArenaFeatureCap,
   handleEnemyBulletsVsPillars,
   handlePlayerBulletVsFeatures,
   pickRandomUnownedRelic,
@@ -162,7 +163,9 @@ import {
   DMG_NUM_GRAZE,
   DMG_NUM_HEAL,
   DMG_NUM_NORMAL,
+  DMG_NUM_PERFECT_DASH,
   DMG_NUM_SHIELD_BREAK,
+  DMG_NUM_STAGGER,
 } from './damageNumbers.ts';
 import {
   calcPulseFriendlyBlastDamage,
@@ -449,6 +452,7 @@ interface MutableVfxContext {
   bullets: BulletPool;
   build: ExtendedBuildLevels;
   damageMult: number;
+  primaryDamage: number;
   critChance: number;
   critMult: number;
   vfxAmp: number;
@@ -633,6 +637,12 @@ export class GameSimulation {
   polarityShiftFlashTimer = 0;
   polarityAbsorbCount = 0;
   polarityAbsorbStreak = 0;
+  polarityResonanceCounter = 0;
+
+  // ==================== V5 Strict Shared Contract Scalars ====================
+  bossStaggerTimer = 0;
+  perfectDashFlashTimer = 0;
+  muzzleFlashTimer = 0;
   ownedEvolutions: WeaponEvolutionId[] = [];
   pendingEvolutionChoices: WeaponEvolutionId[] = [];
   hullMasteryLevel = 1;
@@ -660,8 +670,11 @@ export class GameSimulation {
   runSeed = 1;
   level = 1;
   xp = 0;
-  xpToNext = 155;
+  xpToNext = 140;
   kills = 0;
+  pendingLevelUps = 0;
+  pendingEvolutionPicks = 0;
+  autoOpenLevelUp = false;
   wave = 1;
   waveElapsed = 0;
   waveKills = 0;
@@ -680,6 +693,16 @@ export class GameSimulation {
   private bossDeathPendingResolve = false;
   private bossDeathPopTimer = 0;
   private bossSlowMoTimer = 0;
+  private perfectDashCooldown = 0;
+  private perfectDashWindowTimer = 0;
+  private perfectDashTriggeredThisDash = false;
+  private perfectDashSlowMoTimer = 0;
+  private waveClearMagnetTimer = 0;
+  private bladeParryLanceIcd = 0;
+  private beamApexPulseIcd = 0;
+  private survivalApexPulseTimer = 4.5;
+  private blastApexKillAccum = 0;
+  private barrageApexSalvoCounter = 0;
   private pendingPostBossRelicPicks = 0;
   private pendingPostBossShop = false;
   private pendingWaveAdvanceAfterShop = false;
@@ -723,9 +746,9 @@ export class GameSimulation {
   private evoVortexIcd = 0;
   private evoRampStacks = 0;
   private evoRampDecayTimer = 0;
-  private pendingEvolutionPicks = 0;
   private triggeredEvoAt5 = false;
   private triggeredEvoAt10 = false;
+  private fusionPityMisses = 0;
   private readonly seenEncounterIdsThisRun = new Set<EncounterId>();
   private encounterDamagePctBonus = 0;
   private encounterCritPctBonus = 0;
@@ -835,6 +858,7 @@ export class GameSimulation {
 
   // Event callbacks for UI, Codex Discovery & HDR Post-FX
   onLevelUpChoices: ((choices: UpgradeId[], isStarterDraft?: boolean) => void) | null = null;
+  onLevelUpBanked: ((pendingLevelUps: number, pendingEvolutions: number, newLevel: number) => void) | null = null;
   onRunEnded: ((won: boolean) => void) | null = null;
   onBanner: ((title: string, subtitle: string, variant?: BannerVariant) => void) | null = null;
   onDistortion: ((x: number, y: number, radius: number, strength: number) => void) | null = null;
@@ -869,8 +893,8 @@ export class GameSimulation {
     vx: 0,
     vy: 0,
     angle: 0,
-    hp: 100,
-    maxHp: 100,
+    hp: 120,
+    maxHp: 120,
     invulnTimer: 0,
     dashTimer: 0,
     dashCooldown: 0,
@@ -1022,12 +1046,40 @@ export class GameSimulation {
       bullets: this.bullets,
       build: this.build,
       damageMult: 1,
+      primaryDamage: 23,
       critChance: 0.05,
       critMult: 1.65,
       vfxAmp: 1,
       damageEnemy: (enemyIdx: number, damage: number, isCrit: boolean, source: VfxDamageSource) => {
         const isBlade =
-          source === 'supernovaSlash' || source === 'prismBoomerang' || source === 'voidScythe';
+          source === 'supernovaSlash' ||
+          source === 'prismBoomerang' ||
+          source === 'voidScythe' ||
+          source === 'auroraRibbon' ||
+          source === 'fusionSolarBladeTide' ||
+          source === 'fusionKaleidoBlades' ||
+          source === 'fusionAuroraCascade' ||
+          source === 'fusionSolarReaper';
+        const isCryo =
+          source === 'frostNova' ||
+          source === 'gravityWell' ||
+          source === 'chronoNova' ||
+          source === 'fusionPermafrostStorm' ||
+          source === 'fusionCryoSingularity' ||
+          source === 'fusionChronoJudgement' ||
+          source === 'fusionHarmonicTide';
+        const isBlast =
+          source === 'singularity' ||
+          source === 'homingMissile' ||
+          source === 'prismMortar' ||
+          source === 'prismMeteor' ||
+          source === 'solarFlare' ||
+          source === 'plasmaWake' ||
+          source === 'fusionStellarCollapse' ||
+          source === 'fusionSwarmPrismBurst' ||
+          source === 'fusionMeteorStorm' ||
+          source === 'fusionChronoJudgement' ||
+          source === 'fusionSolarReaper';
         const srcIdx = VFX_SOURCE_INDEX[source] ?? DMG_SRC_PRIMARY;
         this.applyDamageToEnemy(
           enemyIdx,
@@ -1035,8 +1087,9 @@ export class GameSimulation {
           isCrit,
           true,
           isBlade,
-          source === 'frostNova' || source === 'fusionPermafrostStorm' || source === 'fusionCryoSingularity',
+          isCryo,
           srcIdx,
+          isBlast,
         );
       },
       infectEnemy: (enemyIdx: number, gen: number) => {
@@ -1159,11 +1212,11 @@ export class GameSimulation {
       runTime: 0,
       swarmCount: 0,
       boss: null,
-      hp: 100,
-      maxHp: 100,
+      hp: 120,
+      maxHp: 120,
       hpRegen: 0,
       xp: 0,
-      xpToNext: 155,
+      xpToNext: 140,
       level: 1,
       kills: 0,
       shards: 0,
@@ -1206,6 +1259,16 @@ export class GameSimulation {
   setScreenShakeScale(scale: number): void {
     if (!Number.isFinite(scale)) return;
     this.screenShakeScale = Math.max(0, Math.min(1, scale));
+  }
+
+  setVisualSettings(settings: { screenShake?: number; autoOpenLevelUp?: boolean }): void {
+    if (!settings || typeof settings !== 'object') return;
+    if (typeof settings.screenShake === 'number' && Number.isFinite(settings.screenShake)) {
+      this.setScreenShakeScale(settings.screenShake);
+    }
+    this.autoOpenLevelUp = Boolean(
+      (settings as { autoOpenLevelUp?: boolean }).autoOpenLevelUp ?? false,
+    );
   }
 
   setWeaponMod(modId: WeaponModId): void {
@@ -1353,7 +1416,7 @@ export class GameSimulation {
     const baseMaxHp = Math.max(
       25,
       Math.round(
-        (100 +
+        (120 +
           this.metaBonuses.maxHpBonus +
           this.activeHullDef.stats.maxHpBonus +
           this.build.hull * 25 +
@@ -1389,7 +1452,7 @@ export class GameSimulation {
       this.synergyBonuses.chainGraceBonusSec;
 
     this.overdriveDuration =
-      (10 + this.build.overdrive * 1.8) *
+      (10 + this.build.overdrive * 1.8 + this.build.infOverdrive * 0.6) *
       this.activeHullDef.stats.overdriveDurationMult *
       this.hullMasteryBonuses.overdriveDurationMult;
 
@@ -1398,10 +1461,13 @@ export class GameSimulation {
       5.5 * Math.max(0.4, 1 - this.curseAgg.skillCooldownReduce),
     );
 
+    const phaseShieldBonus =
+      (this.build.phaseShield >= 3 ? 1 : 0) + (this.build.phaseShield >= 5 ? 1 : 0);
     const waveShields =
       this.relicAgg.wavePhaseShieldCharges +
       this.curseAgg.wavePhaseShieldCharges +
-      this.synergyBonuses.autoAegisMaxStacks;
+      this.synergyBonuses.autoAegisMaxStacks +
+      phaseShieldBonus;
     const hullRegenShieldCap =
       (this.activeHullDef.stats.phaseShieldRegenSec ?? 0) > 0 ? 2 : 0;
     this.phaseShieldMax = Math.max(this.phaseShieldLayers, waveShields, hullRegenShieldCap);
@@ -1409,7 +1475,7 @@ export class GameSimulation {
 
   private calcXpToNext(level: number): number {
     const lvIdx = Math.max(0, Math.floor(level) - 1);
-    return Math.round(155 + lvIdx * 92 + lvIdx * lvIdx * 24);
+    return Math.round(140 + lvIdx * 95 + Math.pow(lvIdx, 1.55) * 32);
   }
 
   private tryEmitContextualTip(
@@ -1426,8 +1492,12 @@ export class GameSimulation {
   }
 
   private refreshWavePhaseShields(): void {
+    const phaseShieldBonus =
+      (this.build.phaseShield >= 3 ? 1 : 0) + (this.build.phaseShield >= 5 ? 1 : 0);
     const waveGrant =
-      this.relicAgg.wavePhaseShieldCharges + this.curseAgg.wavePhaseShieldCharges;
+      this.relicAgg.wavePhaseShieldCharges +
+      this.curseAgg.wavePhaseShieldCharges +
+      phaseShieldBonus;
     if (waveGrant > 0) {
       this.phaseShieldMax = Math.max(this.phaseShieldMax, waveGrant);
       if (this.phaseShieldLayers < waveGrant) {
@@ -1513,6 +1583,7 @@ export class GameSimulation {
       this.challengeMods,
       this.relicAgg,
       this.runRng,
+      this.activeRouteNodeId,
     );
   }
 
@@ -1674,7 +1745,7 @@ export class GameSimulation {
   }
 
   private getRawCritChance(): number {
-    const critStarBonus = this.build.critStarburst * 0.08;
+    const critStarBonus = this.build.critStarburst * 0.06;
     const anomalyCrit = this.activeAnomaly
       ? this.activeAnomaly.effects.critNovaBonusChance + this.activeAnomaly.effects.bonusCritChance
       : 0;
@@ -1706,7 +1777,7 @@ export class GameSimulation {
   }
 
   getCritMult(): number {
-    const critStarMult = this.build.critStarburst * 0.28;
+    const critStarMult = this.build.critStarburst * 0.2;
     const rawCrit = this.getRawCritChance();
     const overcritBonus =
       rawCrit > 1.0 && this.relicAgg.overcritToCritDmgRatio > 0
@@ -1744,7 +1815,7 @@ export class GameSimulation {
       anomalyTempo *
       slipBoost *
       milestoneBoost *
-      Math.pow(1.2, this.build.fireRate) *
+      (1 + this.build.fireRate * 0.16) *
       (1 + this.build.infHaste * 0.1 + this.synergyBonuses.fireRateBonus + rerollRate + curseFireRate + evoRampRate) *
       (this.overdriveActive ? 1.6 + this.build.overdrive * 0.08 : 1.0);
     return Math.max(0.048, 0.21 / rateMult);
@@ -1938,6 +2009,8 @@ export class GameSimulation {
     ext.encountersCompleted = this.runEncountersCompleted;
     ext.shopRelicsBought = this.runShopRelicsBought;
     ext.overdriveActivations = this.runOverdriveActivations;
+    ext.pendingLevelUps = this.pendingLevelUps;
+    ext.pendingEvolutionPicks = this.pendingEvolutionPicks;
 
     let maxSynTier = 0;
     for (let i = 0; i < ALL_SYNERGY_IDS.length; i++) {
@@ -2179,6 +2252,8 @@ export class GameSimulation {
     this.xp = 0;
     this.xpToNext = this.calcXpToNext(1);
     this.kills = 0;
+    this.pendingLevelUps = 0;
+    this.fusionPityMisses = 0;
     this.wave = 1;
     this.waveElapsed = 0;
     this.waveKills = 0;
@@ -2204,6 +2279,20 @@ export class GameSimulation {
     this.bossDeathPendingResolve = false;
     this.bossDeathPopTimer = 0;
     this.bossSlowMoTimer = 0;
+    this.bossStaggerTimer = 0;
+    this.perfectDashFlashTimer = 0;
+    this.muzzleFlashTimer = 0;
+    this.polarityResonanceCounter = 0;
+    this.perfectDashCooldown = 0;
+    this.perfectDashWindowTimer = 0;
+    this.perfectDashTriggeredThisDash = false;
+    this.perfectDashSlowMoTimer = 0;
+    this.waveClearMagnetTimer = 0;
+    this.bladeParryLanceIcd = 0;
+    this.beamApexPulseIcd = 0;
+    this.survivalApexPulseTimer = 4.5;
+    this.blastApexKillAccum = 0;
+    this.barrageApexSalvoCounter = 0;
     this.pendingPostBossRelicPicks = 0;
     this.pendingPostBossShop = false;
     this.pendingWaveAdvanceAfterShop = false;
@@ -2438,6 +2527,9 @@ export class GameSimulation {
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
     } else if (id === 'infHull') {
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 60);
+    } else if (id === 'phaseShield' && (this.build.phaseShield === 3 || this.build.phaseShield === 5)) {
+      this.phaseShieldLayers += 1;
+      this.phaseShieldMax = Math.max(this.phaseShieldMax, this.phaseShieldLayers);
     }
 
     if (def.isFusion) {
@@ -2505,7 +2597,65 @@ export class GameSimulation {
     return gained;
   }
 
+  openBankedUpgrade(): boolean {
+    if (this.mode !== 'playing') return false;
+
+    if (this.pendingLevelUps > 0) {
+      let choices = this.activeDraftChoices;
+      if (choices.length === 0) {
+        choices = this.rollUpgradeChoices();
+        if (choices.length === 0) {
+          this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
+          this.healPlayer(30, true);
+          this.onLevelUpBanked?.(this.pendingLevelUps, this.pendingEvolutionPicks, this.level);
+          if (this.pendingEvolutionPicks > 0 && this.ownedEvolutions.length < 2) {
+            return this.openBankedUpgrade();
+          }
+          return false;
+        }
+        this.activeDraftChoices = choices;
+      }
+      this.isStarterDraftActive = false;
+      this.mode = 'levelup';
+      this.setMusicMuffledSafe(true);
+      this.onLevelUpChoices?.(choices, false);
+      return true;
+    }
+
+    if (this.pendingEvolutionPicks > 0 && this.ownedEvolutions.length < 2) {
+      if (this.pendingEvolutionChoices.length > 0) {
+        this.mode = 'evolutionPick';
+        this.setMusicMuffledSafe(true);
+        this.onEvolutionChoices?.(this.pendingEvolutionChoices);
+        return true;
+      }
+      return this.openWeaponEvolutionPick();
+    }
+
+    return false;
+  }
+
+  deferCurrentUpgrade(): boolean {
+    if (this.mode !== 'levelup' && this.mode !== 'evolutionPick') return false;
+    // If the player defers an open starter draft, preserve it in pendingLevelUps without losing the draft!
+    if (this.mode === 'levelup' && this.isStarterDraftActive) {
+      this.pendingLevelUps += 1;
+      this.isStarterDraftActive = false;
+    }
+    this.mode = 'playing';
+    this.setMusicMuffledSafe(false);
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.45);
+    if (this.pendingLevelUps > 0 || this.pendingEvolutionPicks > 0) {
+      this.onLevelUpBanked?.(this.pendingLevelUps, this.pendingEvolutionPicks, this.level);
+    }
+    return true;
+  }
+
   private finishCurrentDraftStep(): void {
+    const wasStarter = this.isStarterDraftActive;
+    if (!wasStarter) {
+      this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
+    }
     this.isStarterDraftActive = false;
     this.activeDraftChoices = [];
     if (this.mode === 'levelup') {
@@ -2518,9 +2668,25 @@ export class GameSimulation {
           this.onLevelUpChoices?.(nextChoices, true);
           return;
         }
+        this.isStarterDraftActive = false;
+      }
+      if (this.pendingLevelUps > 0) {
+        const nextChoices = this.rollUpgradeChoices();
+        if (nextChoices.length > 0) {
+          this.activeDraftChoices = nextChoices;
+          this.onLevelUpChoices?.(nextChoices, false);
+          return;
+        }
+        this.pendingLevelUps = 0;
+        this.healPlayer(30, true);
       }
       if (this.pendingEvolutionPicks > 0 && this.ownedEvolutions.length < 2) {
-        this.pendingEvolutionPicks -= 1;
+        if (this.pendingEvolutionChoices.length > 0) {
+          this.mode = 'evolutionPick';
+          this.setMusicMuffledSafe(true);
+          this.onEvolutionChoices?.(this.pendingEvolutionChoices);
+          return;
+        }
         if (this.openWeaponEvolutionPick()) {
           return;
         }
@@ -2594,13 +2760,12 @@ export class GameSimulation {
       this.wave,
     );
     const discountMult = Math.max(0.55, 1 - this.metaBonuses.forgeDiscountPct);
-    const waveFactor = 1 + Math.max(0, this.wave - 1) * 0.05;
+    const waveFactor = 1 + Math.max(0, this.wave - 1) * 0.03;
     this.shopRelicOffers = relicPicks.map((relicId) => {
       const def = getRelicDef(relicId);
-      const basePrice = def.rarity === 'abyssal' ? 195 : def.rarity === 'rare' ? 120 : 75;
       return {
         relicId,
-        price: Math.max(30, Math.round(basePrice * waveFactor * discountMult)),
+        price: Math.max(25, Math.round(def.shopPrice * waveFactor * discountMult)),
         sold: false,
       };
     });
@@ -2671,12 +2836,14 @@ export class GameSimulation {
       }
       if (p.xpProgressRatio) {
         this.xp += Math.round(this.xpToNext * p.xpProgressRatio);
-        if (this.xp >= this.xpToNext) {
+        let gainedLv = 0;
+        while (this.xp >= this.xpToNext) {
           this.xp -= this.xpToNext;
           this.level += 1;
           this.levelUpsEarned += 1;
           this.xpToNext = this.calcXpToNext(this.level);
-          this.pendingStarterDrafts += 1;
+          this.pendingLevelUps += 1;
+          gainedLv++;
           if (!this.triggeredEvoAt5 && this.level >= WEAPON_EVOLUTION_LEVELS[0] && this.ownedEvolutions.length < 2) {
             this.triggeredEvoAt5 = true;
             this.pendingEvolutionPicks += 1;
@@ -2685,6 +2852,9 @@ export class GameSimulation {
             this.triggeredEvoAt10 = true;
             this.pendingEvolutionPicks += 1;
           }
+        }
+        if (gainedLv > 0) {
+          this.onLevelUpBanked?.(this.pendingLevelUps, this.pendingEvolutionPicks, this.level);
         }
       }
       this.audio.playShopPurchase();
@@ -2733,6 +2903,10 @@ export class GameSimulation {
       }
       this.aetherDust -= price;
       this.build[uid] += 1;
+      if (uid === 'phaseShield' && (this.build.phaseShield === 3 || this.build.phaseShield === 5)) {
+        this.phaseShieldLayers += 1;
+        this.phaseShieldMax = Math.max(this.phaseShieldMax, this.phaseShieldLayers);
+      }
       this.recomputeAggregates(true);
       this.forgeUseCounts[actionId] = priorUses + 1;
       this.shopTotalPurchases += 1;
@@ -2946,6 +3120,13 @@ export class GameSimulation {
 
     this.fireCounterLance(bx, by);
 
+    // Bipolar Resonance Surge: every 5 matching-polarity bullets absorbed erupts into a 320px dual-spectrum storm!
+    this.polarityResonanceCounter += 1;
+    if (this.polarityResonanceCounter >= 5) {
+      this.polarityResonanceCounter = 0;
+      this.triggerPolarityResonanceSurge(this.player.x, this.player.y);
+    }
+
     // Nova-X (`polarityAbsorbMicroBlackhole`): absorbing a matching-polarity bullet unleashes a mini gravity collapse pulse / micro-blackhole!
     if (this.activeHullDef.stats.polarityAbsorbMicroBlackhole && this.novaAbsorbBhIcd <= 0) {
       this.novaAbsorbBhIcd = 0.28;
@@ -2959,6 +3140,72 @@ export class GameSimulation {
       this.applyGravityPullImpulse(bx, by, pullR * 0.8, 320);
       this.applyCircleDamage(bx, by, pullR * 0.7, bhDmg * 0.55, 0.9, 0, false, 0, false, DMG_SRC_POLARITY_COUNTER);
     }
+  }
+
+  private triggerPolarityResonanceSurge(cx: number, cy: number): void {
+    const surgeRadius = 320;
+    const cleared = this.enemyBullets.clearRadius(cx, cy, surgeRadius);
+    if (cleared > 0) {
+      this.polarityAbsorbCount += cleared;
+    }
+
+    // Dual-spectrum shockwaves, photon pulse & twin-polarity crystal sparks
+    this.shockwaves.spawn(cx, cy, 18, surgeRadius, 20, 0.44, COL_POLARITY_SOLAR[0], COL_POLARITY_SOLAR[1], COL_POLARITY_SOLAR[2], 0.98);
+    this.shockwaves.spawn(cx, cy, 12, surgeRadius * 0.84, 14, 0.36, COL_POLARITY_ASTRAL[0], COL_POLARITY_ASTRAL[1], COL_POLARITY_ASTRAL[2], 0.96);
+    this.vfx.spawnPhotonWave(cx, cy, surgeRadius, 0.68, COL_POLARITY_ASTRAL[0], COL_POLARITY_ASTRAL[1], COL_POLARITY_ASTRAL[2], 3.8);
+    this.vfx.starbursts.spawn(cx, cy, 136, this.player.angle, 0.34, COL_POLARITY_SOLAR[0], COL_POLARITY_SOLAR[1], COL_POLARITY_SOLAR[2]);
+    this.emitSpaceRipple(cx, cy, surgeRadius, 0.92, 0.56, true);
+    for (let k = 0; k < 20; k++) {
+      const a = (k / 20) * TWO_PI + Math.random() * 0.25;
+      const spd = 220 + Math.random() * 260;
+      const c = (k & 1) === 0 ? COL_POLARITY_SOLAR : COL_POLARITY_ASTRAL;
+      this.particles.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, a, 0, 6.2, 0.36, c[0], c[1], c[2], 0.98, PARTICLE_SPARK);
+    }
+
+    // Shockwave damage inside the 320px storm core
+    const stormDmg = (this.getPrimaryDamage() * 2.1 + 40 + this.level * 5) * this.getChainDamageBonus();
+    this.carveShockwave(cx, cy, surgeRadius, stormDmg, 520, true, DMG_SRC_POLARITY_COUNTER);
+
+    // Fire 8 high-damage homing Counter-Lances fanning outward toward high-priority targets
+    const routeCounterMult = this.activeRouteEffects?.polarityCounterDamageMult ?? 1.0;
+    const lanceDmg =
+      this.getPrimaryDamage() *
+      2.75 *
+      this.hullMasteryBonuses.absorbCounterDamageMult *
+      routeCounterMult *
+      (1 + this.encounterPolarityCounterBonus);
+    const primaryTargetIdx = this.findHighPriorityEnemy(cx, cy, 780);
+    const baseAngle =
+      primaryTargetIdx >= 0
+        ? Math.atan2(this.enemies.y[primaryTargetIdx] - cy, this.enemies.x[primaryTargetIdx] - cx)
+        : this.player.angle;
+    const lanceSpd = 1240;
+    for (let k = 0; k < 8; k++) {
+      const ang = baseAngle + (k / 8) * TWO_PI;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      this.bullets.spawn(
+        cx + ca * 24,
+        cy + sa * 24,
+        ca * lanceSpd,
+        sa * lanceSpd,
+        ang,
+        74,
+        13,
+        lanceDmg,
+        1.7,
+        1.4,
+        4,
+        BULLET_PIERCE,
+        WEAPON_COUNTER_LANCE,
+        BULLET_FLAG_HOMING | BULLET_FLAG_REFRACTED,
+      );
+    }
+
+    (this.audio as unknown as { playPolaritySurge?: () => void }).playPolaritySurge?.();
+    this.addTrauma(0.45);
+    this.onChroma?.(0.011);
+    this.onBanner?.('⚡ 双极共鸣风暴', '吸干 320px 弹幕 · 8 道追踪反击光矛齐射！', 'default');
   }
 
   private fireCounterLance(originX: number, originY: number): void {
@@ -3072,6 +3319,7 @@ export class GameSimulation {
     const def = getWeaponEvolutionDef(id);
     this.ownedEvolutions.push(id);
     computeWeaponEvolutionAggregate(this.ownedEvolutions, this.evoAgg);
+    this.pendingEvolutionPicks = Math.max(0, this.pendingEvolutionPicks - 1);
     this.pendingEvolutionChoices = [];
 
     this.audio.playEvolutionUnlock();
@@ -3081,8 +3329,11 @@ export class GameSimulation {
     this.shockwaves.spawn(this.player.x, this.player.y, 16, 260, 18, 0.4, COL_GOLD_SPARK[0], COL_GOLD_SPARK[1], COL_GOLD_SPARK[2], 0.96);
     this.onBanner?.(`✧ 主炮进化 · ${def.name}`, def.flavor, 'fusion');
 
+    if (this.pendingLevelUps > 0) {
+      this.mode = 'playing';
+      if (this.openBankedUpgrade()) return true;
+    }
     if (this.pendingEvolutionPicks > 0 && this.ownedEvolutions.length < 2) {
-      this.pendingEvolutionPicks -= 1;
       if (this.openWeaponEvolutionPick()) return true;
     }
 
@@ -3154,29 +3405,34 @@ export class GameSimulation {
     if (!eff) return;
 
     if (eff.extraDropPods && eff.extraDropPods > 0) {
-      for (let k = 0; k < eff.extraDropPods; k++) {
+      const cap = getArenaFeatureCap(FEATURE_DROP_POD, this.activeAnomaly, this.challengeMods, this.activeRouteNodeId);
+      for (let k = 0; k < eff.extraDropPods && this.arenaFeatures.countByKind(FEATURE_DROP_POD) < cap; k++) {
         spawnDropPodFeature(this.arenaFeatures, this.wave, this.player.x, this.player.y, ARENA_RADIUS, this.runRng);
       }
     }
     if (eff.extraBeacons && eff.extraBeacons > 0) {
-      for (let k = 0; k < eff.extraBeacons; k++) {
+      const cap = getArenaFeatureCap(FEATURE_BEACON, this.activeAnomaly, this.challengeMods, this.activeRouteNodeId);
+      for (let k = 0; k < eff.extraBeacons && this.arenaFeatures.countByKind(FEATURE_BEACON) < cap; k++) {
         spawnSafeArenaFeature(this.arenaFeatures, FEATURE_BEACON, this.player.x, this.player.y, 260, 680, ARENA_RADIUS, 96, 42, 0, this.runRng, 1);
       }
     }
     if (eff.extraRefractPillars && eff.extraRefractPillars > 0) {
+      const cap = getArenaFeatureCap(FEATURE_REFRACT_PILLAR, this.activeAnomaly, this.challengeMods, this.activeRouteNodeId);
       const pillarHp = 260 + this.wave * 32;
-      for (let k = 0; k < eff.extraRefractPillars; k++) {
+      for (let k = 0; k < eff.extraRefractPillars && this.arenaFeatures.countByKind(FEATURE_REFRACT_PILLAR) < cap; k++) {
         spawnSafeArenaFeature(this.arenaFeatures, FEATURE_REFRACT_PILLAR, this.player.x, this.player.y, 220, 560, ARENA_RADIUS, 34, 58, pillarHp, this.runRng);
       }
     }
     if (eff.extraVoidRifts && eff.extraVoidRifts > 0) {
+      const cap = getArenaFeatureCap(FEATURE_VOID_RIFT, this.activeAnomaly, this.challengeMods, this.activeRouteNodeId);
       const riftHp = 195 + this.wave * 36;
-      for (let k = 0; k < eff.extraVoidRifts; k++) {
+      for (let k = 0; k < eff.extraVoidRifts && this.arenaFeatures.countByKind(FEATURE_VOID_RIFT) < cap; k++) {
         spawnSafeArenaFeature(this.arenaFeatures, FEATURE_VOID_RIFT, this.player.x, this.player.y, 400, 780, ARENA_RADIUS, 44, 36, riftHp, this.runRng, 1, 2.5 + k * 0.8);
       }
     }
     if (eff.extraSlipstreams && eff.extraSlipstreams > 0) {
-      for (let k = 0; k < eff.extraSlipstreams; k++) {
+      const cap = getArenaFeatureCap(FEATURE_SLIPSTREAM, this.activeAnomaly, this.challengeMods, this.activeRouteNodeId);
+      for (let k = 0; k < eff.extraSlipstreams && this.arenaFeatures.countByKind(FEATURE_SLIPSTREAM) < cap; k++) {
         spawnSafeArenaFeature(this.arenaFeatures, FEATURE_SLIPSTREAM, this.player.x, this.player.y, 240, 620, ARENA_RADIUS, 58, 54, 0, this.runRng);
       }
     }
@@ -3638,6 +3894,7 @@ export class GameSimulation {
     this.waveKills = 0;
     this.rerolledThisWave = 0;
     this.tacticalSquadTimer = 5.5;
+    this.waveClearMagnetTimer = Math.max(this.waveClearMagnetTimer, 2.2);
     this.activeWaveEncounterEliteMult = this.pendingNextWaveEliteMult;
     this.pendingNextWaveEliteMult = 1.0;
     this.refreshWavePhaseShields();
@@ -4017,7 +4274,14 @@ export class GameSimulation {
 
   private syncVfxContext(isDemo: boolean): void {
     const ctx = this.vfxCtx;
-    ctx.damageMult = this.getGlobalDamageMult() * this.metaBonuses.vfxPowerMult * this.getChainDamageBonus();
+    const vfxLevelScale =
+      1 + Math.max(0, this.level - 1) * 0.11 + Math.max(0, this.wave - 1) * 0.06;
+    ctx.damageMult =
+      this.getGlobalDamageMult() *
+      this.metaBonuses.vfxPowerMult *
+      this.getChainDamageBonus() *
+      vfxLevelScale;
+    ctx.primaryDamage = this.getPrimaryDamage();
     ctx.critChance = this.getCritChance();
     ctx.critMult = this.getCritMult();
     ctx.vfxAmp = (this.metaBonuses.vfxPowerMult + this.getSkillRadiusMult()) * 0.5;
@@ -4093,12 +4357,23 @@ export class GameSimulation {
       return;
     }
 
-    // Boss death slow-mo time dilation (0.24x easing smoothly back to 1.0x over 0.55s)
+    // Boss death slow-mo (0.55s) & Perfect Dash bullet-time slow-mo (0.14s)
     let timeScale = 1.0;
     if (this.bossSlowMoTimer > 0) {
       this.bossSlowMoTimer = Math.max(0, this.bossSlowMoTimer - baseDt);
       const t = 1 - this.bossSlowMoTimer / 0.55;
-      timeScale = 0.24 + 0.76 * (t * t);
+      timeScale = Math.min(timeScale, 0.24 + 0.76 * (t * t));
+    }
+    if (this.perfectDashSlowMoTimer > 0) {
+      this.perfectDashSlowMoTimer = Math.max(0, this.perfectDashSlowMoTimer - baseDt);
+      const t = 1 - this.perfectDashSlowMoTimer / 0.14;
+      timeScale = Math.min(timeScale, 0.28 + 0.72 * (t * t));
+    }
+    if (this.perfectDashFlashTimer > 0) {
+      this.perfectDashFlashTimer = Math.max(0, this.perfectDashFlashTimer - baseDt);
+    }
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - baseDt);
     }
 
     const dt = baseDt * timeScale;
@@ -4393,6 +4668,7 @@ export class GameSimulation {
     isBlade: boolean,
     isCryo: boolean,
     sourceIdx = DMG_SRC_PRIMARY,
+    isBlast = false,
   ): void {
     const e = this.enemies;
     if (idx < 0 || idx >= e.count || e.hp[idx] <= 0) return;
@@ -4402,7 +4678,8 @@ export class GameSimulation {
     const prevHp = e.hp[idx];
     const prevShield = e.shieldHp[idx];
     const vuln = this.vfx.getEnemyVulnMultiplier(idx, eid);
-    const chilled = this.vfx.getEnemyChillIntensity(idx, eid) > 0;
+    const chilled =
+      this.vfx.getEnemyChillIntensity(idx, eid) > 0 || this.vfx.isEnemyFrozen(idx, eid);
     const frostBonus = chilled ? 1 + this.synergyBonuses.vsChilledDmgBonus : 1.0;
 
     // Bipolar Opposite-Phase Break Bonus: +35% damage & 1.8x shield shred against opposite polarity!
@@ -4414,6 +4691,28 @@ export class GameSimulation {
 
     let dmg = rawDmg * vuln * frostBonus * polarityDmgMult;
 
+    // Boss Stagger Break Window: exposed core takes +60% burst damage!
+    if (kind === ENEMY_CORE && this.bossStaggerTimer > 0) {
+      dmg *= 1.6;
+    }
+
+    // Blast 4-tier synergy (`vsArmorShieldDmgBonus` + `blastApplyBurnSec`): applies +30% to BOTH shielded AND unshielded armored/elite/boss targets + 2.5s burn!
+    const isArmoredOrShielded =
+      prevShield > 0 ||
+      e.isElite[idx] !== 0 ||
+      kind === ENEMY_CORE ||
+      kind === ENEMY_HEAVY ||
+      kind === ENEMY_OCTO_HIVE ||
+      kind === ENEMY_AEGIS_PENTAGON ||
+      kind === ENEMY_GRAV_ANCHOR ||
+      kind === ENEMY_NOVA_BEACON;
+    if (isArmoredOrShielded && this.synergyBonuses.vsArmorShieldDmgBonus > 0) {
+      dmg *= 1 + this.synergyBonuses.vsArmorShieldDmgBonus;
+    }
+    if (isBlast && this.synergyBonuses.blastApplyBurnSec > 0) {
+      this.vfx.applyBurn(idx, eid, this.synergyBonuses.blastApplyBurnSec, Math.max(14, dmg * 0.28));
+    }
+
     // Aegis ally shield DR (partially ignored by Barrage 6-tier Overdrive)
     if ((e.flags[idx] & FLAG_AEGIS_SHIELDED) !== 0) {
       const armorIgnore = this.overdriveActive ? this.synergyBonuses.overdriveArmorIgnorePct : 0;
@@ -4423,10 +4722,9 @@ export class GameSimulation {
     // Active Boss Segmented Shield or Fortified Elite Shield (35% DR while shield holds!)
     if (prevShield > 0) {
       const armorIgnore = this.overdriveActive ? this.synergyBonuses.overdriveArmorIgnorePct : 0;
-      const blastShieldBonus = 1 + this.synergyBonuses.vsArmorShieldDmgBonus;
       const cryoBossBonus = isCryo && kind === ENEMY_CORE ? 1 + this.synergyBonuses.bossCryoShieldBonus : 1.0;
       const dr = Math.max(0.65, 0.65 + 0.35 * armorIgnore);
-      const shieldDmg = dmg * dr * blastShieldBonus * cryoBossBonus * polarityShieldMult;
+      const shieldDmg = dmg * dr * cryoBossBonus * polarityShieldMult;
 
       const remShield = prevShield - shieldDmg;
       e.shieldHp[idx] = remShield > 0 ? remShield : 0;
@@ -4443,11 +4741,32 @@ export class GameSimulation {
           this.bossShieldSegments = nextSegs;
           this.triggerShieldBreakFeedback(e.x[idx], e.y[idx], true);
         }
+        // Full Boss shield depletion triggers Boss Stagger Break (+60% damage exposed core window for 3.5s!)
+        if (prevShield > 0 && e.shieldHp[idx] <= 0) {
+          this.triggerBossStaggerBreak(e.x[idx], e.y[idx]);
+        }
       } else if (prevShield > 0 && e.shieldHp[idx] <= 0) {
         this.triggerShieldBreakFeedback(e.x[idx], e.y[idx], false);
       }
     } else {
       e.hp[idx] -= dmg;
+    }
+
+    // Vamp Core Boss/Elite sustain: every 15% HP threshold crossed triggers heal (0.5s ICD)!
+    if (
+      this.mode === 'playing' &&
+      this.build.vampCore > 0 &&
+      !this.curseAgg.disableHealPacks &&
+      this.vampHealCooldown <= 0 &&
+      (kind === ENEMY_CORE || e.isElite[idx] !== 0)
+    ) {
+      const maxHp = Math.max(1, e.maxHp[idx]);
+      const prevBand = Math.floor(prevHp / maxHp / 0.15);
+      const nextBand = Math.floor(Math.max(0, e.hp[idx]) / maxHp / 0.15);
+      if (nextBand < prevBand) {
+        this.vampHealCooldown = 0.5;
+        this.healPlayer(4 + this.build.vampCore * 1.5, false);
+      }
     }
 
     // Record zero-GC 64-slot DPS & kill telemetry
@@ -4491,12 +4810,35 @@ export class GameSimulation {
           this.damageBySource[DMG_SRC_RELIC_EFFECT] += execVal;
           this.totalRunDamage += execVal;
           this.killsBySource[DMG_SRC_RELIC_EFFECT] += 1;
-          this.damageNumbers.spawn(e.x[idx], e.y[idx] - 12, execVal, DMG_NUM_EXECUTE);
+          const isBigExecute = kind === ENEMY_CORE || e.isElite[idx] !== 0 || execVal >= 220;
+          this.damageNumbers.spawn(
+            e.x[idx],
+            e.y[idx] - 12,
+            execVal,
+            isBigExecute ? DMG_NUM_EXECUTE : DMG_NUM_NORMAL,
+          );
         }
         if (this.relicAgg.executeSpreadContagion) {
           this.infectEnemy(idx, 0);
         }
       }
+    }
+
+    // Beam Synergy 6-tier Apex Awakening: primary/refracted hits trigger cross-prism resonance starbursts!
+    if (
+      this.mode === 'playing' &&
+      this.synergyBonuses.tiers.beam >= 3 &&
+      this.beamApexPulseIcd <= 0 &&
+      (sourceIdx === DMG_SRC_PRIMARY || sourceIdx === DMG_SRC_REFRACT_PILLAR)
+    ) {
+      this.beamApexPulseIcd = 0.28;
+      const bx = e.x[idx];
+      const by = e.y[idx];
+      const pulseDmg = Math.max(dmg * 0.65, this.getPrimaryDamage() * 1.15);
+      this.vfx.applyArmorShredVuln(idx, eid, 3.0, 0.22);
+      this.vfx.starbursts.spawn(bx, by, 96, this.simTime * 1.5, 0.28, 0.96, 0.44, 1.0);
+      this.shockwaves.spawn(bx, by, 10, 115, 11, 0.26, 0.96, 0.44, 1.0, 0.94);
+      this.applyCircleDamage(bx, by, 115, pulseDmg, 1.05, 80, false, 0, false, DMG_SRC_REFRACT_PILLAR);
     }
 
     if (isBlade && this.synergyBonuses.bladeHitOverdriveGain > 0 && !this.overdriveActive && this.overdriveCooldownTimer <= 0) {
@@ -4510,6 +4852,25 @@ export class GameSimulation {
         this.damageNumbers.spawn(e.x[idx], e.y[idx] - 4, dmg, DMG_NUM_NORMAL);
       }
     }
+  }
+
+  private triggerBossStaggerBreak(x: number, y: number): void {
+    if (this.mode !== 'playing') return;
+    this.bossStaggerTimer = 3.5;
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+    this.addTrauma(0.62);
+    this.onChroma?.(0.014);
+    (this.audio as unknown as { playBossStagger?: () => void }).playBossStagger?.();
+    this.damageNumbers.spawn(x, y - 34, 60, DMG_NUM_STAGGER);
+    this.shockwaves.spawn(x, y, 22, 290, 22, 0.44, 1.0, 0.84, 0.24, 0.98);
+    this.shockwaves.spawn(x, y, 14, 220, 14, 0.36, 0.24, 0.96, 1.0, 0.95);
+    this.vfx.starbursts.spawn(x, y, 165, 0, 0.42, 1.0, 0.84, 0.24);
+    this.emitSpaceRipple(x, y, 300, 1.05, 0.14, true);
+    this.onBanner?.(
+      '护盾击破 · 核心暴露 3.5 秒（受伤害 +60%！）',
+      '首领移速与攻频大幅骤降 · 抓准窗口按 T 开终极过载灌伤害！',
+      'fusion',
+    );
   }
 
   private triggerShieldBreakFeedback(x: number, y: number, isBoss: boolean): void {
@@ -4595,6 +4956,12 @@ export class GameSimulation {
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 4.5);
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    if (this.perfectDashCooldown > 0) {
+      this.perfectDashCooldown = Math.max(0, this.perfectDashCooldown - dt);
+    }
+    if (this.perfectDashWindowTimer > 0) {
+      this.perfectDashWindowTimer = Math.max(0, this.perfectDashWindowTimer - dt);
+    }
     if (this.tacticalPulseCooldown > 0) {
       this.tacticalPulseCooldown = Math.max(0, this.tacticalPulseCooldown - dt);
     }
@@ -4656,6 +5023,8 @@ export class GameSimulation {
     if (this.dashBufferTimer > 0 && p.dashCooldown <= 0 && p.dashTimer <= 0) {
       this.dashBufferTimer = 0;
       p.dashTimer = 0.22;
+      this.perfectDashWindowTimer = 0.26;
+      this.perfectDashTriggeredThisDash = false;
       p.invulnTimer = Math.max(p.invulnTimer, 0.32 + this.relicAgg.dashInvulnBonusSec);
       const isAuroraOverdrive = this.overdriveActive && this.selectedHullId === 'auroraX';
       p.dashCooldown = isAuroraOverdrive ? 0.35 : p.dashMaxCooldown;
@@ -4666,6 +5035,9 @@ export class GameSimulation {
         p.dashDirX = Math.cos(p.angle);
         p.dashDirY = Math.sin(p.angle);
       }
+
+      // Check Perfect Dash BEFORE departure shockwave clears nearby bullets!
+      this.tryTriggerPerfectDash(p.x, p.y);
 
       // Aurora-X Hull: dashing immediately reloads primary shotgun volley!
       if (this.selectedHullId === 'auroraX') {
@@ -4768,6 +5140,9 @@ export class GameSimulation {
       const dashSpeed = 980 * this.metaBonuses.moveSpeedMult;
       p.vx = p.dashDirX * dashSpeed;
       p.vy = p.dashDirY * dashSpeed;
+      // Check Perfect Dash along dash trajectory BEFORE clearing enemy bullets!
+      this.tryTriggerPerfectDash(p.x, p.y);
+      this.tryTriggerPerfectDash(p.x + p.vx * dt, p.y + p.vy * dt);
       if (this.activeHullDef.stats.dashReflectBullets) {
         this.reflectEnemyBulletsInRadius(p.x, p.y, 145);
       } else {
@@ -4813,6 +5188,10 @@ export class GameSimulation {
         }
       }
     } else {
+      // Allow late golden-window Perfect Dash check during the remaining 0.04s grace after dashTimer ends
+      if (this.perfectDashWindowTimer > 0) {
+        this.tryTriggerPerfectDash(p.x, p.y);
+      }
       const targetVx = mx * baseSpeed;
       const targetVy = my * baseSpeed;
       const accel = Math.min(1, dt * 13);
@@ -5084,7 +5463,116 @@ export class GameSimulation {
     return fallbackAngle + Math.sign(diff) * maxStep;
   }
 
+  private tryTriggerPerfectDash(px: number, py: number): boolean {
+    if (
+      this.mode !== 'playing' ||
+      this.perfectDashTriggeredThisDash ||
+      this.perfectDashCooldown > 0
+    ) {
+      return false;
+    }
+
+    // 1. Check hostile enemy projectiles within 52px of the dash path
+    const eb = this.enemyBullets;
+    for (let i = 0; i < eb.count; i++) {
+      if (eb.reflected[i] !== 0) continue;
+      const dx = eb.x[i] - px;
+      const dy = eb.y[i] - py;
+      const reach = 52 + eb.radius[i];
+      if (dx * dx + dy * dy <= reach * reach) {
+        this.triggerPerfectDash(px, py);
+        return true;
+      }
+    }
+
+    // 2. Check close-skimming an active/attacking Elite or Boss via SpatialHashGrid (zero GC)
+    const searchR = 132;
+    const minCx = this.grid.cellX(px - searchR);
+    const maxCx = this.grid.cellX(px + searchR);
+    const minCy = this.grid.cellY(py - searchR);
+    const maxCy = this.grid.cellY(py + searchR);
+    const head = this.grid.head;
+    const next = this.grid.next;
+    const e = this.enemies;
+
+    for (let gy = minCy; gy <= maxCy; gy++) {
+      const row = gy << GRID_SHIFT;
+      for (let gx = minCx; gx <= maxCx; gx++) {
+        let idx = head[row | gx];
+        while (idx !== -1) {
+          if (e.hp[idx] > 0 && (e.isElite[idx] !== 0 || e.kind[idx] === ENEMY_CORE)) {
+            const dx = e.x[idx] - px;
+            const dy = e.y[idx] - py;
+            const reach = 52 + e.size[idx] * 0.62;
+            if (dx * dx + dy * dy <= reach * reach) {
+              this.triggerPerfectDash(px, py);
+              return true;
+            }
+          }
+          idx = next[idx];
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private triggerPerfectDash(px: number, py: number): void {
+    this.perfectDashTriggeredThisDash = true;
+    this.perfectDashCooldown = 1.6;
+    this.perfectDashSlowMoTimer = 0.14;
+    this.perfectDashFlashTimer = 0.35;
+    this.onChroma?.(0.01);
+    this.addTrauma(0.32);
+
+    // Refund 50% dash cooldown + grant +12 Overdrive energy
+    this.player.dashCooldown = Math.max(
+      0,
+      this.player.dashCooldown - this.player.dashMaxCooldown * 0.5,
+    );
+    if (!this.overdriveActive && this.overdriveCooldownTimer <= 0) {
+      this.overdriveCharge = Math.min(100, this.overdriveCharge + 12);
+    }
+
+    // 240px cyan-gold counter shockwave clearing bullets & blasting enemies
+    const counterRad = 240;
+    this.enemyBullets.clearRadius(px, py, counterRad);
+    const counterDmg =
+      (this.getPrimaryDamage() * 2.25 + 48 + this.level * 6) * this.getChainDamageBonus();
+    this.carveShockwave(px, py, counterRad, counterDmg, 640, true, DMG_SRC_TACTICAL_PULSE);
+    this.shockwaves.spawn(px, py, 16, counterRad, 18, 0.36, 0.18, 0.96, 0.92, 0.98);
+    this.shockwaves.spawn(px, py, 10, counterRad * 0.8, 12, 0.3, 1.0, 0.84, 0.32, 0.94);
+    this.vfx.starbursts.spawn(px, py, 114, this.player.angle, 0.28, 0.22, 0.96, 0.94);
+    this.emitSpaceRipple(px, py, counterRad, 0.84, 0.52, true);
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * TWO_PI + Math.random() * 0.3;
+      const spd = 230 + Math.random() * 240;
+      const gold = (k & 1) === 1;
+      this.particles.spawn(
+        px,
+        py,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd,
+        a,
+        0,
+        5.8,
+        0.32,
+        gold ? 1.0 : 0.2,
+        gold ? 0.84 : 0.96,
+        gold ? 0.32 : 0.92,
+        0.98,
+        PARTICLE_SPARK,
+      );
+    }
+
+    this.damageNumbers.spawn(px, py - 24, 0, DMG_NUM_PERFECT_DASH);
+    (this.audio as unknown as { playPerfectDash?: () => void }).playPerfectDash?.();
+  }
+
   private updateTimers(dt: number, isDemo: boolean): void {
+    if (this.bossStaggerTimer > 0) this.bossStaggerTimer = Math.max(0, this.bossStaggerTimer - dt);
+    if (this.bladeParryLanceIcd > 0) this.bladeParryLanceIcd = Math.max(0, this.bladeParryLanceIcd - dt);
+    if (this.beamApexPulseIcd > 0) this.beamApexPulseIcd = Math.max(0, this.beamApexPulseIcd - dt);
     if (this.vampHealCooldown > 0) this.vampHealCooldown = Math.max(0, this.vampHealCooldown - dt);
     if (this.overdriveCooldownTimer > 0) this.overdriveCooldownTimer = Math.max(0, this.overdriveCooldownTimer - dt);
     if (this.grazeFlashTimer > 0) this.grazeFlashTimer = Math.max(0, this.grazeFlashTimer - dt);
@@ -5304,6 +5792,18 @@ export class GameSimulation {
       }
     }
 
+    // Survival Synergy 6-tier Apex Awakening: periodic 260px emerald aegis backlash pulse while shielded!
+    if (
+      this.synergyBonuses.tiers.survival >= 3 &&
+      (this.phaseShieldLayers > 0 || this.tempShield > 0)
+    ) {
+      this.survivalApexPulseTimer -= dt;
+      if (this.survivalApexPulseTimer <= 0) {
+        this.survivalApexPulseTimer = 4.5;
+        this.triggerSurvivalApexPulse(this.player.x, this.player.y, true);
+      }
+    }
+
     // Anomaly: Treasure Crystal 22s escape timer
     if (this.treasureCrystalId > 0 && this.treasureCrystalTimer > 0) {
       this.treasureCrystalTimer -= dt;
@@ -5392,6 +5892,8 @@ export class GameSimulation {
             this.waveKills = 0;
           } else {
             this.audio.playWaveClear();
+            this.waveClearMagnetTimer = Math.max(this.waveClearMagnetTimer, 2.2);
+            this.awardAetherDust(20 + this.wave * 3, this.player.x, this.player.y);
             this.grantActiveRouteClearRewards();
             this.pendingPostBossShop =
               modeRules.shopEveryNWaves > 0 && this.wave % modeRules.shopEveryNWaves === 0;
@@ -6013,6 +6515,7 @@ export class GameSimulation {
     if (idx >= 0) {
       this.activeCoreIndex = idx;
       this.activeBossDef = bossDef;
+      this.bossStaggerTimer = 0;
       this.bossShieldSegments = segs;
       this.bossShieldPerSegment = totalShieldHp / segs;
       this.bossPhaseIdx = 0;
@@ -6370,9 +6873,16 @@ export class GameSimulation {
       p.bladeAngle += rotSpeed * dt;
 
       const bladeHitR = (28 + innerCount * 1.5) * this.getSkillRadiusMult() * reaperBladeMult;
+      const bladeLevelScale = 1 + Math.max(0, this.level - 1) * 0.06;
       const bladeDmg =
-        (34 + innerCount * 15) * this.getGlobalDamageMult() * this.getChainDamageBonus() * dt * 11;
+        (34 + innerCount * 15) *
+        bladeLevelScale *
+        this.getGlobalDamageMult() *
+        this.getChainDamageBonus() *
+        dt *
+        5.2;
 
+      const bladeParryActive = !isDemo && this.synergyBonuses.tiers.blade >= 3 && this.enemyBullets.count > 0;
       for (let b = 0; b < innerCount; b++) {
         const a = p.bladeAngle + (b / innerCount) * TWO_PI;
         const bx = p.x + Math.cos(a) * orbitR;
@@ -6380,6 +6890,9 @@ export class GameSimulation {
         this.bladeX[b] = bx;
         this.bladeY[b] = by;
         this.applyCircleDamage(bx, by, bladeHitR, bladeDmg, 1.0, 220, false, 0, true, DMG_SRC_BLADES);
+        if (bladeParryActive) {
+          this.tryBladeParryCounterSword(bx, by, bladeHitR + 10);
+        }
       }
 
       if (outerCount > 0) {
@@ -6394,13 +6907,69 @@ export class GameSimulation {
             this.bladeY[slot] = by;
           }
           this.applyCircleDamage(bx, by, bladeHitR * 1.12, bladeDmg * 0.9, 1.0, 240, false, 0, true, DMG_SRC_BLADES);
+          if (bladeParryActive) {
+            this.tryBladeParryCounterSword(bx, by, bladeHitR * 1.12 + 10);
+          }
         }
+      }
+    }
+  }
+
+  /**
+   * Blade Synergy 6-tier Apex Awakening: spinning blades slice hostile projectiles and launch
+   * a high-damage homing counter-blade toward the nearest threat!
+   */
+  private tryBladeParryCounterSword(bx: number, by: number, reach: number): void {
+    const eb = this.enemyBullets;
+    if (eb.count === 0) return;
+    let sliced = 0;
+    for (let i = eb.count - 1; i >= 0; i--) {
+      if (eb.reflected[i] !== 0) continue;
+      const dx = eb.x[i] - bx;
+      const dy = eb.y[i] - by;
+      const r = reach + eb.radius[i];
+      if (dx * dx + dy * dy <= r * r) {
+        const sx = eb.x[i];
+        const sy = eb.y[i];
+        eb.swapRemove(i);
+        sliced++;
+        if (this.bladeParryLanceIcd <= 0) {
+          this.bladeParryLanceIcd = 0.14;
+          const tIdx = this.findHighPriorityEnemy(sx, sy, 620);
+          const ang =
+            tIdx >= 0
+              ? Math.atan2(this.enemies.y[tIdx] - sy, this.enemies.x[tIdx] - sx)
+              : Math.atan2(sy - this.player.y, sx - this.player.x);
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const swordDmg = this.getPrimaryDamage() * 2.15;
+          this.bullets.spawn(
+            sx,
+            sy,
+            ca * 1140,
+            sa * 1140,
+            ang,
+            56,
+            18,
+            swordDmg,
+            1.4,
+            0.92,
+            4,
+            BULLET_PIERCE,
+            WEAPON_BLADE_WAVE,
+            BULLET_FLAG_HOMING | BULLET_FLAG_REFRACTED,
+          );
+          this.shockwaves.spawn(sx, sy, 6, 56, 8, 0.2, 0.24, 0.98, 0.76, 0.95);
+          this.particles.spawn(sx, sy, ca * 220, sa * 220, ang, 0, 5.4, 0.22, 1.0, 0.44, 0.78, 0.98, PARTICLE_SPARK);
+        }
+        if (sliced >= 2) break;
       }
     }
   }
 
   private fireVolley(isDemo: boolean, isBonusOverloadSalvo: boolean): void {
     const p = this.player;
+    this.muzzleFlashTimer = 0.065;
     const hull = this.activeHullDef;
     const mod = this.activeWeaponModDef.stats;
     const archetype = hull.weaponArchetype;
@@ -6411,10 +6980,10 @@ export class GameSimulation {
       (this.activeAnomaly ? this.activeAnomaly.effects.splitProjectileBonus : 0) +
       (this.overdriveActive && this.synergyBonuses.overdriveGuaranteedSplit ? 1 : 0);
 
-    let count = 1 + this.build.multishot * 2 + extraSplit + (isBonusOverloadSalvo ? 2 : 0);
-    let spreadStep = count > 1 ? Math.min(0.14, 0.42 / count) : 0;
+    let count = 1 + this.build.multishot + extraSplit + (isBonusOverloadSalvo ? 2 : 0);
+    let spreadStep = count > 1 ? Math.min(0.115, 0.34 / count) : 0;
     let speed =
-      (1080 + this.build.fireRate * 90 + this.build.pierce * 45) *
+      (1080 + this.build.fireRate * 85 + this.build.pierce * 45) *
       mod.bulletSpeedMult *
       (1 + this.synergyBonuses.bulletSpeedBonus) *
       (this.manualAimActiveNow ? 1 + this.relicAgg.manualAimBulletSpeedBonus : 1.0) *
@@ -6695,6 +7264,39 @@ export class GameSimulation {
       }
     }
 
+    // Barrage Synergy 6-tier Apex Awakening: during Overdrive (or every 5th salvo), wing emitters unleash 4 homing prism bolts!
+    if (!isDemo && !isBonusOverloadSalvo && this.synergyBonuses.tiers.barrage >= 3) {
+      this.barrageApexSalvoCounter++;
+      if (this.overdriveActive || this.barrageApexSalvoCounter >= 5) {
+        this.barrageApexSalvoCounter = 0;
+        const wingDmg = baseDmg * 0.82;
+        const wingSpd = Math.max(1140, speed * 1.08);
+        for (let w = 0; w < 4; w++) {
+          const side = w < 2 ? -1 : 1;
+          const rank = (w & 1) === 0 ? 1 : 2;
+          const wa = p.angle + side * (0.24 + rank * 0.16);
+          const ca = Math.cos(wa);
+          const sa = Math.sin(wa);
+          this.bullets.spawn(
+            p.x + fwdCos * 18 + perpX * side * (16 + rank * 7),
+            p.y + fwdSin * 18 + perpY * side * (16 + rank * 7),
+            ca * wingSpd,
+            sa * wingSpd,
+            wa,
+            52,
+            9.5,
+            wingDmg,
+            coreBonus,
+            0.82,
+            Math.max(2, pierceCount),
+            BULLET_PIERCE,
+            WEAPON_REFRACT_BEAM,
+            BULLET_FLAG_HOMING | BULLET_FLAG_REFRACTED | BULLET_FLAG_EVO_CHILD,
+          );
+        }
+      }
+    }
+
     if (!isDemo) {
       this.audio.playShot(isHeavyBeam, p.x);
     }
@@ -6835,7 +7437,8 @@ export class GameSimulation {
                   const isCrit = Math.random() < critRollChance;
                   let dmg = isArmored ? b.damage[i] * b.coreBonus[i] : b.damage[i];
                   if (isCrit) {
-                    dmg *= this.vfxCtx.critMult;
+                    const sevenRayBonus = this.build.fusionSevenRaySever > 0 ? 0.45 : 0;
+                    dmg *= this.vfxCtx.critMult + sevenRayBonus;
                     b.flags[i] |= BULLET_FLAG_CRIT;
                   }
 
@@ -6898,8 +7501,18 @@ export class GameSimulation {
                     wKind === WEAPON_BLADE_WAVE,
                     false,
                     bulletSrcIdx,
+                    wKind === WEAPON_CANNON,
                   );
                   b.lastHitId[i] = eid[e];
+
+                  // Contagion primary bullet infection roll (0.25 + lv * 0.07)
+                  if (
+                    this.build.contagion > 0 &&
+                    (this.enemies.flags[e] & FLAG_INFECTED) === 0 &&
+                    Math.random() < 0.25 + this.build.contagion * 0.07
+                  ) {
+                    this.infectEnemy(e, 0);
+                  }
 
                   // Tactile hit micro-knockback (+ Bastion-M Fortress Deployed strong knockback + Evolution 3 `evo_heavy_shatter`!)
                   if (ekind[e] !== ENEMY_CORE) {
@@ -6986,7 +7599,13 @@ export class GameSimulation {
                       this.damageBySource[DMG_SRC_WEAPON_EVO] += execHp;
                       this.totalRunDamage += execHp;
                       this.killsBySource[DMG_SRC_WEAPON_EVO] += 1;
-                      this.damageNumbers.spawn(ex[e], ey[e] - 12, execHp, DMG_NUM_EXECUTE);
+                      const isBigExec = this.enemies.isElite[e] !== 0 || execHp >= 220;
+                      this.damageNumbers.spawn(
+                        ex[e],
+                        ey[e] - 12,
+                        execHp,
+                        isBigExec ? DMG_NUM_EXECUTE : DMG_NUM_NORMAL,
+                      );
                     }
                     const blastR = evo.executeBlastRadiusPx || 95;
                     const blastD = b.damage[i] * (evo.executeBlastDamageMult || 1.35);
@@ -7202,6 +7821,7 @@ export class GameSimulation {
     contagionGen = 0,
     isBlade = false,
     sourceIdx = DMG_SRC_PRIMARY,
+    excludeIdx = -1,
   ): void {
     const r2 = radius * radius;
     const minX = this.grid.cellX(cxWorld - radius);
@@ -7226,7 +7846,7 @@ export class GameSimulation {
       for (let gx = minX; gx <= maxX; gx++) {
         let e = head[row | gx];
         while (e !== -1) {
-          if (ehp[e] > 0) {
+          if (e !== excludeIdx && ehp[e] > 0) {
             const dx = ex[e] - cxWorld;
             const dy = ey[e] - cyWorld;
             const pad = esize[e] * 0.55;
@@ -7280,10 +7900,13 @@ export class GameSimulation {
     const e = this.enemies;
     if ((e.flags[idx] & FLAG_INFECTED) !== 0) return;
     e.flags[idx] |= FLAG_INFECTED;
-    e.infectedTimer[idx] = 0.15 + Math.random() * 0.15;
+    e.infectedTimer[idx] = 0.28 + Math.random() * 0.14;
     e.infectedGen[idx] = generation;
+    const vfxLevelScale =
+      1 + Math.max(0, this.level - 1) * 0.11 + Math.max(0, this.wave - 1) * 0.06;
     const baseBlast =
-      (26 + this.build.contagion * 16 + this.level * 2.2) *
+      (20 + this.build.contagion * 10) *
+      vfxLevelScale *
       this.getGlobalDamageMult() *
       this.metaBonuses.vfxPowerMult *
       this.getChainDamageBonus();
@@ -7324,10 +7947,14 @@ export class GameSimulation {
       }
       const gen = e.infectedGen[idx];
 
-      this.applyDamageToEnemy(idx, dmg * (e.kind[idx] === ENEMY_CORE ? 1.4 : 1.15), false, false, false, false, DMG_SRC_CONTAGION);
-      e.flags[idx] &= ~FLAG_INFECTED;
+      this.applyDamageToEnemy(idx, dmg * (e.kind[idx] === ENEMY_CORE ? 1.35 : 1.15), false, false, false, false, DMG_SRC_CONTAGION);
+      // Clear FLAG_INFECTED only on survivors so enemies killed by contagion still propagate in Stage 8!
+      if (e.hp[idx] > 0) {
+        e.flags[idx] &= ~FLAG_INFECTED;
+      }
 
-      this.applyCircleDamage(dx0, dy0, blastR, dmg, 0.9, 260, false, gen, false, DMG_SRC_CONTAGION);
+      // Exclude self `idx` so detonating host never double-dips 2.15x damage!
+      this.applyCircleDamage(dx0, dy0, blastR, dmg, 0.9, 260, false, gen, false, DMG_SRC_CONTAGION, idx);
       this.vfx.onContagionDetonate(dx0, dy0, this.vfxCtx);
 
       if (q < 18) {
@@ -7356,9 +7983,11 @@ export class GameSimulation {
     const py = this.player.y;
     const visibleRangeSq = 660 * 660;
 
-    let spreadBudget = isDemo ? 14 : this.build.contagion === 1 ? 22 : 34;
+    let spreadBudget = isDemo ? 10 : Math.min(28, 12 + this.build.contagion * 2);
     for (let i = 0; i < n && spreadBudget > 0; i++) {
       if (e.hp[i] > 0) continue;
+      // Only enemies that actually carried FLAG_INFECTED propagate contagion on death!
+      if ((e.flags[i] & FLAG_INFECTED) === 0) continue;
       const prevGen = e.infectedGen[i];
       if (prevGen >= maxGen) continue;
 
@@ -7401,35 +8030,80 @@ export class GameSimulation {
    * Frost 6-tier explosions & Blade 6-tier wave slashes from freshly killed enemies!
    */
   private triggerOnDeathSynergiesFromDead(): void {
+    const frostApex = this.synergyBonuses.tiers.frost >= 3;
     const needCryo =
-      this.relicAgg.frostKillShatterHpPct > 0 || this.synergyBonuses.tiers.frost >= 3;
+      this.relicAgg.frostKillShatterHpPct > 0 ||
+      frostApex ||
+      this.build.fusionCryoSingularity > 0;
     const needBladeWave = this.synergyBonuses.bladeKillWaveSlash;
     if (!needCryo && !needBladeWave) return;
 
     const e = this.enemies;
     const n = e.count;
     let bladeWavesSpawned = 0;
+    let frostNovasSpawned = 0;
+    const maxBladeWaves = this.synergyBonuses.tiers.blade >= 3 ? 4 : 2;
 
     for (let i = 0; i < n; i++) {
       if (e.hp[i] > 0) continue;
       if (needCryo) {
+        const wasFrozenOrChilled =
+          frostApex &&
+          frostNovasSpawned < 4 &&
+          (this.vfx.isEnemyFrozen(i, e.id[i]) || this.vfx.getEnemyChillIntensity(i, e.id[i]) > 0);
         this.vfx.onEnemyKilled(i, e.id[i], e.x[i], e.y[i], e.maxHp[i], this.vfxCtx);
+        // Frost 6-tier Apex Awakening: chilled/frozen enemy deaths chain-shatter into 145px cryo novas!
+        if (wasFrozenOrChilled) {
+          frostNovasSpawned++;
+          const fx = e.x[i];
+          const fy = e.y[i];
+          const novaR = 145;
+          const shatterDmg = Math.max(this.getPrimaryDamage() * 1.4, e.maxHp[i] * 0.32);
+          this.shockwaves.spawn(fx, fy, 10, novaR, 12, 0.3, 0.42, 0.94, 1.0, 0.96);
+          this.vfx.starbursts.spawn(fx, fy, 86, i * 0.7, 0.26, 0.42, 0.94, 1.0);
+          const minCx = this.grid.cellX(fx - novaR);
+          const maxCx = this.grid.cellX(fx + novaR);
+          const minCy = this.grid.cellY(fy - novaR);
+          const maxCy = this.grid.cellY(fy + novaR);
+          const head = this.grid.head;
+          const next = this.grid.next;
+          const r2 = novaR * novaR;
+          for (let gy = minCy; gy <= maxCy; gy++) {
+            const row = gy << GRID_SHIFT;
+            for (let gx = minCx; gx <= maxCx; gx++) {
+              let j = head[row | gx];
+              while (j !== -1) {
+                if (j !== i && e.hp[j] > 0) {
+                  const dx = e.x[j] - fx;
+                  const dy = e.y[j] - fy;
+                  if (dx * dx + dy * dy <= r2) {
+                    this.applyDamageToEnemy(j, shatterDmg, false, false, false, true, DMG_SRC_PRIMARY, true);
+                    if (e.hp[j] > 0 && e.kind[j] !== ENEMY_CORE) {
+                      this.vfx.applyFreeze(j, e.id[j], 1.1);
+                    }
+                  }
+                }
+                j = next[j];
+              }
+            }
+          }
+        }
       }
-      if (needBladeWave && bladeWavesSpawned < 2) {
+      if (needBladeWave && bladeWavesSpawned < maxBladeWaves) {
         const dx = e.x[i] - this.player.x;
         const dy = e.y[i] - this.player.y;
-        if (dx * dx + dy * dy <= 240 * 240) {
+        if (dx * dx + dy * dy <= 280 * 280) {
           bladeWavesSpawned++;
           const ang = Math.atan2(dy, dx);
           this.vfx.crescents.spawn(
             e.x[i],
             e.y[i],
             ang,
-            520,
-            82,
-            1.15,
-            0.28,
-            this.getPrimaryDamage() * 0.9,
+            560,
+            94,
+            1.28,
+            0.32,
+            this.getPrimaryDamage() * 1.45,
             0.18,
             0.95,
             0.72,
@@ -7449,6 +8123,9 @@ export class GameSimulation {
     let coreShattered = false;
     let coreX = 0;
     let coreY = 0;
+    let blastApexTriggered = false;
+    let blastApexX = 0;
+    let blastApexY = 0;
     let particleBudget = 96;
     const isReaper = this.selectedHullId === 'reaperV';
     const reaperShieldGain = this.activeHullDef.stats.executeShieldGain;
@@ -7502,8 +8179,13 @@ export class GameSimulation {
         this.runElitesKilled += 1;
         this.advanceContractProgress('elite_kills', 1);
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.018);
-        const bountyMult = affix === ELITE_AFFIX_BOUNTY ? 2.5 : 1.0;
-        this.awardAetherDust(Math.round((12 + this.wave * 2) * bountyMult), x, y);
+        const bountyMult = affix === ELITE_AFFIX_BOUNTY ? 1.65 : 1.0;
+        this.awardAetherDust(Math.round((6 + Math.floor(this.wave * 0.8)) * bountyMult), x, y);
+        if (this.synergyBonuses.tiers.blast >= 3) {
+          blastApexTriggered = true;
+          blastApexX = x;
+          blastApexY = y;
+        }
         const xpOrbs = affix === ELITE_AFFIX_BOUNTY ? 5 : 3;
         for (let o = 0; o < xpOrbs; o++) {
           const oa = (o / xpOrbs) * TWO_PI + Math.random() * 0.4;
@@ -7555,7 +8237,7 @@ export class GameSimulation {
             const xpBurstMult = this.activeAnomaly?.effects.crystalXpBurstMult || 1.6;
             const rewardShards = Math.round(baseReward * this.challengeMods.anomalyRewardMult);
             this.bonusRunShards += rewardShards;
-            this.awardAetherDust(35 + this.wave * 5, x, y);
+            this.awardAetherDust(28 + this.wave * 4, x, y);
             for (let b = 0; b < 12; b++) {
               const ba = (b / 12) * TWO_PI + Math.random() * 0.3;
               this.pickups.spawn(x, y, Math.cos(ba) * 135, Math.sin(ba) * 135, Math.round(28 * xpBurstMult), 1);
@@ -7568,7 +8250,7 @@ export class GameSimulation {
               const ba = (b / 3) * TWO_PI + Math.random() * 0.4;
               this.pickups.spawn(x, y, Math.cos(ba) * 95, Math.sin(ba) * 95, 24, 1);
             }
-            this.awardAetherDust(8, x, y);
+            if (Math.random() < 0.28) this.awardAetherDust(3 + (this.wave >= 6 ? 1 : 0), x, y);
             this.vfx.starbursts.spawn(x, y, 88, 0, 0.34, 1.0, 0.92, 0.34);
             this.shockwaves.spawn(x, y, 12, 130, 10, 0.28, 1.0, 0.88, 0.32, 0.94);
           }
@@ -7576,7 +8258,7 @@ export class GameSimulation {
           bonusOverdrive += kind === ENEMY_OCTO_HIVE ? 4.2 : 3.2;
           if (!isDemo) {
             this.audio.playShieldCrack(x);
-            if (Math.random() < 0.32) this.awardAetherDust(5 + Math.floor(this.wave * 0.5), x, y);
+            if (Math.random() < 0.08) this.awardAetherDust(3 + (this.wave >= 6 ? 1 : 0), x, y);
           }
           const hb = ENEMY_BEHAVIOR_CONFIG.hexBastion;
           const hCol =
@@ -7648,8 +8330,8 @@ export class GameSimulation {
         } else if (kind === ENEMY_HEAVY || kind === ENEMY_OCTO_HIVE || kind === ENEMY_AEGIS_PENTAGON || kind === ENEMY_GRAV_ANCHOR) {
           const a = Math.random() * TWO_PI;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, kind === ENEMY_OCTO_HIVE || kind === ENEMY_GRAV_ANCHOR ? 28 : 22, 1);
-          const healChance = this.player.hp < this.player.maxHp * 0.7 ? 0.32 : 0.18;
-          if (!this.curseAgg.disableHealPacks && Math.random() < healChance) {
+          const healChance = this.player.hp < this.player.maxHp * 0.6 ? 0.32 : 0.16;
+          if (this.canDropMedkit(healChance)) {
             const ha = a + Math.PI * 0.75;
             this.pickups.spawn(x, y, Math.cos(ha) * 70, Math.sin(ha) * 70, 10, 2);
           }
@@ -7663,16 +8345,16 @@ export class GameSimulation {
         ) {
           const a = Math.random() * TWO_PI;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 16, 1);
-          const healChance = this.player.hp < this.player.maxHp * 0.65 ? 0.18 : 0.09;
-          if (!this.curseAgg.disableHealPacks && Math.random() < healChance) {
+          const healChance = this.player.hp < this.player.maxHp * 0.6 ? 0.18 : 0.08;
+          if (this.canDropMedkit(healChance)) {
             const ha = a + Math.PI * 0.75;
             this.pickups.spawn(x, y, Math.cos(ha) * 65, Math.sin(ha) * 65, 8, 2);
           }
         } else if (kind === ENEMY_SPLITTER) {
           const a = Math.random() * TWO_PI;
           this.pickups.spawn(x, y, Math.cos(a) * 55, Math.sin(a) * 55, 14, 1);
-          const healChance = this.player.hp < this.player.maxHp * 0.65 ? 0.18 : 0.09;
-          if (!this.curseAgg.disableHealPacks && Math.random() < healChance) {
+          const healChance = this.player.hp < this.player.maxHp * 0.6 ? 0.18 : 0.08;
+          if (this.canDropMedkit(healChance)) {
             const ha = a + Math.PI * 0.75;
             this.pickups.spawn(x, y, Math.cos(ha) * 65, Math.sin(ha) * 65, 8, 2);
           }
@@ -7725,29 +8407,60 @@ export class GameSimulation {
           }
         }
 
-        // Lightning Synergy 6-tier: every 15 chain kills drops a Skybolt onto a visible nearby enemy!
+        // Lightning Synergy 6-tier Apex Awakening: high-combo rapid Skybolt barrage (every 10 chain, double bolts at 100+ chain!)
         if (this.synergyBonuses.chain15Skybolt && this.enemies.count > 0) {
           this.chainSkyboltAccum += chainGain;
-          if (this.chainSkyboltAccum >= 15) {
-            this.chainSkyboltAccum %= 15;
-            const tIdx = this.findHighPriorityEnemy(this.player.x, this.player.y, 580);
-            if (tIdx >= 0 && this.enemies.hp[tIdx] > 0) {
-              this.vfx.triggerSkybolt(
-                this.enemies.x[tIdx],
-                this.enemies.y[tIdx],
-                (64 + this.level * 10) * this.getGlobalDamageMult(),
-                this.vfxCtx,
+          const threshold = this.synergyBonuses.tiers.lightning >= 3 ? 10 : 15;
+          if (this.chainSkyboltAccum >= threshold) {
+            this.chainSkyboltAccum %= threshold;
+            const bolts = this.synergyBonuses.tiers.lightning >= 3 && this.chainCount >= 100 ? 2 : 1;
+            const skyDmg = (72 + this.level * 12) * this.getGlobalDamageMult();
+            for (let sb = 0; sb < bolts; sb++) {
+              const tIdx = this.findNearestLiveEnemyLinear(
+                this.player.x + (sb === 1 ? (Math.random() - 0.5) * 260 : 0),
+                this.player.y + (sb === 1 ? (Math.random() - 0.5) * 260 : 0),
+                620,
               );
+              if (tIdx >= 0 && this.enemies.hp[tIdx] > 0) {
+                const tx = this.enemies.x[tIdx];
+                const ty = this.enemies.y[tIdx];
+                this.vfx.triggerSkybolt(tx, ty, skyDmg, this.vfxCtx);
+                this.vfx.starbursts.spawn(tx, ty, 98, sb * 0.8, 0.28, 0.24, 0.9, 1.0);
+                this.shockwaves.spawn(tx, ty, 12, 130, 12, 0.28, 0.34, 0.86, 1.0, 0.94);
+                this.infectEnemy(tIdx, 0);
+              }
             }
+          }
+        }
+
+        // Blast Synergy 6-tier Apex Awakening: Elite kills or every 8 kills detonate a 240px Solar Collapse Nova!
+        if (this.synergyBonuses.tiers.blast >= 3) {
+          this.blastApexKillAccum += killsThisFrame;
+          if (blastApexTriggered || this.blastApexKillAccum >= 8) {
+            this.blastApexKillAccum = 0;
+            const nx = blastApexTriggered ? blastApexX : this.player.x + Math.cos(this.player.angle) * 180;
+            const ny = blastApexTriggered ? blastApexY : this.player.y + Math.sin(this.player.angle) * 180;
+            this.enemyBullets.clearRadius(nx, ny, 200);
+            this.carveLinearRadius(
+              nx,
+              ny,
+              240,
+              (this.getPrimaryDamage() * 2.4 + 45 + this.level * 6) * this.getChainDamageBonus(),
+              560,
+              true,
+            );
+            this.shockwaves.spawn(nx, ny, 16, 240, 18, 0.38, 1.0, 0.56, 0.16, 0.96);
+            this.shockwaves.spawn(nx, ny, 10, 175, 12, 0.3, 1.0, 0.86, 0.28, 0.94);
+            this.vfx.starbursts.spawn(nx, ny, 128, this.simTime, 0.32, 1.0, 0.54, 0.18);
           }
         }
 
         if (this.build.vampCore > 0 && !this.curseAgg.disableHealPacks) {
           this.vampKillAccum += killsThisFrame;
-          if (this.vampKillAccum >= 28 && this.vampHealCooldown <= 0) {
-            this.vampKillAccum -= 28;
-            this.vampHealCooldown = 1.0;
-            this.healPlayer(3 + this.build.vampCore, false);
+          if (this.vampKillAccum >= 20 && this.vampHealCooldown <= 0) {
+            this.vampKillAccum -= 20;
+            this.vampHealCooldown = 0.5;
+            this.healPlayer(4 + this.build.vampCore * 1.5, false);
           }
         }
 
@@ -7757,8 +8470,8 @@ export class GameSimulation {
           const cappedKills = Math.min(killsThisFrame, 10);
           const chargeRate =
             (0.28 + this.build.chainAmp * 0.05) *
-            Math.pow(1.14, this.build.overdrive) *
-            (1 + this.build.infOverdrive * 0.12) *
+            (1 + this.build.overdrive * 0.18) *
+            (1 + this.build.infOverdrive * 0.15) *
             anomalyOdMult;
           this.overdriveCharge = Math.min(
             100,
@@ -7771,6 +8484,43 @@ export class GameSimulation {
     if (coreShattered && !isDemo) {
       this.handleCoreShattered(coreX, coreY);
     }
+  }
+
+  private canDropMedkit(baseChance: number): boolean {
+    if (this.curseAgg.disableHealPacks) return false;
+    const groundCount = this.pickups.countMedkits();
+    if (groundCount >= 6) return false;
+    const hpRatio = this.player.hp / Math.max(1, this.player.maxHp);
+    if (hpRatio >= 0.92) {
+      if (groundCount >= 3) return false;
+      return Math.random() < baseChance * 0.2;
+    }
+    if (hpRatio < 0.6) {
+      return Math.random() < baseChance;
+    }
+    if (groundCount >= 5) return false;
+    return Math.random() < baseChance * 0.65;
+  }
+
+  private findNearestLiveEnemyLinear(px: number, py: number, maxDist: number): number {
+    const e = this.enemies;
+    const maxSq = maxDist * maxDist;
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < e.count; i++) {
+      if (e.hp[i] <= 0) continue;
+      const dx = e.x[i] - px;
+      const dy = e.y[i] - py;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxSq) continue;
+      const priority = e.kind[i] === ENEMY_CORE ? 0.3 : e.isElite[i] !== 0 ? 0.5 : 1.0;
+      const score = d2 * priority;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   }
 
   private flushPostCompactionQueues(isDemo: boolean): void {
@@ -7937,11 +8687,13 @@ export class GameSimulation {
   private handleCoreShattered(cx: number, cy: number): void {
     const defeatedBoss = this.activeBossDef;
     this.activeBossDef = null;
+    this.bossStaggerTimer = 0;
     this.bossShieldSegments = 0;
     this.bossShieldPerSegment = 0;
     this.bossSerpentCount = 0;
     this.bossesDefeated += 1;
     this.coresDestroyed += 1;
+    this.waveClearMagnetTimer = Math.max(this.waveClearMagnetTimer, 2.2);
 
     if (!this.runTookDamageThisBoss) {
       this.runBossNoHitStreak += 1;
@@ -7972,7 +8724,7 @@ export class GameSimulation {
       if (shardMult > 1) {
         this.bonusRunShards += Math.round(defeatedBoss.shardReward * (shardMult - 1));
       }
-      this.awardAetherDust(48 + this.wave * 6, cx, cy);
+      this.awardAetherDust(65 + this.wave * 8, cx, cy);
       this.onBossKill?.(defeatedBoss.id);
     }
 
@@ -8008,10 +8760,12 @@ export class GameSimulation {
 
     this.carveLinearRadius(cx, cy, 380, (120 + this.wave * 18) * this.getGlobalDamageMult(), 680, true);
 
+    const bossTotalXp = Math.max(512, Math.round(this.xpToNext * 0.65));
+    const bossOrbXp = Math.max(32, Math.ceil(bossTotalXp / 16));
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * TWO_PI + Math.random() * 0.2;
       const spd = 120 + Math.random() * 155;
-      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, 32, 1);
+      this.pickups.spawn(cx, cy, Math.cos(a) * spd, Math.sin(a) * spd, bossOrbXp, 1);
     }
     if (!this.curseAgg.disableHealPacks) {
       this.pickups.spawn(cx - 24, cy, -65, -30, 28, 2);
@@ -8145,9 +8899,15 @@ export class GameSimulation {
       const ny = dy * invD;
 
       const kind = ekind[i];
+      const isFrozen = kind !== ENEMY_CORE && this.vfx.isEnemyFrozen(i, e.id[i]);
       const chillAmt = this.vfx.getEnemyChillIntensity(i, e.id[i]);
-      const chillFactor = chillAmt > 0 ? Math.max(0.32, 1 - chillAmt * (kind === ENEMY_CORE ? 0.22 : 0.52)) : 1.0;
-      const targetSpd = espd[i] * surgeSpeedMult * chillFactor * this.challengeMods.tempoMult;
+      const chillFactor = isFrozen
+        ? 0.08
+        : chillAmt > 0
+          ? Math.max(0.32, 1 - chillAmt * (kind === ENEMY_CORE ? 0.22 : 0.52))
+          : 1.0;
+      const bossStaggerMoveScale = kind === ENEMY_CORE && this.bossStaggerTimer > 0 ? 0.35 : 1.0;
+      const targetSpd = espd[i] * surgeSpeedMult * chillFactor * this.challengeMods.tempoMult * bossStaggerMoveScale;
 
       const swirl =
         kind === ENEMY_CORE || kind === ENEMY_HEAVY
@@ -8158,7 +8918,9 @@ export class GameSimulation {
       let desVx = (nx - ny * swirl) * targetSpd;
       let desVy = (ny + nx * swirl) * targetSpd;
 
-      if (kind === ENEMY_FAST) {
+      if (isFrozen) {
+        // Hard-frozen enemies drop to 8% speed and pause all attack / charge timers!
+      } else if (kind === ENEMY_FAST) {
         const dsCfg = ENEMY_BEHAVIOR_CONFIG.dartStriker;
         const act = e.actionState[i];
         if (act < 0) {
@@ -8545,7 +9307,7 @@ export class GameSimulation {
         }
       }
 
-      if (kind === ENEMY_SPIRAL_CROSS) {
+      if (!isFrozen && kind === ENEMY_SPIRAL_CROSS) {
         e.corePulseTimer[i] -= dt;
         if (e.corePulseTimer[i] <= 0) {
           e.corePulseTimer[i] = 2.6 + Math.random() * 1.1;
@@ -8567,7 +9329,7 @@ export class GameSimulation {
         }
       }
 
-      if (kind === ENEMY_OCTO_HIVE) {
+      if (!isFrozen && kind === ENEMY_OCTO_HIVE) {
         e.corePulseTimer[i] -= dt;
         if (e.corePulseTimer[i] <= 0) {
           e.corePulseTimer[i] = 4.2 + Math.random() * 1.4;
@@ -8593,7 +9355,7 @@ export class GameSimulation {
         }
       }
 
-      if (kind === ENEMY_PULSE) {
+      if (!isFrozen && kind === ENEMY_PULSE) {
         e.corePulseTimer[i] -= dt;
         if (e.corePulseTimer[i] <= 0) {
           e.corePulseTimer[i] = 3.2 + Math.random() * 1.1;
@@ -8660,7 +9422,8 @@ export class GameSimulation {
           this.pendingBossAttackY = nyPos;
         }
 
-        this.bossAttackTimer -= dt;
+        const bossTempoScale = this.bossStaggerTimer > 0 ? 0.35 : 1.0;
+        this.bossAttackTimer -= dt * bossTempoScale;
         if (this.bossAttackTimer <= 0) {
           this.bossAttackTimer = Math.max(3.2, 5.0 - this.bossPhaseIdx * 0.5);
           this.pendingBossAttack = true;
@@ -8668,7 +9431,7 @@ export class GameSimulation {
           this.pendingBossAttackY = nyPos;
         }
 
-        this.bossVolleyTimer -= dt;
+        this.bossVolleyTimer -= dt * bossTempoScale;
         if (this.bossVolleyTimer <= 0) {
           const tempo = 1 + this.bossPhaseIdx * (boss.volley.phaseTempoBoost - 1);
           this.bossVolleyTimer = Math.max(1.35, boss.volley.attackInterval / tempo);
@@ -8682,7 +9445,7 @@ export class GameSimulation {
       if (!isDemo && this.player.invulnTimer <= 0) {
         const hitDist = PLAYER_RADIUS + mySize * 0.52;
         if (d2 < hitDist * hitDist) {
-          const contactDmg =
+          const baseContactDmg =
             kind === ENEMY_CORE
               ? 16
               : kind === ENEMY_HEAVY
@@ -8692,6 +9455,8 @@ export class GameSimulation {
                   : kind === ENEMY_FAST
                     ? 8
                     : 6;
+          const waveContactMult = 1 + Math.max(0, this.wave - 1) * 0.055;
+          const contactDmg = Math.round(baseContactDmg * waveContactMult);
           tookDamage = Math.max(tookDamage, contactDmg);
           if (kind === ENEMY_CORE) {
             hitBoss = true;
@@ -8772,9 +9537,26 @@ export class GameSimulation {
     }
   }
 
+  private triggerSurvivalApexPulse(px: number, py: number, grantShield: boolean): void {
+    const rad = 260 * this.getSkillRadiusMult();
+    this.enemyBullets.clearRadius(px, py, rad);
+    const dmg = (this.getPrimaryDamage() * 1.85 + 36 + this.level * 5) * this.getChainDamageBonus();
+    this.carveLinearRadius(px, py, rad, dmg, 580, false);
+    this.shockwaves.spawn(px, py, 14, rad, 16, 0.38, 0.22, 0.96, 0.72, 0.95);
+    this.vfx.spawnPhotonWave(px, py, rad, 0.52, 0.22, 0.96, 0.72, 3.2);
+    if (grantShield) {
+      this.grantTempShield(6);
+    }
+  }
+
   private onPlayerShieldBroken(px: number, py: number): void {
     this.shockwaves.spawn(px, py, 14, 180, 14, 0.32, 0.45, 0.96, 1.0, 0.96);
     this.vfx.onPlayerShieldHit(this.vfxCtx);
+
+    // Survival Synergy 6-tier Apex Awakening: shield impact erupts with a 260px emerald aegis counter-pulse!
+    if (this.synergyBonuses.tiers.survival >= 3) {
+      this.triggerSurvivalApexPulse(px, py, false);
+    }
 
     // Relic `antimatterShield`: shield break grants 4s free Overdrive (10s ICD)!
     if (
@@ -8852,7 +9634,7 @@ export class GameSimulation {
     this.addTrauma(0.45);
     this.audio.playPlayerHit();
 
-    this.chainCount = Math.floor(this.chainCount * 0.5);
+    this.chainCount = Math.floor(this.chainCount * 0.7);
 
     const sw = this.theme.overdriveAura;
     const shieldRadius = 240 * (1 + shieldLv * 0.15);
@@ -8918,14 +9700,20 @@ export class GameSimulation {
     const flyMult = 1 + this.relicAgg.pickupFlySpeedBonus;
     const anomalyXp = this.activeAnomaly ? this.activeAnomaly.effects.xpAndDustMult : 1.0;
     const routeXpMult = this.activeRouteEffects?.xpGainMult ?? 1.0;
+    const waveXpScale = 1 + Math.max(0, this.wave - 1) * 0.14;
     const xpMult =
       this.metaBonuses.xpGainMult *
       this.challengeMods.xpBonusMult *
       this.curseAgg.xpMult *
       anomalyXp *
       routeXpMult *
+      waveXpScale *
       Math.pow(1.15, this.build.magnet);
     const despawnCap = this.curseAgg.lootDespawnSec;
+    const waveSweepActive = this.waveClearMagnetTimer > 0;
+    if (waveSweepActive) {
+      this.waveClearMagnetTimer = Math.max(0, this.waveClearMagnetTimer - dt);
+    }
 
     for (let i = pk.count - 1; i >= 0; i--) {
       if (despawnCap > 0 && pk.life[i] > despawnCap) {
@@ -8947,7 +9735,18 @@ export class GameSimulation {
           if (!this.curseAgg.disableHealPacks) {
             const healVal =
               pk.value[i] * (1 + this.build.vampCore * 0.18) * this.relicAgg.healPackMult;
-            this.healPlayer(healVal, true);
+            // Full-HP touch automatically converts medkit into +10 temporary shield (never left littering the floor!)
+            if (this.player.hp >= this.player.maxHp - 0.5) {
+              const overhealRelicShield =
+                this.relicAgg.overhealToShieldRatio > 0
+                  ? healVal * this.relicAgg.overhealToShieldRatio
+                  : 0;
+              const shieldGain = Math.max(10, Math.round(overhealRelicShield));
+              this.grantTempShield(shieldGain);
+              this.damageNumbers.spawn(px, py - 20, shieldGain, DMG_NUM_HEAL);
+            } else {
+              this.healPlayer(healVal, true);
+            }
             this.audio.playHealPickup(pk.x[i]);
           }
         } else {
@@ -8966,7 +9765,14 @@ export class GameSimulation {
         continue;
       }
 
-      if (d2 < magnetR2 && d2 > 0.1) {
+      const isXpOrb = pk.kind[i] !== 2;
+      if (waveSweepActive && isXpOrb && d2 > 0.1) {
+        // Wave-clear 2.2s full-arena magnetic harvest pulls every remaining XP crystal cleanly into the ship
+        const inv = 1 / Math.sqrt(d2);
+        const pull = 1580 * flyMult;
+        pk.vx[i] += (dx * inv * pull - pk.vx[i]) * Math.min(1, dt * 15);
+        pk.vy[i] += (dy * inv * pull - pk.vy[i]) * Math.min(1, dt * 15);
+      } else if (d2 < magnetR2 && d2 > 0.1) {
         const inv = 1 / Math.sqrt(d2);
         const pull = (680 + (1 - Math.sqrt(d2) / magnetR) * 520) * flyMult;
         pk.vx[i] += (dx * inv * pull - pk.vx[i]) * Math.min(1, dt * 11 * flyMult);
@@ -9022,11 +9828,15 @@ export class GameSimulation {
 
   private addXp(amount: number): void {
     this.xp += amount;
-    if (this.xp >= this.xpToNext && this.mode === 'playing') {
+    let leveledCount = 0;
+
+    while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
       this.level += 1;
       this.levelUpsEarned += 1;
       this.xpToNext = this.calcXpToNext(this.level);
+      this.pendingLevelUps += 1;
+      leveledCount++;
 
       // Contextual tip at LV 4 previewing upcoming LV 5 Daedalus Primary Weapon Evolution!
       if (this.level === 4 && this.ownedEvolutions.length < 2) {
@@ -9052,60 +9862,113 @@ export class GameSimulation {
       if (this.challengeMods.levelUpHealRatio > 0 && !this.curseAgg.disableHealPacks) {
         this.healPlayer(Math.round(this.player.maxHp * this.challengeMods.levelUpHealRatio), true);
       }
+    }
 
+    if (leveledCount > 0) {
+      const sw = this.theme.shockwaveColor;
+      this.shockwaves.spawn(
+        this.player.x,
+        this.player.y,
+        14,
+        245,
+        16,
+        0.38,
+        sw[0],
+        sw[1],
+        sw[2],
+        0.95,
+      );
       this.audio.playLevelUp();
-      const choices = this.rollUpgradeChoices();
-      if (choices.length > 0) {
-        this.activeDraftChoices = choices;
-        this.mode = 'levelup';
-        this.setMusicMuffledSafe(true);
-        this.onLevelUpChoices?.(choices);
-      } else if (this.pendingEvolutionPicks > 0 && this.ownedEvolutions.length < 2) {
-        this.pendingEvolutionPicks -= 1;
-        this.openWeaponEvolutionPick();
+
+      if (this.autoOpenLevelUp && this.mode === 'playing') {
+        this.openBankedUpgrade();
       } else {
-        this.healPlayer(30, true);
+        this.onLevelUpBanked?.(this.pendingLevelUps, this.pendingEvolutionPicks, this.level);
       }
     }
   }
 
-  /* ==================== Weighted Affinity Upgrade Rolling (with Banish + Reroll Exclude) ==================== */
+  /* ==================== Weighted Affinity Upgrade Rolling (Slot Cap + Star-Up + Fusion Pity) ==================== */
 
-  private computeUpgradeWeight(id: UpgradeId): number {
-    const def = UPGRADE_MAP[id];
-    let weight = 1.0;
-
-    let matchingOwnedCount = 0;
+  private countOwnedActiveVfx(): number {
+    let count = 0;
     for (let i = 0; i < UPGRADE_DEFS.length; i++) {
-      const other = UPGRADE_DEFS[i];
-      if (other.id !== id && !other.infinite && other.archetype === def.archetype && this.build[other.id] > 0) {
-        matchingOwnedCount++;
+      const u = UPGRADE_DEFS[i];
+      if (u.track === 'vfx' && this.build[u.id] > 0) {
+        count++;
       }
     }
-    if (matchingOwnedCount > 0) {
-      weight *= 1 + Math.min(0.85, 0.32 * matchingOwnedCount);
+    return count;
+  }
+
+  private areAllOwnedVfxMaxed(): boolean {
+    let hasOwned = false;
+    for (let i = 0; i < UPGRADE_DEFS.length; i++) {
+      const u = UPGRADE_DEFS[i];
+      if (u.track === 'vfx' && this.build[u.id] > 0) {
+        hasOwned = true;
+        if (this.build[u.id] < u.maxLevel) return false;
+      }
+    }
+    return hasOwned;
+  }
+
+  private computeUpgradeWeight(id: UpgradeId, ownedVfx: number): number {
+    const def = UPGRADE_MAP[id];
+    const lv = this.build[id];
+    let weight = 1.0;
+
+    // 1. Owned star-up boost (lv >= 1 -> 2.2x; near max -> 2.6x)
+    if (!def.isFusion && !def.infinite) {
+      if (lv >= 1 && lv === def.maxLevel - 1) {
+        weight *= 2.6;
+      } else if (lv >= 1 && lv < def.maxLevel) {
+        weight *= 2.2;
+      }
     }
 
-    if (!def.isFusion && !def.infinite && getFusionHintForCandidate(id, this.build) !== null) {
-      weight *= 1.75;
+    const fusionHint =
+      !def.isFusion && !def.infinite ? getFusionHintForCandidate(id, this.build) : null;
+
+    // 2. Active VFX soft slot cap (4..5 owned): dilute unlearned Lv.0 new VFX to 0.35x unless it completes a fusion pair (1.6x)!
+    if (def.track === 'vfx' && lv === 0 && ownedVfx >= 4 && ownedVfx <= 5) {
+      weight *= fusionHint !== null ? 1.6 : 0.35;
     }
 
+    // 3. Archetype affinity INCLUDING self: 1 + min(1.35, 0.45 * archetypeOwnedCount)
+    let archetypeOwnedCount = 0;
+    for (let i = 0; i < UPGRADE_DEFS.length; i++) {
+      const other = UPGRADE_DEFS[i];
+      if (!other.infinite && other.archetype === def.archetype && this.build[other.id] > 0) {
+        archetypeOwnedCount++;
+      }
+    }
+    if (archetypeOwnedCount > 0) {
+      weight *= 1 + Math.min(1.35, 0.45 * archetypeOwnedCount);
+    }
+
+    // 4. Fusion pair component boost (2.4x; 3.2x if partner >= Lv.2)
+    if (fusionHint !== null) {
+      weight *= this.build[fusionHint.partnerId] >= 2 ? 3.2 : 2.4;
+    }
+
+    // 5. Unlocked fusion card boost
     if (def.isFusion) {
-      weight *= 3.2;
+      weight *= 3.5;
     }
 
     return weight;
   }
 
-  private pickWeightedWithoutReplacement(pool: UpgradeId[]): UpgradeId | null {
+  private pickWeightedWithoutReplacement(pool: UpgradeId[], ownedVfx: number): UpgradeId | null {
     if (pool.length === 0) return null;
     let totalWeight = 0;
     for (let i = 0; i < pool.length; i++) {
-      totalWeight += this.computeUpgradeWeight(pool[i]);
+      totalWeight += this.computeUpgradeWeight(pool[i], ownedVfx);
     }
     let roll = this.runRng.next() * totalWeight;
     for (let i = 0; i < pool.length; i++) {
-      roll -= this.computeUpgradeWeight(pool[i]);
+      roll -= this.computeUpgradeWeight(pool[i], ownedVfx);
       if (roll <= 0) {
         const picked = pool[i];
         pool.splice(i, 1);
@@ -9116,13 +9979,16 @@ export class GameSimulation {
   }
 
   rollUpgradeChoices(excludeSet?: ReadonlySet<UpgradeId>, overrideCount?: number): UpgradeId[] {
+    const MAX_ACTIVE_VFX = 6;
     const targetCount = overrideCount ?? this.getUpgradeChoiceCount();
+    const ownedVfx = this.countOwnedActiveVfx();
+    const blockNewVfx = ownedVfx >= MAX_ACTIVE_VFX && !this.areAllOwnedVfxMaxed();
 
     const unlockedFusions: UpgradeId[] = [];
     const regularEligible: UpgradeId[] = [];
     const infiniteEligible: UpgradeId[] = [];
 
-    const collect = (respectExclude: boolean): void => {
+    const collect = (respectExclude: boolean, respectVfxCap: boolean): void => {
       unlockedFusions.length = 0;
       regularEligible.length = 0;
       infiniteEligible.length = 0;
@@ -9135,53 +10001,109 @@ export class GameSimulation {
         } else if (u.isFusion) {
           if (isFusionUnlocked(u.id, this.build)) unlockedFusions.push(u.id);
         } else {
-          if (this.build[u.id] < u.maxLevel && !(u.id === 'choiceExpand' && this.getUpgradeChoiceCount() >= 6)) {
-            regularEligible.push(u.id);
-          }
+          if (this.build[u.id] >= u.maxLevel) continue;
+          if (u.id === 'choiceExpand' && this.getUpgradeChoiceCount() >= 6) continue;
+          if (respectVfxCap && blockNewVfx && u.track === 'vfx' && this.build[u.id] === 0) continue;
+          regularEligible.push(u.id);
         }
       }
     };
 
-    collect(true);
+    collect(true, true);
     if (unlockedFusions.length + regularEligible.length + infiniteEligible.length < targetCount && excludeSet) {
-      collect(false);
+      collect(false, true);
+    }
+    if (unlockedFusions.length + regularEligible.length + infiniteEligible.length < targetCount && blockNewVfx) {
+      collect(false, false);
     }
 
     const chosen: UpgradeId[] = [];
     const combinedPool: UpgradeId[] = [...unlockedFusions, ...regularEligible];
 
-    if (combinedPool.length >= targetCount) {
-      const vfxAndFusionPool = combinedPool.filter((id) => {
-        const tr = UPGRADE_MAP[id].track;
-        return tr === 'vfx' || tr === 'fusion';
-      });
-      const desiredVfx =
-        targetCount >= 5 ? (this.runRng.next() < 0.72 ? 3 : 2) : this.runRng.next() < 0.7 ? 2 : 1;
-      const vfxQuota = Math.min(vfxAndFusionPool.length, desiredVfx, targetCount);
+    const removeFromCombined = (id: UpgradeId): void => {
+      const idx = combinedPool.indexOf(id);
+      if (idx >= 0) combinedPool.splice(idx, 1);
+    };
 
-      for (let k = 0; k < vfxQuota; k++) {
-        const pick = this.pickWeightedWithoutReplacement(vfxAndFusionPool);
-        if (!pick) break;
-        chosen.push(pick);
-        const rmIdx = combinedPool.indexOf(pick);
-        if (rmIdx >= 0) combinedPool.splice(rmIdx, 1);
+    if (combinedPool.length >= targetCount) {
+      // Independent Fusion Pity Slot (level >= 4, 65% direct roll, 100% guaranteed after 1 miss!)
+      if (overrideCount === undefined && unlockedFusions.length > 0 && this.level >= 4) {
+        const guaranteed = this.fusionPityMisses >= 1;
+        if (guaranteed || this.runRng.next() < 0.65) {
+          const fusionPick = this.pickWeightedWithoutReplacement([...unlockedFusions], ownedVfx);
+          if (fusionPick) {
+            chosen.push(fusionPick);
+            removeFromCombined(fusionPick);
+            this.fusionPityMisses = 0;
+          }
+        } else {
+          this.fusionPityMisses += 1;
+        }
+      }
+
+      if (overrideCount === undefined && this.level <= 5) {
+        // Early game (LV <= 5): Slot 1 guarantees core/support (if not fusion), Slot 2 guarantees vfx, Slot 3+ weighted free
+        if (chosen.length === 0) {
+          const coreSupPool = combinedPool.filter((id) => {
+            const tr = UPGRADE_MAP[id].track;
+            return tr === 'core' || tr === 'support';
+          });
+          const pick = this.pickWeightedWithoutReplacement(coreSupPool, ownedVfx);
+          if (pick) {
+            chosen.push(pick);
+            removeFromCombined(pick);
+          }
+        }
+        if (chosen.length < targetCount) {
+          const vfxPool = combinedPool.filter((id) => UPGRADE_MAP[id].track === 'vfx');
+          const pick = this.pickWeightedWithoutReplacement(vfxPool, ownedVfx);
+          if (pick) {
+            chosen.push(pick);
+            removeFromCombined(pick);
+          }
+        }
+      } else if (overrideCount === undefined && this.level >= 6) {
+        // Mid/late game (LV >= 6): guarantee >=1 owned star-up + >=1 high-weight VFX or fusion-pair slot
+        if (chosen.length < targetCount) {
+          const starUpPool = combinedPool.filter((id) => {
+            const def = UPGRADE_MAP[id];
+            return !def.isFusion && !def.infinite && this.build[id] >= 1 && this.build[id] < def.maxLevel;
+          });
+          const pick = this.pickWeightedWithoutReplacement(starUpPool, ownedVfx);
+          if (pick) {
+            chosen.push(pick);
+            removeFromCombined(pick);
+          }
+        }
+        if (chosen.length < targetCount) {
+          const vfxOrPairPool = combinedPool.filter((id) => {
+            const def = UPGRADE_MAP[id];
+            return def.track === 'vfx' || (!def.isFusion && !def.infinite && getFusionHintForCandidate(id, this.build) !== null);
+          });
+          const pick = this.pickWeightedWithoutReplacement(vfxOrPairPool, ownedVfx);
+          if (pick) {
+            chosen.push(pick);
+            removeFromCombined(pick);
+          }
+        }
       }
 
       while (chosen.length < targetCount && combinedPool.length > 0) {
-        const pick = this.pickWeightedWithoutReplacement(combinedPool);
+        const pick = this.pickWeightedWithoutReplacement(combinedPool, ownedVfx);
         if (!pick) break;
         chosen.push(pick);
       }
 
+      // Infinite Overclock delayed until level >= 18 or regularEligible <= 5 (20% last slot, never replacing fusion!)
       if (
         overrideCount === undefined &&
-        this.level >= 12 &&
+        (this.level >= 18 || regularEligible.length <= 5) &&
         infiniteEligible.length > 0 &&
-        this.runRng.next() < 0.26 &&
+        this.runRng.next() < 0.2 &&
         chosen.length === targetCount &&
         !UPGRADE_MAP[chosen[targetCount - 1]].isFusion
       ) {
-        const infPick = this.pickWeightedWithoutReplacement(infiniteEligible);
+        const infPick = this.pickWeightedWithoutReplacement(infiniteEligible, ownedVfx);
         if (infPick) chosen[targetCount - 1] = infPick;
       }
       return chosen;
@@ -9191,7 +10113,7 @@ export class GameSimulation {
       chosen.push(combinedPool[i]);
     }
     while (chosen.length < targetCount && infiniteEligible.length > 0) {
-      const pick = this.pickWeightedWithoutReplacement(infiniteEligible);
+      const pick = this.pickWeightedWithoutReplacement(infiniteEligible, ownedVfx);
       if (!pick) break;
       chosen.push(pick);
     }

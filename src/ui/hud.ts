@@ -51,6 +51,7 @@ export interface BossHudState {
   readonly maxShieldSegments?: number;
   readonly accentColor: string;
   readonly phaseThresholds?: readonly number[];
+  readonly staggerTimer?: number;
 }
 
 export interface HudCombatStats {
@@ -325,6 +326,7 @@ export class HudController {
 
   private readonly bossWrap = document.getElementById('boss-bar-wrap')!;
   private readonly bossTitleEl = document.getElementById('boss-bar-title')!;
+  private readonly bossStaggerEl = document.getElementById('boss-bar-stagger');
   private readonly bossShieldPipsEl = document.getElementById('boss-bar-shield-pips');
   private readonly bossShieldEl = document.getElementById('boss-bar-shield')!;
   private readonly bossHpEl = document.getElementById('boss-bar-hp')!;
@@ -386,6 +388,9 @@ export class HudController {
 
   // Bottom Optical Vitals & Relic Strip
   private readonly relicStripEl = document.getElementById('hud-relic-strip');
+  private readonly levelupDockEl = document.getElementById('hud-levelup-dock');
+  private readonly levelupIconEl = document.getElementById('hud-levelup-icon');
+  private readonly levelupLabelEl = document.getElementById('hud-levelup-label');
   private readonly buildStripEl = document.getElementById('hud-build-strip')!;
   private readonly hpBlockEl = document.getElementById('hud-hp-block')!;
   private readonly hpTextEl = document.getElementById('hud-hp-text')!;
@@ -451,6 +456,7 @@ export class HudController {
   private lastBossAccent = '';
   private lastBossShield = -1;
   private lastBossMaxShield = -1;
+  private lastBossStaggered = false;
   private bossGhostPct = 100;
   private lastBossGhostTenths = -1;
 
@@ -506,6 +512,12 @@ export class HudController {
   private lastContractCompleted = false;
   private lastContractUrgent = false;
 
+  private lastPendingLevelUps = -1;
+  private lastPendingEvolutions = -1;
+  private lastBankedVisible: boolean | null = null;
+  private lastBankedHasEvo: boolean | null = null;
+  private levelupPopTimer = 0;
+
   private readonly upgradePills = new Map<string, UpgradePillCache>();
   private readonly mobileUpgradePills = new Map<string, UpgradePillCache>();
   private lastBuildStripVisible = false;
@@ -542,7 +554,10 @@ export class HudController {
     this.lastBossActive = false;
     this.lastBossShield = -1;
     this.lastBossMaxShield = -1;
+    this.lastBossStaggered = false;
     this.bossWrap.classList.add('hidden');
+    this.bossWrap.classList.remove('is-staggered');
+    this.bossStaggerEl?.classList.add('hidden');
     this.bannerTimer = 0;
     this.bannerEl.classList.add('hidden');
     this.bannerEl.classList.remove('boss-alert', 'fusion-alert', 'anomaly-alert');
@@ -605,6 +620,14 @@ export class HudController {
     this.contractCardEl?.classList.add('hidden');
     this.contractCardEl?.classList.remove('completed');
     this.contractTimerEl?.classList.remove('urgent');
+    this.lastPendingLevelUps = -1;
+    this.lastPendingEvolutions = -1;
+    this.lastBankedVisible = null;
+    this.lastBankedHasEvo = null;
+    this.levelupPopTimer = 0;
+    this.levelupDockEl?.classList.add('hidden');
+    this.levelupDockEl?.classList.remove('has-evolution', 'pop');
+    document.body.classList.remove('has-banked-upgrade');
   }
 
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
@@ -639,7 +662,20 @@ export class HudController {
     this.root.classList.toggle('hidden', !visible);
     if (!visible) {
       this.vignetteEl.classList.remove('active');
+      document.body.classList.remove('has-banked-upgrade');
     }
+  }
+
+  /**
+   * Triggers a crisp visual pop pulse on the bottom banked-upgrade dock so players
+   * immediately notice a newly banked level-up or weapon evolution in peripheral vision.
+   */
+  triggerLevelUpBankPop(): void {
+    if (!this.levelupDockEl) return;
+    this.levelupDockEl.classList.remove('pop');
+    void this.levelupDockEl.offsetWidth;
+    this.levelupDockEl.classList.add('pop');
+    this.levelupPopTimer = 0.44;
   }
 
   syncThemeAndMute(theme: ThemePalette, muted: boolean): void {
@@ -716,7 +752,7 @@ export class HudController {
     this.zoomPillTimer = 1.2;
   }
 
-  update(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState): void {
+  update(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState, bossStaggerTimer = 0): void {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) {
@@ -748,10 +784,18 @@ export class HudController {
       }
     }
 
+    if (this.levelupPopTimer > 0) {
+      this.levelupPopTimer -= dt;
+      if (this.levelupPopTimer <= 0) {
+        this.levelupPopTimer = 0;
+        this.levelupDockEl?.classList.remove('pop');
+      }
+    }
+
     if (!this.lastVisible) return;
 
     this.updateTopLeft(snapshot, ext);
-    this.updateTopCenter(snapshot, dt, ext);
+    this.updateTopCenter(snapshot, dt, ext, bossStaggerTimer);
     this.updateTopRight(snapshot);
     this.updatePlayerCommandBar(snapshot, dt, ext);
     this.updateCombatStats(snapshot);
@@ -763,8 +807,9 @@ export class HudController {
   }
 
   /**
-   * Zero-GC diff-checked updater for Phase 2 HUD telemetry:
-   * Bipolar Phase Shift Gauge, Active Timed Tactical Contract, and Sandbox Console Prompt.
+   * Zero-GC diff-checked updater for Phase 2+ HUD telemetry:
+   * Bipolar Phase Shift Gauge, Active Timed Tactical Contract, Sandbox Console Prompt,
+   * and Banked Level-Up / Weapon Evolution Quick Dock.
    */
   syncTacticalTelemetry(
     polarity: 1 | 2,
@@ -772,8 +817,63 @@ export class HudController {
     polarityAbsorbCount: number,
     contract: ActiveContractView | null,
     isSandbox: boolean,
+    ext?: ExtendedHudState,
   ): void {
     if (!this.lastVisible) return;
+
+    // 0. Banked Level-Up / Evolution Quick Bar (Zero-Interruption Combat)
+    if (ext && this.levelupDockEl) {
+      const pendingLv = Math.max(0, Math.floor(ext.pendingLevelUps ?? 0));
+      const pendingEvo = Math.max(0, Math.floor(ext.pendingEvolutionPicks ?? 0));
+      const total = pendingLv + pendingEvo;
+      const visible = total > 0;
+      const prevTotal =
+        this.lastPendingLevelUps >= 0 && this.lastPendingEvolutions >= 0
+          ? this.lastPendingLevelUps + this.lastPendingEvolutions
+          : 0;
+
+      if (visible !== this.lastBankedVisible) {
+        this.lastBankedVisible = visible;
+        this.levelupDockEl.classList.toggle('hidden', !visible);
+        document.body.classList.toggle('has-banked-upgrade', visible);
+      }
+
+      if (pendingLv !== this.lastPendingLevelUps || pendingEvo !== this.lastPendingEvolutions) {
+        const increased = visible && total > prevTotal;
+        this.lastPendingLevelUps = pendingLv;
+        this.lastPendingEvolutions = pendingEvo;
+
+        if (visible) {
+          const hasEvo = pendingEvo > 0;
+          if (hasEvo !== this.lastBankedHasEvo) {
+            this.lastBankedHasEvo = hasEvo;
+            this.levelupDockEl.classList.toggle('has-evolution', hasEvo);
+            if (this.levelupIconEl) {
+              this.levelupIconEl.textContent = '';
+              this.levelupIconEl.appendChild(createIconElement(hasEvo ? 'firepower' : 'overclock'));
+            }
+          }
+
+          if (this.levelupLabelEl) {
+            if (pendingLv > 0 && pendingEvo > 0) {
+              this.levelupLabelEl.textContent =
+                pendingEvo > 1
+                  ? `可升级 ×${pendingLv} · 主炮进化 ×${pendingEvo}`
+                  : `可升级 ×${pendingLv} · 主炮进化就绪`;
+            } else if (pendingEvo > 0) {
+              this.levelupLabelEl.textContent =
+                pendingEvo > 1 ? `主炮进化就绪 ×${pendingEvo}` : '主炮进化就绪';
+            } else {
+              this.levelupLabelEl.textContent = `可升级 ×${pendingLv}`;
+            }
+          }
+
+          if (increased) {
+            this.triggerLevelUpBankPop();
+          }
+        }
+      }
+    }
 
     // 1. Sandbox Quick Console Prompt
     if (isSandbox !== this.lastSandboxVisible) {
@@ -939,7 +1039,12 @@ export class HudController {
     }
   }
 
-  private updateTopCenter(snapshot: HudSnapshot, dt: number, ext?: ExtendedHudState): void {
+  private updateTopCenter(
+    snapshot: HudSnapshot,
+    dt: number,
+    ext?: ExtendedHudState,
+    bossStaggerTimer = 0,
+  ): void {
     if (ext && this.modeTagEl && ext.mode !== this.lastModeId) {
       this.lastModeId = ext.mode;
       const modeDef = getGameModeDef(ext.mode);
@@ -978,6 +1083,11 @@ export class HudController {
       this.bossWrap.classList.toggle('hidden', !bossActive);
       if (!bossActive) {
         this.lastBossId = '';
+        if (this.lastBossStaggered) {
+          this.lastBossStaggered = false;
+          this.bossWrap.classList.remove('is-staggered');
+          this.bossStaggerEl?.classList.add('hidden');
+        }
       }
     }
 
@@ -1027,6 +1137,13 @@ export class HudController {
     if (boss.accentColor !== this.lastBossAccent) {
       this.lastBossAccent = boss.accentColor;
       this.bossWrap.style.setProperty('--boss-accent', boss.accentColor);
+    }
+
+    const isStaggered = Math.max(bossStaggerTimer, boss.staggerTimer ?? 0) > 0;
+    if (isStaggered !== this.lastBossStaggered) {
+      this.lastBossStaggered = isStaggered;
+      this.bossWrap.classList.toggle('is-staggered', isStaggered);
+      this.bossStaggerEl?.classList.toggle('hidden', !isStaggered);
     }
 
     const curHp = Math.max(0, Math.ceil(boss.hp));

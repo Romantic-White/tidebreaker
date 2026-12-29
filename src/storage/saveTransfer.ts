@@ -220,6 +220,7 @@ interface SlimVisualSettingsV2 extends Partial<VisualSettings> {
   bv?: number; // bgmVolume
   sv?: number; // sfxVolume
   dn?: boolean | 0 | 1; // showDamageNumbers
+  al?: 1; // autoOpenLevelUp (written only when true)
 }
 
 interface SlimAchievementsV2 {
@@ -862,6 +863,9 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
     if (cur.showDamageNumbers !== DEFAULT_VISUAL_SETTINGS.showDamageNumbers) {
       vs.dn = cur.showDamageNumbers;
     }
+    if (cur.autoOpenLevelUp) {
+      vs.al = 1;
+    }
     if (Object.keys(vs).length > 0) {
       slim.vs = vs;
     }
@@ -1171,6 +1175,9 @@ function hydrateSlimV2ToEnvelope(
       ...(rawVs.bv !== undefined ? { bgmVolume: rawVs.bv } : {}),
       ...(rawVs.sv !== undefined ? { sfxVolume: rawVs.sv } : {}),
       ...(rawVs.dn !== undefined ? { showDamageNumbers: rawVs.dn === true || rawVs.dn === 1 } : {}),
+      ...(rawVs.al !== undefined
+        ? { autoOpenLevelUp: rawVs.al === 1 || (rawVs.al as unknown) === true }
+        : {}),
     };
   }
 

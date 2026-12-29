@@ -90,6 +90,9 @@ type SimulationWithRenderExtras = GameSimulation & {
   playerPolarity?: number;
   polarityShiftFlashTimer?: number;
   activeChapterIndex?: number;
+  muzzleFlashTimer?: number;
+  perfectDashFlashTimer?: number;
+  bossStaggerTimer?: number;
 };
 
 type VisualSettingsWithDamageToggle = VisualSettings & {
@@ -450,7 +453,9 @@ export class Canvas2DRenderer implements IRenderer {
   private readonly enemyMainRgb = new Float32Array(18 * 3);
   private readonly enemyAccentRgb = new Float32Array(18 * 3);
   private readonly enemyStrokeCss: string[] = new Array(18).fill('#ffffff');
+  private readonly enemyMobStrokeCss: string[] = new Array(18).fill('#cccccc');
   private readonly enemyFillCss: string[] = new Array(18).fill('rgba(24,24,36,0.9)');
+  private readonly enemyMobFillCss: string[] = new Array(18).fill('rgba(18,18,28,0.9)');
   private readonly enemyAccentCss: string[] = new Array(18).fill('#ffffff');
   private cachedThemeId = '';
 
@@ -556,12 +561,14 @@ export class Canvas2DRenderer implements IRenderer {
       const g = this.enemyMainRgb[o + 1];
       const b = this.enemyMainRgb[o + 2];
       this.enemyStrokeCss[k] = rgbFloatStr(r, g, b, 0.98);
+      this.enemyMobStrokeCss[k] = rgbFloatStr(r * 0.76, g * 0.76, b * 0.76, 0.98);
       this.enemyFillCss[k] = rgbFloatStr(r * fillScale + 0.015, g * fillScale + 0.02, b * fillScale + 0.03, 0.92);
+      this.enemyMobFillCss[k] = rgbFloatStr(r * 0.76 * fillScale + 0.012, g * 0.76 * fillScale + 0.016, b * 0.76 * fillScale + 0.024, 0.92);
       this.enemyAccentCss[k] = rgbFloatStr(
         this.enemyAccentRgb[o],
         this.enemyAccentRgb[o + 1],
         this.enemyAccentRgb[o + 2],
-        0.78,
+        0.74,
       );
     }
   }
@@ -602,6 +609,12 @@ export class Canvas2DRenderer implements IRenderer {
       0,
       extras?.polarityShiftFlashTimer ?? simExt.polarityShiftFlashTimer ?? 0,
     );
+    const muzzleFlashTimer = Math.max(0, extras?.muzzleFlashTimer ?? simExt.muzzleFlashTimer ?? 0);
+    const perfectDashFlashTimer = Math.max(
+      0,
+      extras?.perfectDashFlashTimer ?? simExt.perfectDashFlashTimer ?? 0,
+    );
+    const bossStaggerTimer = Math.max(0, extras?.bossStaggerTimer ?? simExt.bossStaggerTimer ?? 0);
     const rawChapterIdx =
       extras?.activeChapterIndex ?? simExt.activeChapterIndex ?? getSectorChapterIndex(sim.wave);
     const activeChapterIndex = Math.max(
@@ -684,18 +697,28 @@ export class Canvas2DRenderer implements IRenderer {
       this.renderArenaFeatures2D(ctx, arenaFeatures, sim.simTime, minX, maxX, minY, maxY);
     }
 
-    // Enemies (culled, layered two-tone vector styling)
+    // Enemies (L2 hierarchy: regular mobs gently toned to 0.76x, reserving 100% full brightness for Elites, Bosses & hit-flash!)
     const e = sim.enemies;
     const colNormal = rgbaStr(theme.enemyPrimary, 0.96);
+    const colNormalMob = rgbFloatStr(theme.enemyPrimary[0] * 0.76, theme.enemyPrimary[1] * 0.76, theme.enemyPrimary[2] * 0.76, 0.96);
     const fillNormal = darkFillStr(theme.enemyPrimary, theme.wireframeEnemies ? 0.09 : 0.22, 0.88);
+    const fillNormalMob = darkFillStr(theme.enemyPrimary, theme.wireframeEnemies ? 0.07 : 0.17, 0.88);
     const colFast = rgbaStr(theme.enemySecondary, 0.98);
+    const colFastMob = rgbFloatStr(theme.enemySecondary[0] * 0.76, theme.enemySecondary[1] * 0.76, theme.enemySecondary[2] * 0.76, 0.98);
     const fillFast = darkFillStr(theme.enemySecondary, theme.wireframeEnemies ? 0.09 : 0.22, 0.9);
+    const fillFastMob = darkFillStr(theme.enemySecondary, theme.wireframeEnemies ? 0.07 : 0.17, 0.9);
     const colHeavy = rgbaStr(theme.enemyHeavy, 0.98);
+    const colHeavyMob = rgbFloatStr(theme.enemyHeavy[0] * 0.76, theme.enemyHeavy[1] * 0.76, theme.enemyHeavy[2] * 0.76, 0.98);
     const fillHeavy = darkFillStr(theme.enemyHeavy, theme.wireframeEnemies ? 0.08 : 0.2, 0.92);
+    const fillHeavyMob = darkFillStr(theme.enemyHeavy, theme.wireframeEnemies ? 0.06 : 0.15, 0.92);
     const colSplitter = rgbaStr(theme.enemySplitter, 0.98);
+    const colSplitterMob = rgbFloatStr(theme.enemySplitter[0] * 0.76, theme.enemySplitter[1] * 0.76, theme.enemySplitter[2] * 0.76, 0.98);
     const fillSplitter = darkFillStr(theme.enemySplitter, theme.wireframeEnemies ? 0.09 : 0.22, 0.9);
+    const fillSplitterMob = darkFillStr(theme.enemySplitter, theme.wireframeEnemies ? 0.07 : 0.17, 0.9);
     const colPulse = rgbaStr(theme.enemyPulse, 0.98);
+    const colPulseMob = rgbFloatStr(theme.enemyPulse[0] * 0.76, theme.enemyPulse[1] * 0.76, theme.enemyPulse[2] * 0.76, 0.98);
     const fillPulse = darkFillStr(theme.enemyPulse, theme.wireframeEnemies ? 0.08 : 0.2, 0.9);
+    const fillPulseMob = darkFillStr(theme.enemyPulse, theme.wireframeEnemies ? 0.06 : 0.15, 0.9);
     const colInf = rgbaStr(theme.enemyInfected, 1.0);
     const fillInf = darkFillStr(theme.enemyInfected, 0.3, 0.92);
     const colCore = rgbaStr(theme.coreOuter, 1.0);
@@ -822,39 +845,57 @@ export class Canvas2DRenderer implements IRenderer {
           const innerSz = sz * 0.44 * (0.45 + 0.55 * hpFrac);
           ctx.fillRect(-innerSz * 0.5, -innerSz * 0.5, innerSz, innerSz);
         }
+
+        // L4 Boss Stagger Exposed Armor Fracture Cracks
+        if (bossStaggerTimer > 0.004) {
+          const stBlink = 0.65 + 0.35 * Math.sin(sim.simTime * 26.0);
+          ctx.strokeStyle = `rgba(255, 224, 96, ${stBlink.toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(-sz * 0.58, -sz * 0.34);
+          ctx.lineTo(sz * 0.06, sz * 0.1);
+          ctx.lineTo(sz * 0.52, sz * 0.46);
+          ctx.moveTo(sz * 0.48, -sz * 0.42);
+          ctx.lineTo(-sz * 0.14, sz * 0.22);
+          ctx.lineTo(-sz * 0.5, sz * 0.52);
+          ctx.stroke();
+        }
       } else {
         const infected = (e.flags[i] & FLAG_INFECTED) !== 0;
         const flash = e.hitFlash[i] > 0.3;
+        const isElite = e.isElite[i] > 0;
+        const lateStrokeArr = isElite ? this.enemyStrokeCss : this.enemyMobStrokeCss;
+        const lateFillArr = isElite ? this.enemyFillCss : this.enemyMobFillCss;
         const strokeCol = flash
           ? '#ffffff'
           : infected
             ? colInf
             : kind === ENEMY_HEAVY
-              ? colHeavy
+              ? (isElite ? colHeavy : colHeavyMob)
               : kind === ENEMY_FAST
-                ? colFast
+                ? (isElite ? colFast : colFastMob)
                 : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
-                  ? colSplitter
+                  ? (isElite ? colSplitter : colSplitterMob)
                   : kind === ENEMY_SNIPER
-                    ? 'rgba(245,150,255,0.98)'
+                    ? lateStrokeArr[kind]
                     : kind === ENEMY_PULSE
-                      ? colPulse
-                      : colNormal;
+                      ? (isElite ? colPulse : colPulseMob)
+                      : (isElite ? colNormal : colNormalMob);
         const bodyFill = flash
           ? 'rgba(255,255,255,0.65)'
           : infected
             ? fillInf
             : kind === ENEMY_HEAVY
-              ? fillHeavy
+              ? (isElite ? fillHeavy : fillHeavyMob)
               : kind === ENEMY_FAST
-                ? fillFast
+                ? (isElite ? fillFast : fillFastMob)
                 : kind === ENEMY_SPLITTER || kind === ENEMY_MITE
-                  ? fillSplitter
+                  ? (isElite ? fillSplitter : fillSplitterMob)
                   : kind === ENEMY_SNIPER
-                    ? 'rgba(54,24,72,0.92)'
+                    ? lateFillArr[kind]
                     : kind === ENEMY_PULSE
-                      ? fillPulse
-                      : fillNormal;
+                      ? (isElite ? fillPulse : fillPulseMob)
+                      : (isElite ? fillNormal : fillNormalMob);
 
         ctx.fillStyle = bodyFill;
         ctx.strokeStyle = strokeCol;
@@ -921,8 +962,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.stroke();
           ctx.restore();
         } else if (kind === ENEMY_SNIPER) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = flash ? 'rgba(255,255,255,0.65)' : infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = flash ? 'rgba(255,255,255,0.65)' : infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           ctx.moveTo(half * 1.4, 0);
           ctx.lineTo(0, half * 0.78);
@@ -968,8 +1009,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
         } else if (kind === ENEMY_STEALTH_KITE) {
           ctx.globalAlpha = Math.max(0.24, Math.min(1, e.actionState[i] || 0.28));
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           ctx.moveTo(half * 1.45, 0);
           ctx.lineTo(half * 0.2, half * 0.72);
@@ -979,8 +1020,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_AEGIS_PENTAGON) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           for (let k = 0; k < 5; k++) {
             const a = (k / 5) * Math.PI * 2;
@@ -993,8 +1034,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_SPIRAL_CROSS) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.lineWidth = 3.0;
           ctx.beginPath();
           ctx.moveTo(-half * 1.15, 0);
@@ -1007,8 +1048,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_OCTO_HIVE) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           for (let k = 0; k < 8; k++) {
             const a = (k / 8) * Math.PI * 2;
@@ -1021,8 +1062,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_SAW_CHARGER) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           for (let k = 0; k < 16; k++) {
             const a = (k / 16) * Math.PI * 2;
@@ -1036,8 +1077,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_TWIN_ORBIT) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           ctx.moveTo(half * 1.28, 0);
           ctx.lineTo(0, half * 0.88);
@@ -1047,8 +1088,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_PRISM_MINELAYER) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           ctx.moveTo(half * 1.3, 0);
           ctx.lineTo(0, half * 1.15);
@@ -1058,8 +1099,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.fill();
           ctx.stroke();
         } else if (kind === ENEMY_PHASE_BLINKER) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           ctx.arc(0, 0, half * 0.95, 0, Math.PI * 2);
           ctx.fill();
@@ -1069,8 +1110,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.arc(0, 0, half * 1.32, 0, Math.PI * 2);
           ctx.stroke();
         } else if (kind === ENEMY_GRAV_ANCHOR) {
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           for (let k = 0; k < 12; k++) {
             const a = (k / 12) * Math.PI * 2;
@@ -1090,8 +1131,8 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.stroke();
         } else if (kind === ENEMY_NOVA_BEACON) {
           const ch = Math.max(0, Math.min(1, e.actionState[i]));
-          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : this.enemyStrokeCss[kind];
-          ctx.fillStyle = infected ? fillInf : this.enemyFillCss[kind];
+          ctx.strokeStyle = flash ? '#ffffff' : infected ? colInf : lateStrokeArr[kind];
+          ctx.fillStyle = infected ? fillInf : lateFillArr[kind];
           ctx.beginPath();
           for (let k = 0; k < 8; k++) {
             const a = (k * Math.PI) / 4;
@@ -1162,6 +1203,32 @@ export class Canvas2DRenderer implements IRenderer {
             ctx.arc(x, y, ringR + 10, a0, a0 + step - 0.16);
             ctx.stroke();
           }
+        }
+        // L4 Boss Stagger Exposed Weak-Point Crosshair Ring (bossStaggerTimer > 0)
+        if (bossStaggerTimer > 0.004) {
+          const stFade = Math.min(1, bossStaggerTimer * 2.5);
+          const stBlink = 0.62 + 0.38 * Math.sin(sim.simTime * 28.0);
+          const wkR = sz * 1.24 + stBlink * 5;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = `rgba(255, 208, 46, ${(0.95 * stFade * stBlink).toFixed(2)})`;
+          ctx.lineWidth = 3.4;
+          ctx.beginPath();
+          ctx.arc(x, y, wkR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(255, 148, 30, ${(0.88 * stFade).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          const inR = sz * (0.86 - 0.06 * stBlink);
+          const outR = sz * (1.44 - 0.06 * stBlink);
+          ctx.moveTo(x - outR, y);
+          ctx.lineTo(x - inR, y);
+          ctx.moveTo(x + inR, y);
+          ctx.lineTo(x + outR, y);
+          ctx.moveTo(x, y - outR);
+          ctx.lineTo(x, y - inR);
+          ctx.moveTo(x, y + inR);
+          ctx.lineTo(x, y + outR);
+          ctx.stroke();
         }
         ctx.restore();
       } else {
@@ -1739,10 +1806,10 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Friendly Ground Pickups (Soft Rounded XP Pearls & Solid Emerald Medical-Cross Medkits)
+    // L1 Refined Ground Pickups (17px Crisp Emerald Medkits + 7.5px/11.5px Soft XP Pearls)
     const pk = sim.pickups;
     if (pk.count > 0) {
-      const pkCol = rgbaStr(theme.pickupColor, 0.78);
+      const pkCol = rgbaStr(theme.pickupColor, 0.46);
       ctx.save();
       for (let i = 0; i < pk.count; i++) {
         const px = pk.x[i];
@@ -1750,57 +1817,57 @@ export class Canvas2DRenderer implements IRenderer {
         if (px < minX || px > maxX || py < minY || py > maxY) continue;
         const pKind = pk.kind[i];
         if (pKind === 2) {
-          // Friendly Medkit: Outer rotating pulsing emerald ring + deep-emerald solid circle + bold upright pure-white '+' cross
-          const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.5 + i);
+          // L1 Refined Medkit: crisp 17px emerald circle + pure-white '+' cross + restrained 0.62 outer ring
+          const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.0 + i);
           ctx.save();
           ctx.translate(px, py);
-          ctx.strokeStyle = `rgba(52, 245, 153, ${(0.55 + 0.35 * breath).toFixed(2)})`;
-          ctx.lineWidth = 2.0;
-          ctx.setLineDash([7, 5]);
+          ctx.strokeStyle = `rgba(52, 240, 152, ${(0.42 + 0.2 * breath).toFixed(2)})`;
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([5, 4]);
           ctx.beginPath();
-          ctx.arc(0, 0, 15.5 + breath * 2.5, sim.simTime * 2.2, sim.simTime * 2.2 + Math.PI * 2);
+          ctx.arc(0, 0, 10.5 + breath * 1.4, sim.simTime * 2.0, sim.simTime * 2.0 + Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
 
           ctx.fillStyle = '#064e3b';
-          ctx.strokeStyle = '#34f599';
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = '#30dc8e';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+          ctx.arc(0, 0, 8.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(-2.4, -7.2, 4.8, 14.4);
-          ctx.fillRect(-7.2, -2.4, 14.4, 4.8);
+          ctx.fillRect(-1.6, -5.0, 3.2, 10.0);
+          ctx.fillRect(-5.0, -1.6, 10.0, 3.2);
           ctx.restore();
         } else if (pKind === 1) {
-          // High-value rich stardust: warm-gold soft starlight halo + rounded glowing orb
-          ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
+          // High-value rich stardust: refined 11.5px warm-gold crystal, alpha 0.68
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.16)';
           ctx.beginPath();
-          ctx.arc(px, py, 11, 0, Math.PI * 2);
+          ctx.arc(px, py, 6.2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 232, 138, 0.85)';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = 'rgba(255, 232, 138, 0.68)';
+          ctx.lineWidth = 1.3;
           ctx.beginPath();
-          ctx.moveTo(px - 8.5, py);
-          ctx.lineTo(px + 8.5, py);
-          ctx.moveTo(px, py - 8.5);
-          ctx.lineTo(px, py + 8.5);
+          ctx.moveTo(px - 5.6, py);
+          ctx.lineTo(px + 5.6, py);
+          ctx.moveTo(px, py - 5.6);
+          ctx.lineTo(px, py + 5.6);
           ctx.stroke();
-          ctx.fillStyle = '#fff3b0';
+          ctx.fillStyle = 'rgba(255, 243, 176, 0.68)';
           ctx.beginPath();
-          ctx.arc(px, py, 4.8, 0, Math.PI * 2);
+          ctx.arc(px, py, 2.8, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Regular XP stardust: soft rounded luminous pearl (no sharp enemy wireframe!)
-          ctx.fillStyle = 'rgba(84, 240, 224, 0.22)';
+          // Regular XP stardust: receded 7.5px soft pearl, alpha 0.46
+          ctx.fillStyle = 'rgba(84, 240, 224, 0.14)';
           ctx.beginPath();
-          ctx.arc(px, py, 6.8, 0, Math.PI * 2);
+          ctx.arc(px, py, 3.75, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = pkCol;
           ctx.beginPath();
-          ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1901,6 +1968,16 @@ export class Canvas2DRenderer implements IRenderer {
 
     ctx.save();
     ctx.translate(p.x, p.y);
+    // L4 Hero Escort Dark Spotlight Cushion (64px radius soft deep-black pad so Hero & Polarity Rings stay 100% locked!)
+    const escortGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 64);
+    escortGrad.addColorStop(0, 'rgba(4, 5, 10, 0.72)');
+    escortGrad.addColorStop(0.55, 'rgba(4, 5, 10, 0.34)');
+    escortGrad.addColorStop(1, 'rgba(4, 5, 10, 0)');
+    ctx.fillStyle = escortGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 64, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.rotate(p.angle);
 
     // Bipolar Phase Twin-Arc Ring around Player Craft + Phase-Shift Flash Wave
@@ -1988,6 +2065,51 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, 38 + (1 - gf) * 14, ga + Math.PI, ga + Math.PI + 1.4);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // L4 Perfect Dash Visual Climax (perfectDashFlashTimer > 0): dual cyan-gold prism rings + aurora starburst!
+    if (perfectDashFlashTimer > 0.004) {
+      const pdFade = Math.min(1, perfectDashFlashTimer / 0.22);
+      const pdProg = 1 - Math.min(1, perfectDashFlashTimer / 0.36);
+      const outerR = 38 + pdProg * 72;
+      const innerR = 29 + pdProg * 56;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.rotate(-p.angle);
+      ctx.strokeStyle = `rgba(56, 245, 255, ${(pdFade * 0.95).toFixed(2)})`;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 214, 72, ${(pdFade * 0.92).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = -sim.simTime * 5.0 + (k / 6) * Math.PI * 2;
+        const hx = Math.cos(a) * innerR;
+        const hy = Math.sin(a) * innerR;
+        if (k === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // Brief high-contrast aurora starburst
+      const sbR = 46 + (1 - pdFade) * 16;
+      ctx.fillStyle = `rgba(116, 250, 255, ${(pdFade * pdFade * 0.85).toFixed(2)})`;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const r = (k & 1) === 0 ? sbR : sbR * 0.16;
+        const a = sim.simTime * 4.5 + (k * Math.PI) / 4;
+        const sx = Math.cos(a) * r;
+        const sy = Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 
@@ -2449,6 +2571,48 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.closePath();
       ctx.fill();
     }
+
+    // L4 Sharp Muzzle Flash Starburst right in front of gun prow (muzzleFlashTimer > 0)
+    if (muzzleFlashTimer > 0.003) {
+      const mf = Math.min(1, muzzleFlashTimer / 0.065);
+      const isSolarPol = playerPolarity === POLARITY_SOLAR;
+      const isAstralPol = playerPolarity === POLARITY_ASTRAL;
+      const mfStroke = isSolarPol
+        ? `rgba(255, 204, 68, ${(0.95 * mf).toFixed(2)})`
+        : isAstralPol
+          ? `rgba(60, 240, 255, ${(0.95 * mf).toFixed(2)})`
+          : rgbaStr(theme.playerTrim, 0.95 * mf);
+      const mfCore = isSolarPol
+        ? `rgba(255, 246, 198, ${(0.92 * mf).toFixed(2)})`
+        : isAstralPol
+          ? `rgba(216, 255, 255, ${(0.92 * mf).toFixed(2)})`
+          : rgbaStr(theme.playerCore, 0.92 * mf);
+      const mx = 33;
+      const starR = 11 + 11 * mf;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = mfStroke;
+      ctx.beginPath();
+      ctx.moveTo(mx + starR * 1.6, 0);
+      ctx.lineTo(mx + starR * 0.2, starR * 0.22);
+      ctx.lineTo(mx, starR * 0.95);
+      ctx.lineTo(mx - starR * 0.2, starR * 0.22);
+      ctx.lineTo(mx - starR * 0.65, 0);
+      ctx.lineTo(mx - starR * 0.2, -starR * 0.22);
+      ctx.lineTo(mx, -starR * 0.95);
+      ctx.lineTo(mx + starR * 0.2, -starR * 0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = mfCore;
+      ctx.beginPath();
+      ctx.moveTo(mx + starR * 1.1, 0);
+      ctx.lineTo(mx, starR * 0.36);
+      ctx.lineTo(mx - starR * 0.32, 0);
+      ctx.lineTo(mx, -starR * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
 
     ctx.restore();
@@ -2500,38 +2664,38 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.save();
       ctx.translate(x, y);
       if (kind === FEATURE_BEACON) {
-        // Friendly emerald ground pad + inward-contracting breathing "fly in here!" ring + capture perimeter & live progress arc
-        ctx.fillStyle = inside ? 'rgba(16, 185, 129, 0.2)' : 'rgba(16, 185, 129, 0.1)';
+        // L1 Restrained Landmark Ring: fine lines & 0.38~0.55 idle opacity (brightening up to 0.85 when player enters!)
+        ctx.fillStyle = inside ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.05)';
         ctx.beginPath();
         ctx.arc(0, 0, rad, 0, Math.PI * 2);
         ctx.fill();
 
         const inwardCycle = (simTime * 0.72 + i * 0.31) % 1.0;
         const inwardR = rad * (1.0 - inwardCycle * 0.66);
-        const inwardAlpha = Math.sin(inwardCycle * Math.PI) * (inside ? 0.8 : 0.58);
+        const inwardAlpha = Math.sin(inwardCycle * Math.PI) * (inside ? 0.72 : 0.42);
         ctx.strokeStyle = `rgba(52, 245, 178, ${inwardAlpha.toFixed(2)})`;
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(0, 0, inwardR, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = inside ? 'rgba(74, 222, 128, 0.85)' : 'rgba(44, 242, 194, 0.55)';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = inside ? 'rgba(74, 222, 128, 0.85)' : 'rgba(44, 242, 194, 0.42)';
+        ctx.lineWidth = inside ? 2.0 : 1.5;
         ctx.beginPath();
         ctx.arc(0, 0, rad, 0, Math.PI * 2);
         ctx.stroke();
 
         if (prog > 0.005) {
-          ctx.strokeStyle = inside ? '#b8fff6' : '#34f5b8';
-          ctx.lineWidth = 4.4;
+          ctx.strokeStyle = inside ? 'rgba(184, 255, 246, 0.85)' : 'rgba(52, 245, 184, 0.54)';
+          ctx.lineWidth = inside ? 3.2 : 2.4;
           ctx.beginPath();
-          ctx.arc(0, 0, rad + 5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+          ctx.arc(0, 0, rad + 4, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
           ctx.stroke();
         }
         const pylonR = Math.max(14, rad * 0.2);
-        ctx.fillStyle = 'rgba(10, 38, 34, 0.94)';
-        ctx.strokeStyle = '#34f5b8';
-        ctx.lineWidth = 2.4;
+        ctx.fillStyle = 'rgba(10, 38, 34, 0.88)';
+        ctx.strokeStyle = inside ? 'rgba(52, 245, 184, 0.85)' : 'rgba(52, 245, 184, 0.55)';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
           const a = simTime * 0.35 + (k / 8) * Math.PI * 2;
@@ -2544,13 +2708,13 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.fill();
         ctx.stroke();
       } else if (kind === FEATURE_REFRACT_PILLAR) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.07)';
         ctx.beginPath();
-        ctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+        ctx.arc(0, 0, rad * 1.2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = hitFlash ? 'rgba(200,252,255,0.65)' : 'rgba(20, 52, 66, 0.9)';
-        ctx.strokeStyle = hitFlash ? '#ffffff' : col;
-        ctx.lineWidth = hitFlash ? 3.8 : 2.6;
+        ctx.fillStyle = hitFlash ? 'rgba(200,252,255,0.62)' : 'rgba(20, 52, 66, 0.82)';
+        ctx.strokeStyle = hitFlash ? '#ffffff' : rgbFloatStr(features.colorR[i], features.colorG[i], features.colorB[i], 0.52);
+        ctx.lineWidth = hitFlash ? 3.0 : 1.8;
         ctx.beginPath();
         for (let k = 0; k < 6; k++) {
           const a = (k / 6) * Math.PI * 2;
@@ -2566,9 +2730,9 @@ export class Canvas2DRenderer implements IRenderer {
         // Hostile 16-tooth crimson-dark-purple serrated sawtooth hazard outer ring
         ctx.save();
         ctx.rotate(-simTime * 1.35 + i);
-        ctx.fillStyle = 'rgba(128, 12, 56, 0.24)';
+        ctx.fillStyle = 'rgba(128, 12, 56, 0.18)';
         ctx.strokeStyle = hitFlash ? '#ffffff' : '#ff2255';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
         for (let k = 0; k < 32; k++) {
           const a = (k / 32) * Math.PI * 2;
@@ -2585,7 +2749,7 @@ export class Canvas2DRenderer implements IRenderer {
 
         ctx.fillStyle = 'rgba(16, 4, 28, 0.94)';
         ctx.strokeStyle = hitFlash ? '#ffffff' : col;
-        ctx.lineWidth = 3.0;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.arc(0, 0, rad * 0.85, 0, Math.PI * 2);
         ctx.fill();
@@ -2595,31 +2759,31 @@ export class Canvas2DRenderer implements IRenderer {
           features.maxHp[i] > 0.001
             ? Math.max(0, Math.min(1, features.hp[i] / features.maxHp[i]))
             : Math.max(0, Math.min(1, features.timer[i] / Math.max(0.01, features.maxTimer[i])));
-        ctx.strokeStyle = '#ff3b72';
-        ctx.lineWidth = 3.4;
+        ctx.strokeStyle = 'rgba(255, 59, 114, 0.82)';
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.arc(0, 0, rad * 1.06, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hpFrac);
         ctx.stroke();
       } else if (kind === FEATURE_SLIPSTREAM) {
         if (st === FEATURE_STATE_COOLDOWN) {
-          ctx.strokeStyle = 'rgba(110, 152, 174, 0.42)';
-          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = 'rgba(110, 152, 174, 0.34)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
           ctx.stroke();
         } else {
-          ctx.fillStyle = 'rgba(32, 236, 176, 0.12)';
+          ctx.fillStyle = 'rgba(32, 236, 176, 0.06)';
           ctx.beginPath();
-          ctx.arc(0, 0, rad * 1.1, 0, Math.PI * 2);
+          ctx.arc(0, 0, rad * 1.08, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#38f8cc';
-          ctx.lineWidth = 3.0;
+          ctx.strokeStyle = 'rgba(56, 248, 204, 0.52)';
+          ctx.lineWidth = 2.0;
           ctx.setLineDash([12, 8]);
           ctx.beginPath();
           ctx.arc(0, 0, rad, simTime * 2, simTime * 2 + Math.PI * 2);
           ctx.stroke();
-          ctx.strokeStyle = '#ffd166';
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = 'rgba(255, 209, 102, 0.46)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(0, 0, rad * 0.78, -simTime * 2.5, -simTime * 2.5 + Math.PI * 2);
           ctx.stroke();
@@ -2627,39 +2791,39 @@ export class Canvas2DRenderer implements IRenderer {
         }
       } else if (kind === FEATURE_DROP_POD) {
         if (st === FEATURE_STATE_TELEGRAPH) {
-          ctx.fillStyle = 'rgba(255, 209, 102, 0.12)';
+          ctx.fillStyle = 'rgba(255, 209, 102, 0.06)';
           ctx.beginPath();
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 214, 102, 0.76)';
-          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = 'rgba(255, 214, 102, 0.48)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(0, 0, rad, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.strokeStyle = '#4ade80';
-          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.52)';
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
           ctx.arc(0, 0, rad * (1 - prog * 0.75), 0, Math.PI * 2);
           ctx.stroke();
         } else if (st === FEATURE_STATE_ACTIVE) {
-          // Friendly warm-gold/emerald ground guidance circle + tall vertical golden supply beacon pillar
-          const pillarPulse = 0.78 + 0.22 * Math.sin(simTime * 6.0 + i);
-          const beamGrad = ctx.createLinearGradient(0, 0, 0, -220);
-          beamGrad.addColorStop(0, `rgba(255, 209, 102, ${(0.55 * pillarPulse).toFixed(2)})`);
-          beamGrad.addColorStop(0.65, `rgba(255, 214, 102, ${(0.22 * pillarPulse).toFixed(2)})`);
+          // Restrained warm-gold/emerald ground ring (0.44~0.54) + slim golden supply pillar
+          const pillarPulse = 0.82 + 0.18 * Math.sin(simTime * 5.5 + i);
+          const beamGrad = ctx.createLinearGradient(0, 0, 0, -210);
+          beamGrad.addColorStop(0, `rgba(255, 209, 102, ${(0.36 * pillarPulse).toFixed(2)})`);
+          beamGrad.addColorStop(0.65, `rgba(255, 214, 102, ${(0.14 * pillarPulse).toFixed(2)})`);
           beamGrad.addColorStop(1, 'rgba(255, 214, 102, 0)');
           ctx.fillStyle = beamGrad;
-          ctx.fillRect(-13, -220, 26, 220);
+          ctx.fillRect(-9, -210, 18, 210);
 
-          ctx.strokeStyle = `rgba(74, 222, 128, ${(0.62 * pillarPulse).toFixed(2)})`;
-          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = `rgba(74, 222, 128, ${(0.46 * pillarPulse).toFixed(2)})`;
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+          ctx.arc(0, 0, rad * 1.24, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.fillStyle = 'rgba(54, 42, 14, 0.94)';
-          ctx.strokeStyle = hitFlash ? '#ffffff' : '#ffd166';
-          ctx.lineWidth = 3.0;
+          ctx.fillStyle = 'rgba(54, 42, 14, 0.9)';
+          ctx.strokeStyle = hitFlash ? '#ffffff' : 'rgba(255, 209, 102, 0.72)';
+          ctx.lineWidth = 2.2;
           const rPod = Math.max(18, rad * 0.85);
           ctx.beginPath();
           for (let k = 0; k < 6; k++) {

@@ -48,7 +48,10 @@ export interface SettingsOpenOptions {
   readonly onChange?: SettingsChangeCallback;
 }
 
-type NumericSettingKey = Exclude<keyof VisualSettings, 'threatClarity' | 'showDamageNumbers'>;
+type NumericSettingKey = Exclude<
+  keyof VisualSettings,
+  'threatClarity' | 'showDamageNumbers' | 'autoOpenLevelUp'
+>;
 
 interface SliderSpec {
   readonly key: NumericSettingKey;
@@ -141,8 +144,8 @@ const SETTINGS_MODAL_STYLES = `
 }
 
 #settings-overlay .settings-frame {
-  width: min(860px, 100%);
-  max-height: min(740px, calc(100dvh - 32px));
+  width: min(900px, 100%);
+  max-height: min(760px, calc(100dvh - 24px));
   display: flex;
   flex-direction: column;
   padding: 1px;
@@ -162,7 +165,7 @@ const SETTINGS_MODAL_STYLES = `
   width: 100%;
   flex: 1;
   min-height: 0;
-  max-height: min(738px, calc(100dvh - 34px));
+  max-height: min(758px, calc(100dvh - 26px));
   padding: 0;
   gap: 0;
   border: none;
@@ -206,7 +209,7 @@ const SETTINGS_MODAL_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 20px 12px;
+  padding: 11px 18px 10px;
   background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
   border-bottom: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
 }
@@ -292,7 +295,7 @@ const SETTINGS_MODAL_STYLES = `
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
-  padding: 0 20px;
+  padding: 0 18px;
   border: none;
   border-radius: 0;
   border-bottom: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
@@ -306,7 +309,7 @@ const SETTINGS_MODAL_STYLES = `
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 10px 14px;
+  padding: 8px 14px;
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -337,10 +340,10 @@ const SETTINGS_MODAL_STYLES = `
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 14px 20px;
+  padding: 11px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -357,13 +360,13 @@ const SETTINGS_MODAL_STYLES = `
 #settings-overlay .settings-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 #settings-overlay .settings-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 #settings-overlay .settings-group-head {
@@ -581,14 +584,14 @@ const SETTINGS_MODAL_STYLES = `
 #settings-overlay .settings-preset-btn {
   appearance: none;
   text-align: left;
-  padding: 9px 10px;
+  padding: 7px 10px;
   border-radius: 2px;
   border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
   background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
   color: var(--text);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
   box-shadow: none;
   transition: border-color 0.12s, background 0.12s;
@@ -669,10 +672,10 @@ const SETTINGS_MODAL_STYLES = `
   box-shadow: none;
 }
 
-/* ==================== Core Combat Switches (2-col) ==================== */
+/* ==================== Core Combat Switches (3-col single-row) ==================== */
 #settings-overlay .settings-toggles-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -680,8 +683,8 @@ const SETTINGS_MODAL_STYLES = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 8px;
+  padding: 8px 10px;
   border-radius: 2px;
   border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
   background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
@@ -774,8 +777,8 @@ const SETTINGS_MODAL_STYLES = `
 #settings-overlay .settings-slider-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 11px 9px;
+  gap: 5px;
+  padding: 7px 10px 8px;
   border-radius: 2px;
   border: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
   background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
@@ -864,7 +867,7 @@ const SETTINGS_MODAL_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 20px;
+  padding: 9px 18px;
   background: var(--surface-sunk, rgba(3, 11, 16, 0.96));
   border-top: 1px solid var(--hairline, rgba(255, 255, 255, 0.16));
 }
@@ -1012,6 +1015,8 @@ export class SettingsModal {
   private readonly threatStateEl: HTMLElement;
   private readonly dmgNumToggleBtn: HTMLButtonElement;
   private readonly dmgNumStateEl: HTMLElement;
+  private readonly autoOpenLevelUpToggleBtn: HTMLButtonElement;
+  private readonly autoOpenLevelUpStateEl: HTMLElement;
 
   private readonly presetModeBadgeEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
@@ -1266,7 +1271,7 @@ export class SettingsModal {
       presetGrid.appendChild(btn);
     }
 
-    // 2 Combat Toggle Switches: Threat Clarity + Floating Damage Numbers
+    // 3 Combat Toggle Switches: Threat Clarity + Damage Numbers + Auto-Open Level-Up
     const togglesGrid = document.createElement('div');
     togglesGrid.className = 'settings-toggles-grid';
 
@@ -1339,7 +1344,26 @@ export class SettingsModal {
     this.dmgNumToggleBtn = dmgToggle.btn;
     this.dmgNumStateEl = dmgToggle.stateEl;
 
-    togglesGrid.append(threatToggle.card, dmgToggle.card);
+    const autoLevelUpToggle = buildToggleCard(
+      '升级自动弹窗',
+      '关闭后暂存底栏，按 C / U 随时连抽',
+      '升级自动弹窗',
+      () => {
+        this.settings = {
+          ...this.settings,
+          autoOpenLevelUp: !this.settings.autoOpenLevelUp,
+        };
+        this.commitAndNotify();
+      },
+    );
+    autoLevelUpToggle.card.setAttribute(
+      'data-tip',
+      '升级自动弹窗|关闭时升级次数自动暂存到底栏，按 C / U 或点击随时选卡，战斗零打断',
+    );
+    this.autoOpenLevelUpToggleBtn = autoLevelUpToggle.btn;
+    this.autoOpenLevelUpStateEl = autoLevelUpToggle.stateEl;
+
+    togglesGrid.append(threatToggle.card, dmgToggle.card, autoLevelUpToggle.card);
     coreGroup.append(themeHead, themeGrid, presetGrid, togglesGrid);
 
     // Group 3: Advanced Optical Tuning (2x3 compact precision slider grid)
@@ -1588,6 +1612,7 @@ export class SettingsModal {
       bgmVolume: this.settings.bgmVolume,
       sfxVolume: this.settings.sfxVolume,
       showDamageNumbers: this.settings.showDamageNumbers,
+      autoOpenLevelUp: this.settings.autoOpenLevelUp,
     };
     this.intensity = preset.intensity;
     this.commitAndNotify();
@@ -1667,6 +1692,12 @@ export class SettingsModal {
     this.dmgNumToggleBtn.setAttribute('aria-checked', String(dmgOn));
     this.dmgNumStateEl.textContent = dmgOn ? '开' : '关';
     this.dmgNumStateEl.classList.toggle('on', dmgOn);
+
+    const autoLvOn = this.settings.autoOpenLevelUp;
+    this.autoOpenLevelUpToggleBtn.classList.toggle('active', autoLvOn);
+    this.autoOpenLevelUpToggleBtn.setAttribute('aria-checked', String(autoLvOn));
+    this.autoOpenLevelUpStateEl.textContent = autoLvOn ? '开' : '关';
+    this.autoOpenLevelUpStateEl.classList.toggle('on', autoLvOn);
 
     for (const { spec, input, valueEl } of this.sliders.values()) {
       const pct = Math.round(this.settings[spec.key] * 100);

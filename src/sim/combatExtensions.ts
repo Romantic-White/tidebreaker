@@ -11,6 +11,7 @@ import {
   WaveAnomalyDef,
   WeaponModId,
 } from '../config/challenges.ts';
+import { SectorRouteNodeId } from '../config/encounters.ts';
 import { MetaBonuses } from '../config/metaUpgrades.ts';
 import { GameModeId, SeededRng } from '../config/modes.ts';
 import {
@@ -163,6 +164,8 @@ export interface ExtendedHudState {
   encountersCompleted: number;
   shopRelicsBought: number;
   overdriveActivations: number;
+  pendingLevelUps: number;
+  pendingEvolutionPicks: number;
   runStats: Readonly<RunAchievementDelta>;
 }
 
@@ -240,6 +243,8 @@ export function createEmptyExtendedHudState(
     encountersCompleted: 0,
     shopRelicsBought: 0,
     overdriveActivations: 0,
+    pendingLevelUps: 0,
+    pendingEvolutionPicks: 0,
     runStats,
   };
 }
@@ -312,6 +317,32 @@ export function spawnSafeArenaFeature(
   return -1;
 }
 
+export function getArenaFeatureCap(
+  kind: number,
+  anomaly: WaveAnomalyDef | null,
+  challengeMods: ChallengeModifiers,
+  routeNodeId: SectorRouteNodeId | null = null,
+): number {
+  switch (kind) {
+    case FEATURE_BEACON:
+      return 1;
+    case FEATURE_SLIPSTREAM:
+      return 1;
+    case FEATURE_DROP_POD:
+      return 1;
+    case FEATURE_REFRACT_PILLAR:
+      return anomaly?.id === 'prismMaze' ||
+        anomaly?.effects.spawnPrismPillars ||
+        routeNodeId === 'prism_labyrinth'
+        ? 4
+        : 2;
+    case FEATURE_VOID_RIFT:
+      return challengeMods.riftPortalCount > 0 || routeNodeId === 'void_breach' ? 2 : 1;
+    default:
+      return 1;
+  }
+}
+
 export function spawnWaveArenaFeatures(
   pool: ArenaFeaturePool,
   wave: number,
@@ -322,22 +353,43 @@ export function spawnWaveArenaFeatures(
   challengeMods: ChallengeModifiers,
   relicAgg: RelicAggregateEffects,
   rng: SeededRng,
+  routeNodeId: SectorRouteNodeId | null = null,
 ): void {
-  // Prune completed or expired leftover landmarks, keeping still-fresh pillars/slipstreams capped
+  // Wave-transition cleanup: remove completed landmarks and uncaptured leftovers from the previous wave
+  // so total active world landmarks stay crisp (2~4 high-clarity objectives) instead of piling up.
   for (let i = pool.count - 1; i >= 0; i--) {
-    if (pool.state[i] === FEATURE_STATE_COMPLETED || pool.kind[i] === FEATURE_REFRACT_PILLAR) {
+    const k = pool.kind[i];
+    const st = pool.state[i];
+    if (st === FEATURE_STATE_COMPLETED) {
+      pool.swapRemove(i);
+      continue;
+    }
+    if (k === FEATURE_REFRACT_PILLAR || k === FEATURE_SLIPSTREAM) {
+      pool.swapRemove(i);
+      continue;
+    }
+    if (k === FEATURE_BEACON && pool.progress[i] <= 0.05) {
+      pool.swapRemove(i);
+      continue;
+    }
+    if (k === FEATURE_VOID_RIFT && (pool.progress[i] <= 0.05 || pool.timer[i] <= pool.maxTimer[i] * 0.5)) {
+      pool.swapRemove(i);
+      continue;
+    }
+    if (k === FEATURE_DROP_POD && st === FEATURE_STATE_ACTIVE && pool.hp[i] >= pool.maxHp[i] * 0.95) {
       pool.swapRemove(i);
     }
   }
 
-  // 1. Prism Maze Anomaly: spawn 5 Refract Pillars in a tactical ring!
-  if (anomaly?.effects.spawnPrismPillars) {
-    const pillarCount = Math.max(5, anomaly.effects.prismPillarCount);
+  // 1. Refract Pillars: capped at 2 normally, 4 for prismMaze anomaly or prism_labyrinth route
+  const pillarCap = getArenaFeatureCap(FEATURE_REFRACT_PILLAR, anomaly, challengeMods, routeNodeId);
+  if (anomaly?.effects.spawnPrismPillars || routeNodeId === 'prism_labyrinth') {
+    const targetPillars = Math.min(pillarCap, Math.max(4, anomaly?.effects.prismPillarCount ?? 4));
     const pillarHp = 260 + wave * 34;
     const ringR = 320;
     const baseAngle = rng.next() * TWO_PI;
-    for (let k = 0; k < pillarCount; k++) {
-      const a = baseAngle + (k / pillarCount) * TWO_PI;
+    for (let k = 0; k < targetPillars && pool.countByKind(FEATURE_REFRACT_PILLAR) < pillarCap; k++) {
+      const a = baseAngle + (k / targetPillars) * TWO_PI;
       let px = playerX + Math.cos(a) * ringR;
       let py = playerY + Math.sin(a) * ringR;
       const d = Math.hypot(px, py);
@@ -346,22 +398,38 @@ export function spawnWaveArenaFeatures(
         px *= s;
         py *= s;
       }
-      pool.spawn(FEATURE_REFRACT_PILLAR, px, py, 34, 58, pillarHp, FEATURE_STATE_ACTIVE);
+      if (!pool.isTooClose(px, py, 34 + 95)) {
+        pool.spawn(FEATURE_REFRACT_PILLAR, px, py, 34, 58, pillarHp, FEATURE_STATE_ACTIVE);
+      }
     }
   } else if (wave >= 2) {
-    // Baseline 1-2 tactical Refract Pillars per wave so refraction plays exist every run!
-    const baselinePillars = wave >= 6 ? 2 : 1;
+    const desiredPillars = Math.min(pillarCap, wave >= 6 ? 2 : 1);
     const pillarHp = 220 + wave * 28;
-    for (let k = 0; k < baselinePillars; k++) {
-      spawnSafeArenaFeature(pool, FEATURE_REFRACT_PILLAR, playerX, playerY, 220, 480, arenaRadius, 34, 52, pillarHp, rng);
+    while (pool.countByKind(FEATURE_REFRACT_PILLAR) < desiredPillars) {
+      if (
+        spawnSafeArenaFeature(
+          pool,
+          FEATURE_REFRACT_PILLAR,
+          playerX,
+          playerY,
+          220,
+          480,
+          arenaRadius,
+          34,
+          52,
+          pillarHp,
+          rng,
+        ) < 0
+      ) {
+        break;
+      }
     }
   }
 
-  // 2. Resonance Beacons (+ supplyBeacon relic + orbitalDrop anomaly)
-  const extraBeacons =
-    relicAgg.extraBeaconsPerWave + (anomaly ? anomaly.effects.extraBeacons : 0);
-  const beaconCount = Math.min(4, 1 + extraBeacons);
-  for (let k = 0; k < beaconCount; k++) {
+  // 2. Resonance Beacon: strictly capped at 1 arena-wide
+  const beaconCap = getArenaFeatureCap(FEATURE_BEACON, anomaly, challengeMods, routeNodeId);
+  const hasBonusBeacon = relicAgg.extraBeaconsPerWave > 0 || (anomaly ? anomaly.effects.extraBeacons > 0 : false);
+  if (pool.countByKind(FEATURE_BEACON) < beaconCap) {
     spawnSafeArenaFeature(
       pool,
       FEATURE_BEACON,
@@ -374,38 +442,48 @@ export function spawnWaveArenaFeatures(
       40,
       0,
       rng,
-      k > 0 ? FEATURE_FLAG_HIGH_VALUE : 0,
+      hasBonusBeacon ? FEATURE_FLAG_HIGH_VALUE : 0,
     );
   }
 
-  // 3. Slipstream Booster Rings (1-2 per wave)
-  const slipCount = wave >= 4 ? 2 : 1;
-  for (let k = 0; k < slipCount; k++) {
+  // 3. Slipstream Booster Ring: strictly capped at 1 arena-wide
+  const slipCap = getArenaFeatureCap(FEATURE_SLIPSTREAM, anomaly, challengeMods, routeNodeId);
+  if (pool.countByKind(FEATURE_SLIPSTREAM) < slipCap) {
     spawnSafeArenaFeature(pool, FEATURE_SLIPSTREAM, playerX, playerY, 240, 520, arenaRadius, 58, 52, 0, rng);
   }
 
-  // 4. Void Spawner Rifts (Rift Surge challenge forces 2; otherwise 1 from Wave 3+)
-  const riftCount = challengeMods.riftPortalCount > 0 ? challengeMods.riftPortalCount : wave >= 3 ? 1 : 0;
+  // 4. Void Spawner Rifts: capped at 1 normally, 2 for riftSurge protocol or void_breach route
+  const riftCap = getArenaFeatureCap(FEATURE_VOID_RIFT, anomaly, challengeMods, routeNodeId);
+  const desiredRifts = Math.min(
+    riftCap,
+    challengeMods.riftPortalCount > 0 || routeNodeId === 'void_breach' ? 2 : wave >= 3 ? 1 : 0,
+  );
   const riftHp = 195 + wave * 36;
-  for (let k = 0; k < riftCount; k++) {
-    spawnSafeArenaFeature(
-      pool,
-      FEATURE_VOID_RIFT,
-      playerX,
-      playerY,
-      360,
-      580,
-      arenaRadius,
-      44,
-      34,
-      riftHp,
-      rng,
-      challengeMods.riftPortalCount > 0 ? FEATURE_FLAG_HIGH_VALUE : 0,
-      2.6 + k * 0.9,
-    );
+  let spawnedRifts = 0;
+  while (pool.countByKind(FEATURE_VOID_RIFT) < desiredRifts) {
+    if (
+      spawnSafeArenaFeature(
+        pool,
+        FEATURE_VOID_RIFT,
+        playerX,
+        playerY,
+        360,
+        580,
+        arenaRadius,
+        44,
+        34,
+        riftHp,
+        rng,
+        challengeMods.riftPortalCount > 0 ? FEATURE_FLAG_HIGH_VALUE : 0,
+        2.6 + spawnedRifts * 0.9,
+      ) < 0
+    ) {
+      break;
+    }
+    spawnedRifts++;
   }
 
-  // 5. Orbital Supply Drop Pod (Wave 2+ or supplyBeacon relic)
+  // 5. Orbital Supply Drop Pod: strictly capped at 1 arena-wide
   if (wave >= 2 || relicAgg.extraBeaconsPerWave > 0) {
     spawnDropPodFeature(pool, wave, playerX, playerY, arenaRadius, rng);
   }
@@ -419,6 +497,7 @@ export function spawnDropPodFeature(
   arenaRadius: number,
   rng: SeededRng,
 ): number {
+  if (pool.countByKind(FEATURE_DROP_POD) >= 1) return -1;
   const podHp = 115 + wave * 16;
   return spawnSafeArenaFeature(
     pool,
@@ -510,7 +589,7 @@ export function updateArenaFeatures(dt: number, host: ArenaFeatureHost): void {
           pool.state[i] = FEATURE_STATE_COMPLETED;
           pool.timer[i] = 0.35;
           const empRadius = 420;
-          const baseDust = Math.round((22 + host.wave * 3) * host.metaBonuses.beaconRewardMult);
+          const baseDust = Math.round((38 + host.wave * 4) * host.metaBonuses.beaconRewardMult);
           host.awardAetherDust(baseDust, fx, fy);
           const xpCount = Math.round(6 * host.metaBonuses.beaconRewardMult);
           for (let k = 0; k < xpCount; k++) {
@@ -606,7 +685,7 @@ function openDropPod(i: number, host: ArenaFeatureHost): void {
   pool.state[i] = FEATURE_STATE_COMPLETED;
   pool.timer[i] = 0.25;
 
-  const baseDust = Math.round((26 + host.wave * 4) * host.metaBonuses.beaconRewardMult);
+  const baseDust = Math.round((32 + host.wave * 4) * host.metaBonuses.beaconRewardMult);
   host.awardAetherDust(baseDust, fx, fy);
 
   for (let k = 0; k < 5; k++) {
@@ -634,7 +713,7 @@ function destroyVoidRift(i: number, host: ArenaFeatureHost): void {
   pool.state[i] = FEATURE_STATE_COMPLETED;
   pool.timer[i] = 0.3;
 
-  const baseDust = Math.round((28 + host.wave * 4) * (highVal ? 1.35 : 1.0));
+  const baseDust = Math.round((35 + host.wave * 4) * (highVal ? 1.25 : 1.0));
   host.awardAetherDust(baseDust, fx, fy);
   const bonusShards = highVal ? 8 : 3;
 

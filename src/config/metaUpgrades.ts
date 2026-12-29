@@ -194,13 +194,13 @@ export const META_UPGRADES: readonly MetaUpgradeDef[] = [
     accentColor: '#36f2b4',
     maxLevel: 5,
     costs: [30, 70, 140, 260, 440],
-    summary: '每级 [生命上限] {+20}，[自愈] {+0.4/秒}',
+    summary: '每级 [生命上限] {+15}，[自愈] {+0.25/秒}',
     describeCurrent: (lv) =>
       lv <= 0
         ? '未强化'
-        : `[生命上限] {+${lv * 20}}，[自愈] {+${(lv * 0.4).toFixed(1)}/秒}`,
+        : `[生命上限] {+${lv * 15}}，[自愈] {+${(lv * 0.25).toFixed(2)}/秒}`,
     describeNext: (nextLv) =>
-      `[生命上限] {+${nextLv * 20}}，[自愈] {+${(nextLv * 0.4).toFixed(1)}/秒}`,
+      `[生命上限] {+${nextLv * 15}}，[自愈] {+${(nextLv * 0.25).toFixed(2)}/秒}`,
   },
   {
     id: 'thruster',
@@ -420,8 +420,8 @@ export function computeMetaBonusesFromLevels(levels: Partial<MetaLevels>): MetaB
   const researchLv = clampMetaLevel('overclockResearch', levels.overclockResearch);
 
   return {
-    maxHpBonus: hullLv * 20 + researchLv * 4,
-    hpRegenPerSec: Number((hullLv * 0.4).toFixed(2)),
+    maxHpBonus: hullLv * 15 + researchLv * 4,
+    hpRegenPerSec: Number((hullLv * 0.25).toFixed(2)),
     damageMult: Number((1 + fpLv * 0.12 + researchLv * 0.02).toFixed(4)),
     fireRateMult: Number((1 + frLv * 0.08).toFixed(4)),
     critChanceBonus: Number((critLv * 0.05).toFixed(4)),

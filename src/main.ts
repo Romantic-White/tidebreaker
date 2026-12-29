@@ -28,6 +28,7 @@ import {
 import {
   getTacticalContractDef,
   getWeaponEvolutionDef,
+  WEAPON_EVOLUTION_LEVELS,
 } from './config/evolutions.ts';
 import type { MetaUpgradeId } from './config/metaUpgrades.ts';
 import {
@@ -43,6 +44,7 @@ import {
 } from './config/modes.ts';
 import {
   ALL_SYNERGY_IDS,
+  ARCHETYPE_TO_SYNERGY,
   type CurseId,
   type ForgeActionId,
   getCurseDef,
@@ -235,7 +237,7 @@ function main(): void {
 
   const sim = new GameSimulation(audio, currentTheme);
   sim.setWalletShards(metaState.shards);
-  sim.setScreenShakeScale(visualSettings.screenShake);
+  sim.setVisualSettings(visualSettings);
   sim.setRunLoadout(selectedHull, activeChallenges, selectedWeaponMod);
   sim.setGameMode(selectedMode);
   renderer.setVisualSettings(visualSettings);
@@ -778,14 +780,31 @@ function main(): void {
   const toastNotice = document.getElementById('toast-notice')!;
   let toastTimer = 0;
 
-  function showToast(message: string): void {
+  function showToast(
+    message: string,
+    options?: { readonly intermission?: boolean; readonly durationMs?: number },
+  ): void {
     toastNotice.textContent = message;
+    toastNotice.classList.toggle('is-intermission-tip', Boolean(options?.intermission));
     toastNotice.classList.remove('hidden');
     if (toastTimer) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       toastNotice.classList.add('hidden');
+      toastNotice.classList.remove('is-intermission-tip');
       toastTimer = 0;
-    }, 3200);
+    }, options?.durationMs ?? 3200);
+  }
+
+  function notifyIntermissionPendingLevelUps(): void {
+    const pendingLv = Math.max(0, Math.floor(sim.pendingLevelUps));
+    if (pendingLv < 2) return;
+    const hasEvo = Math.max(0, Math.floor(sim.pendingEvolutionPicks)) > 0;
+    showToast(
+      hasEvo
+        ? `当前暂存 ×${pendingLv} 次升级（含主炮进化），回到战场按 C / U 随时连抽`
+        : `当前暂存 ×${pendingLv} 次升级，回到战场按 C / U 随时连抽`,
+      { intermission: true, durationMs: 4400 },
+    );
   }
 
   // ==================== Title Hub DOM Refs & Synchronizers ====================
@@ -1100,6 +1119,8 @@ function main(): void {
   const draftPanel = document.getElementById('draft-panel')!;
   const draftEyebrow = document.getElementById('draft-eyebrow')!;
   const draftTitle = document.getElementById('draft-title')!;
+  const draftEvoPill = document.getElementById('draft-evo-pill');
+  const draftBankedBadge = document.getElementById('draft-banked-badge');
   const draftSynergyBar = document.getElementById('draft-synergy-bar')!;
   const draftBanishBanner = document.getElementById('draft-banish-banner')!;
   const draftCards = document.getElementById('draft-cards')!;
@@ -1110,6 +1131,9 @@ function main(): void {
   const draftBanishCountEl = document.getElementById('draft-banish-count')!;
   const btnDraftSkip = document.getElementById('btn-draft-skip') as HTMLButtonElement;
   const draftSkipLabelEl = document.getElementById('draft-skip-label')!;
+  const btnDraftDefer = document.getElementById('btn-draft-defer') as HTMLButtonElement | null;
+
+  let hasShownBankedGuideTip = false;
 
   const endEyebrow = document.getElementById('end-eyebrow')!;
   const endTitle = document.getElementById('end-title')!;
@@ -1244,7 +1268,7 @@ function main(): void {
     records = { ...records, visualIntensity };
     saveRecords(records);
     renderer.setVisualSettings(visualSettings);
-    sim.setScreenShakeScale(visualSettings.screenShake);
+    sim.setVisualSettings(visualSettings);
     audio.setBgmVolume(visualSettings.bgmVolume);
     audio.setSfxVolume(visualSettings.sfxVolume);
     hud.syncVisualIntensity(visualIntensity);
@@ -1252,7 +1276,7 @@ function main(): void {
 
   function syncVisualIntensityLabels(): void {
     renderer.setVisualSettings(visualSettings);
-    sim.setScreenShakeScale(visualSettings.screenShake);
+    sim.setVisualSettings(visualSettings);
     audio.setBgmVolume(visualSettings.bgmVolume);
     audio.setSfxVolume(visualSettings.sfxVolume);
     hud.syncVisualIntensity(visualIntensity);
@@ -2003,6 +2027,7 @@ function main(): void {
     audio.setBgmVolume(visualSettings.bgmVolume);
     audio.setSfxVolume(visualSettings.sfxVolume);
     sim.setWalletShards(metaState.shards);
+    sim.setVisualSettings(visualSettings);
     sim.setRunLoadout(selectedHull, activeChallenges, selectedWeaponMod);
     sim.setGameMode(selectedMode);
 
@@ -2153,6 +2178,108 @@ function main(): void {
     });
   }
 
+  interface DraftSmartTag {
+    readonly label: string;
+    readonly tone: 'fusion' | 'pair' | 'synergy' | 'upgrade';
+  }
+
+  function getDraftSmartTag(
+    id: UpgradeId,
+    curLv: number,
+    fusionHint: ReturnType<typeof getFusionHintForCandidate>,
+  ): DraftSmartTag | null {
+    const def = UPGRADE_MAP[id];
+    if (def.isFusion) {
+      return { label: '★ 双技融合', tone: 'fusion' };
+    }
+    if (fusionHint) {
+      return { label: '✦ 凑齐融合', tone: 'pair' };
+    }
+
+    const synId = ARCHETYPE_TO_SYNERGY[def.archetype];
+    const synDef = SYNERGY_MAP[synId];
+    const curTier = sim.synergyBonuses.tiers[synId];
+    const nextTierDef = synDef
+      ? curTier === 0
+        ? synDef.tiers[0]
+        : curTier === 1
+          ? synDef.tiers[1]
+          : curTier === 2
+            ? synDef.tiers[2]
+            : null
+      : null;
+    if (nextTierDef) {
+      const pointDelta = def.infinite
+        ? curLv === 0 || curLv === 2
+          ? 1
+          : 0
+        : curLv === 0 || curLv === 3
+          ? 1
+          : 0;
+      if (pointDelta > 0) {
+        const reduce = sim.relicAgg.synergyThresholdReduce;
+        const nextReq = Math.max(1, nextTierDef.threshold - reduce);
+        const curPts = sim.synergyPoints[synId];
+        if (curPts < nextReq && curPts + pointDelta >= nextReq) {
+          return { label: '▲ 激活羁绊', tone: 'synergy' };
+        }
+      }
+    }
+
+    if (!def.infinite && curLv >= 1) {
+      return { label: '↑ 主力升星', tone: 'upgrade' };
+    }
+    return null;
+  }
+
+  function syncDraftBankedBadge(isStarterDraft: boolean): void {
+    const pendingLv = Math.max(0, Math.floor(sim.pendingLevelUps));
+    const pendingEvo = Math.max(0, Math.floor(sim.pendingEvolutionPicks));
+
+    if (draftEvoPill) {
+      draftEvoPill.classList.remove('hidden', 'is-ready', 'is-soon');
+      const ownedEvoCount = sim.ownedEvolutions.length;
+      if (pendingEvo > 0 && ownedEvoCount < WEAPON_EVOLUTION_LEVELS.length) {
+        draftEvoPill.classList.add('is-ready');
+        draftEvoPill.textContent =
+          pendingEvo > 1 ? `✦ 主炮进化待领 ×${pendingEvo}` : '✦ 主炮进化待领';
+      } else if (ownedEvoCount < WEAPON_EVOLUTION_LEVELS.length) {
+        const nextEvoLv = WEAPON_EVOLUTION_LEVELS[ownedEvoCount];
+        const lvGap = nextEvoLv - sim.level;
+        if (lvGap > 0 && lvGap <= 2) {
+          draftEvoPill.classList.add('is-soon');
+          draftEvoPill.textContent =
+            lvGap === 1
+              ? `⚡ 下级主炮进化 (LV ${nextEvoLv})`
+              : `⚡ 距主炮进化 2 级 (LV ${nextEvoLv})`;
+        } else {
+          draftEvoPill.classList.add('hidden');
+        }
+      } else {
+        draftEvoPill.classList.add('hidden');
+      }
+    }
+
+    if (!draftBankedBadge) return;
+    // Starter draft is consumed separately from pendingLevelUps until deferred
+    const totalRemaining = isStarterDraft
+      ? 1 + pendingLv + pendingEvo
+      : Math.max(1, pendingLv + pendingEvo);
+    draftBankedBadge.classList.remove('hidden', 'has-multi', 'has-evo');
+    if (pendingEvo > 0) {
+      draftBankedBadge.classList.add('has-evo');
+      draftBankedBadge.textContent =
+        totalRemaining > 1
+          ? `待领剩余：×${totalRemaining}（含主炮进化）`
+          : '待领剩余：×1（含主炮进化）';
+    } else if (totalRemaining > 1) {
+      draftBankedBadge.classList.add('has-multi');
+      draftBankedBadge.textContent = `待领剩余：×${totalRemaining}`;
+    } else {
+      draftBankedBadge.textContent = '最后 1 次';
+    }
+  }
+
   function openDraftModal(choices: UpgradeId[], isStarterDraft = false): void {
     activeDraftChoices = choices;
     banishModeActive = false;
@@ -2160,13 +2287,14 @@ function main(): void {
     draftEyebrow.textContent = '';
     const kbdHintEl = document.createElement('span');
     kbdHintEl.className = 'kbd-hint';
-    kbdHintEl.textContent = `PRISM PROTOCOL // 按 1 ~ ${choices.length} 选择 · R 重随`;
+    kbdHintEl.textContent = `PRISM PROTOCOL // 按 1 ~ ${choices.length} 选择 · R 重随 · Esc 稍后再选`;
     const touchHintEl = document.createElement('span');
     touchHintEl.className = 'touch-hint';
     touchHintEl.textContent = 'PRISM PROTOCOL // 点击选择强化';
     draftEyebrow.append(kbdHintEl, touchHintEl);
 
     draftTitle.textContent = isStarterDraft ? '出征备战 · 免费构筑自选' : `LV ${sim.level} 棱镜协议`;
+    syncDraftBankedBadge(isStarterDraft);
     draftCards.dataset.count = String(choices.length);
     draftPanel.classList.toggle('draft-panel-4', choices.length === 4);
     draftPanel.classList.toggle('draft-panel-wide', choices.length >= 5);
@@ -2186,6 +2314,7 @@ function main(): void {
       const nextLv = curLv + 1;
       const fusionHint =
         !def.isFusion && !def.infinite ? getFusionHintForCandidate(id, sim.build) : null;
+      const smartTag = getDraftSmartTag(id, curLv, fusionHint);
 
       const card = document.createElement('button');
       card.type = 'button';
@@ -2197,6 +2326,9 @@ function main(): void {
             ? 'draft-card draft-card-synergy-ready'
             : 'draft-card';
       card.dataset.archetype = def.archetype;
+      if (smartTag) {
+        card.dataset.rec = smartTag.tone;
+      }
       card.style.setProperty('--card-accent', def.accentColor);
       card.style.setProperty('--card-index', String(i));
 
@@ -2224,11 +2356,22 @@ function main(): void {
           : def.archetype;
       tagGroup.append(iconBox, tagPill);
 
+      const topRight = document.createElement('span');
+      topRight.className = 'draft-card-top-right';
+      if (smartTag) {
+        const recBadge = document.createElement('span');
+        recBadge.className = 'draft-rec-badge';
+        recBadge.dataset.tone = smartTag.tone;
+        recBadge.textContent = smartTag.label;
+        topRight.appendChild(recBadge);
+      }
+
       const keyEl = document.createElement('span');
       keyEl.className = 'draft-key';
       keyEl.textContent = `0${i + 1}`;
+      topRight.appendChild(keyEl);
 
-      top.append(tagGroup, keyEl);
+      top.append(tagGroup, topRight);
 
       const nameEl = document.createElement('div');
       nameEl.className = 'draft-name';
@@ -2324,6 +2467,15 @@ function main(): void {
       showToast(`已跳过协议 · 转化为 +${gained} 星尘碎屑`);
     }
     syncOverlays();
+  });
+
+  btnDraftDefer?.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode !== 'levelup') return;
+    banishModeActive = false;
+    if (sim.deferCurrentUpgrade()) {
+      syncOverlays();
+    }
   });
 
   // ==================== End-of-Run Settlement Modal ====================
@@ -2532,6 +2684,13 @@ function main(): void {
 
   // ==================== Wire Simulation Event Callbacks ====================
   sim.onLevelUpChoices = openDraftModal;
+  sim.onLevelUpBanked = (pendingLevelUps, pendingEvolutions) => {
+    hud.triggerLevelUpBankPop();
+    if (!hasShownBankedGuideTip && pendingLevelUps + pendingEvolutions > 0) {
+      hasShownBankedGuideTip = true;
+      showToast('升级次数已存入底栏！随时按 C / U 或点击底栏展开选卡，战斗不打断！');
+    }
+  };
   sim.onDraftRerolled = () => {
     // openDraftModal is already triggered by onLevelUpChoices immediately after reroll/banish
     banishModeActive = false;
@@ -2548,6 +2707,7 @@ function main(): void {
     currentShopCurseOffers = curseOffer ? [curseOffer] : [];
     shopModal.open(buildShopSnapshot());
     syncOverlays();
+    notifyIntermissionPendingLevelUps();
   };
   sim.onRouteChoices = (nextWave, choices) => {
     const chapter = getSectorChapterForWave(nextWave);
@@ -2565,6 +2725,7 @@ function main(): void {
     });
     sectorRouteModal.open(nextWave, `${chapter.code} · ${chapter.name}`, views, masteryState.autoCruiseRoutes);
     syncOverlays();
+    notifyIntermissionPendingLevelUps();
   };
   sim.onEncounterTriggered = (encounterId: EncounterId) => {
     if (!getGameModeDef(sim.activeMode).rules.isSandbox) {
@@ -2747,6 +2908,12 @@ function main(): void {
       input.polarityShiftPressed = true;
     }
   });
+  document.getElementById('hud-levelup-dock')?.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode === 'playing' && !isAnyModalBlockingStage() && sim.openBankedUpgrade()) {
+      syncOverlays();
+    }
+  });
 
   document.getElementById('btn-pause')!.addEventListener('click', () => {
     if (sim.mode === 'playing') {
@@ -2877,6 +3044,13 @@ function main(): void {
     }
 
     if (evolutionModal.isOpen()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        if (sim.deferCurrentUpgrade()) {
+          syncOverlays();
+        }
+        return;
+      }
       if (evolutionModal.handleKey(code)) {
         e.preventDefault();
       }
@@ -2961,6 +3135,14 @@ function main(): void {
     }
 
     if (sim.mode === 'levelup') {
+      if (code === 'Escape') {
+        e.preventDefault();
+        banishModeActive = false;
+        if (sim.deferCurrentUpgrade()) {
+          syncOverlays();
+        }
+        return;
+      }
       if (code === 'KeyR') {
         e.preventDefault();
         if (!sim.rerollDraft()) {
@@ -2974,6 +3156,16 @@ function main(): void {
       else if (code === 'Digit4' || code === 'Numpad4') handleDraftCardAction(3);
       else if (code === 'Digit5' || code === 'Numpad5') handleDraftCardAction(4);
       else if (code === 'Digit6' || code === 'Numpad6') handleDraftCardAction(5);
+      return;
+    }
+
+    if (sim.mode === 'evolutionPick') {
+      if (code === 'Escape') {
+        e.preventDefault();
+        if (sim.deferCurrentUpgrade()) {
+          syncOverlays();
+        }
+      }
       return;
     }
 
@@ -3013,6 +3205,11 @@ function main(): void {
       } else if (code === 'KeyQ') {
         e.preventDefault();
         input.polarityShiftPressed = true;
+      } else if (code === 'KeyC' || code === 'KeyU') {
+        e.preventDefault();
+        if (sim.openBankedUpgrade()) {
+          syncOverlays();
+        }
       }
     }
 
@@ -3582,13 +3779,16 @@ function main(): void {
     input.polarityShiftPressed = false;
 
     renderer.render(sim, currentTheme, input);
-    hud.update(sim.getHudSnapshot(), dt, sim.getExtendedHudState());
+    const extHud = sim.getExtendedHudState();
+    const bossStaggerTimer = (sim as { bossStaggerTimer?: number }).bossStaggerTimer ?? 0;
+    hud.update(sim.getHudSnapshot(), dt, extHud, bossStaggerTimer);
     hud.syncTacticalTelemetry(
       sim.playerPolarity,
       sim.polarityShiftCooldown,
       sim.polarityAbsorbCount,
       sim.activeContract,
       sim.activeMode === 'sandbox',
+      extHud,
     );
 
     requestAnimationFrame(frame);

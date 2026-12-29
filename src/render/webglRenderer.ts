@@ -153,6 +153,9 @@ export interface RenderExtras {
   readonly playerPolarity?: number;
   readonly polarityShiftFlashTimer?: number;
   readonly activeChapterIndex?: number;
+  readonly muzzleFlashTimer?: number;
+  readonly perfectDashFlashTimer?: number;
+  readonly bossStaggerTimer?: number;
 }
 
 type SimulationWithRenderExtras = GameSimulation & {
@@ -173,6 +176,9 @@ type SimulationWithRenderExtras = GameSimulation & {
   playerPolarity?: number;
   polarityShiftFlashTimer?: number;
   activeChapterIndex?: number;
+  muzzleFlashTimer?: number;
+  perfectDashFlashTimer?: number;
+  bossStaggerTimer?: number;
 };
 
 type VisualSettingsWithDamageToggle = VisualSettings & {
@@ -2695,73 +2701,73 @@ void main() {
   }
 
   if (shape > 47.5 && shape < 48.5) {
-    // 48: SHAPE_MEDKIT_CROSS — Friendly Repair Medkit (Deep Emerald Solid Circle + Bold Upright Pure-White Medical Cross + Rotating Pulsing Green Ring)
+    // 48: SHAPE_MEDKIT_CROSS — L1 Refined Repair Medkit (Crisp 17px Solid Emerald Medallion + Pure-White '+' + Restrained 0.62 Outer Ring)
     float r = length(v_uv);
     if (r > 1.0) discard;
     vec2 a = abs(v_uv);
     float ang = atan(v_uv.y, v_uv.x);
-    float pulse = 0.86 + 0.14 * sin(u_time * 7.5 + param * 6.283);
+    float pulse = 0.90 + 0.10 * sin(u_time * 6.5 + param * 6.283);
 
-    // Outer rotating pulsing emerald-mint beacon ring (r in 0.83..0.99)
-    float outerBand = smoothstep(0.83, 0.88, r) * smoothstep(1.0, 0.94, r);
-    float rotArc = smoothstep(-0.18, 0.22, cos((ang - u_time * 2.2) * 4.0));
+    // Restrained rotating emerald outer ring (r in 0.85..0.99, capped at soft 0.62 alpha)
+    float outerBand = smoothstep(0.85, 0.90, r) * smoothstep(1.0, 0.95, r);
+    float rotArc = smoothstep(-0.18, 0.22, cos((ang - u_time * 2.0) * 4.0));
     float ringMask = outerBand * (0.45 + 0.55 * rotArc);
 
     // Solid deep-emerald circular medallion (r <= 0.77)
-    float diskAA = smoothstep(0.78, 0.72, r);
-    float diskBorder = smoothstep(0.63, 0.70, r) * diskAA;
+    float diskAA = smoothstep(0.78, 0.71, r);
+    float diskBorder = smoothstep(0.62, 0.70, r) * diskAA;
 
-    // Thick, bold upright medical cross '+'
-    float crossV = smoothstep(0.19, 0.14, a.x) * smoothstep(0.51, 0.45, a.y);
-    float crossH = smoothstep(0.19, 0.14, a.y) * smoothstep(0.51, 0.45, a.x);
+    // Sharp upright medical cross '+'
+    float crossV = smoothstep(0.19, 0.13, a.x) * smoothstep(0.51, 0.44, a.y);
+    float crossH = smoothstep(0.19, 0.13, a.y) * smoothstep(0.51, 0.44, a.x);
     float crossMask = max(crossV, crossH) * diskAA;
     float crossInner = max(
-      smoothstep(0.12, 0.06, a.x) * smoothstep(0.44, 0.36, a.y),
-      smoothstep(0.12, 0.06, a.y) * smoothstep(0.44, 0.36, a.x)
+      smoothstep(0.12, 0.05, a.x) * smoothstep(0.44, 0.36, a.y),
+      smoothstep(0.12, 0.05, a.y) * smoothstep(0.44, 0.36, a.x)
     ) * diskAA;
 
-    float totalAlpha = v_color.a * clamp(max(diskAA, ringMask * 0.92), 0.0, 1.0);
+    float totalAlpha = v_color.a * clamp(max(diskAA, ringMask * 0.62), 0.0, 1.0);
     if (totalAlpha < 0.015) discard;
 
-    vec3 deepEmerald = vec3(0.025, 0.28, 0.16);
-    vec3 brightEmerald = vec3(0.18, 0.98, 0.62) * (1.12 * pulse);
-    vec3 pureCross = mix(vec3(0.82, 1.0, 0.92), vec3(1.0, 1.0, 1.0), crossInner);
+    vec3 deepEmerald = vec3(0.025, 0.26, 0.15);
+    vec3 brightEmerald = vec3(0.16, 0.88, 0.56) * pulse;
+    vec3 pureCross = mix(vec3(0.84, 1.0, 0.92), vec3(1.0, 1.0, 1.0), crossInner);
 
-    vec3 diskCol = mix(deepEmerald, brightEmerald, diskBorder * 0.95);
-    diskCol = mix(diskCol, pureCross * 1.24, crossMask);
-    vec3 c = mix(brightEmerald * 1.15, diskCol, diskAA);
+    vec3 diskCol = mix(deepEmerald, brightEmerald, diskBorder * 0.88);
+    diskCol = mix(diskCol, pureCross * 1.06, crossMask);
+    vec3 c = mix(brightEmerald * 0.96, diskCol, diskAA);
     fragColor = vec4(c, totalAlpha);
     return;
   }
 
   if (shape > 48.5 && shape < 49.5) {
-    // 49: SHAPE_XP_GEM — Soft Rounded Solid Luminous Collectible Pearl (ZERO harsh dark enemy wireframe!)
-    // param < 0.5: standard stardust orb; param >= 0.5: high-value warm-gold starlight orb
+    // 49: SHAPE_XP_GEM — L1 Soft Ground Collectible Pearl (Receded to visual floor, ZERO enemy/bullet confusion!)
+    // param < 0.5: standard stardust orb (7.5px, 0.46a); param >= 0.5: high-value warm-gold starlight orb (11.5px, 0.68a)
     float r = length(v_uv);
     if (r > 1.0) discard;
     vec2 a = abs(v_uv);
-    float softHalo = pow(max(0.0001, 1.0 - r), 1.85);
+    float softHalo = pow(max(0.0001, 1.0 - r), 2.05);
     float pearlBody = smoothstep(0.66, 0.24, r);
     float pearlCore = smoothstep(0.36, 0.06, r);
 
     if (param >= 0.5) {
-      // High-value rich stardust: warm-gold 4-point soft starlight rays + glowing golden pearl core
+      // High-value rich stardust: gentle warm-gold 4-point starlight rays + glowing golden pearl core
       float starCross = max(
-        smoothstep(0.18, 0.02, a.y) * pow(max(0.0001, 1.0 - a.x), 1.5),
-        smoothstep(0.18, 0.02, a.x) * pow(max(0.0001, 1.0 - a.y), 1.5)
-      ) * 0.85;
-      float alpha = v_color.a * clamp(softHalo * 0.62 + pearlBody * 0.92 + starCross * 0.72, 0.0, 1.0);
+        smoothstep(0.16, 0.02, a.y) * pow(max(0.0001, 1.0 - a.x), 1.6),
+        smoothstep(0.16, 0.02, a.x) * pow(max(0.0001, 1.0 - a.y), 1.6)
+      ) * 0.72;
+      float alpha = v_color.a * clamp(softHalo * 0.52 + pearlBody * 0.88 + starCross * 0.65, 0.0, 1.0);
       if (alpha < 0.015) discard;
-      vec3 warmGold = vec3(1.0, 0.82, 0.26);
-      vec3 softCore = vec3(1.0, 0.96, 0.74);
-      vec3 c = warmGold * (softHalo * 0.95 + pearlBody * 1.15 + starCross * 1.05) + softCore * (pearlCore * 0.92);
+      vec3 warmGold = vec3(0.96, 0.78, 0.24);
+      vec3 softCore = vec3(1.0, 0.94, 0.72);
+      vec3 c = warmGold * (softHalo * 0.82 + pearlBody * 0.96 + starCross * 0.88) + softCore * (pearlCore * 0.74);
       fragColor = vec4(c, alpha);
       return;
     }
 
-    float alpha = v_color.a * clamp(softHalo * 0.58 + pearlBody * 0.88, 0.0, 1.0);
+    float alpha = v_color.a * clamp(softHalo * 0.48 + pearlBody * 0.84, 0.0, 1.0);
     if (alpha < 0.015) discard;
-    vec3 c = v_color.rgb * (softHalo * 0.9 + pearlBody * 1.12) + tintedCore(v_color.rgb, 0.48) * (pearlCore * 0.86);
+    vec3 c = v_color.rgb * (softHalo * 0.76 + pearlBody * 0.92) + tintedCore(v_color.rgb, 0.42) * (pearlCore * 0.68);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -3205,6 +3211,12 @@ export class WebGL2Renderer implements IRenderer {
       0,
       extras?.polarityShiftFlashTimer ?? simExt.polarityShiftFlashTimer ?? 0,
     );
+    const muzzleFlashTimer = Math.max(0, extras?.muzzleFlashTimer ?? simExt.muzzleFlashTimer ?? 0);
+    const perfectDashFlashTimer = Math.max(
+      0,
+      extras?.perfectDashFlashTimer ?? simExt.perfectDashFlashTimer ?? 0,
+    );
+    const bossStaggerTimer = Math.max(0, extras?.bossStaggerTimer ?? simExt.bossStaggerTimer ?? 0);
     const rawChapterIdx =
       extras?.activeChapterIndex ?? simExt.activeChapterIndex ?? getSectorChapterIndex(sim.wave);
     const activeChapterIndex = Math.max(
@@ -3481,9 +3493,14 @@ export class WebGL2Renderer implements IRenderer {
       const hpParam = hpRatio < 0.12 ? 0.12 : hpRatio > 1.0 ? 1.0 : hpRatio;
 
       if (kind === ENEMY_CORE) {
-        // Multi-layered armored rotating Wave Boss fortress (9 distinct Boss silhouettes!)
+        // Multi-layered armored rotating Wave Boss fortress (9 distinct Boss silhouettes! Always L2/L4 100% brightness)
         const bossCol = sim.activeBossDef ? sim.activeBossDef.accentRgba : co;
         const bossShape = sim.activeBossDef ? sim.activeBossDef.visualShape : 'hex_core';
+        const isStaggered = bossStaggerTimer > 0.004;
+        const staggerPulse = isStaggered ? 0.5 + 0.5 * Math.sin(sim.simTime * 26.0) : 0;
+        // Expose vivid glowing armor fracture cracks across the Boss hull during stagger window!
+        const bossHpParam = isStaggered ? Math.min(hpParam, 0.16) : hpParam;
+        const bossFlash = isStaggered ? Math.max(flash, 0.22 + staggerPulse * 0.34) : flash;
 
         // Outer protective ring + rotating shield segment ring when shields remain
         this.pushInstance(x, y, sz * 2.38, sz * 2.38, 0, 3.0, 0.08, 0, bossCol[0], bossCol[1], bossCol[2], 0.56);
@@ -3509,10 +3526,10 @@ export class WebGL2Renderer implements IRenderer {
           const orbR = sz * 0.54;
           const ox = Math.cos(eang[i] * 1.4) * orbR;
           const oy = Math.sin(eang[i] * 1.4) * orbR;
-          this.pushInstance(x, y, orbR * 2.1, 14, eang[i] * 1.4, 2.0, 0, flash, bossCol[0], bossCol[1], bossCol[2], 0.92);
-          this.pushInstance(x + ox, y + oy, sz * 0.96, sz * 0.78, eang[i] * 1.4, 9.0, hpParam * wireSign, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
-          this.pushInstance(x - ox, y - oy, sz * 0.96, sz * 0.78, eang[i] * 1.4 + Math.PI, 9.0, hpParam * wireSign, flash, ci[0], ci[1], ci[2], 0.98);
-          this.pushInstance(x, y, sz * 0.42, sz * 0.42, -eang[i] * 2.0, 5.0, 0, flash, 1.0, 0.98, 0.92, 1.0);
+          this.pushInstance(x, y, orbR * 2.1, 14, eang[i] * 1.4, 2.0, 0, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.92);
+          this.pushInstance(x + ox, y + oy, sz * 0.96, sz * 0.78, eang[i] * 1.4, 9.0, bossHpParam * wireSign, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x - ox, y - oy, sz * 0.96, sz * 0.78, eang[i] * 1.4 + Math.PI, 9.0, bossHpParam * wireSign, bossFlash, ci[0], ci[1], ci[2], 0.98);
+          this.pushInstance(x, y, sz * 0.42, sz * 0.42, -eang[i] * 2.0, 5.0, 0, bossFlash, 1.0, 0.98, 0.92, 1.0);
         } else if (bossShape === 'prism_serpent') {
           // 九节棱蛇 · 多段折光巨兽: 9 articulated refracting segments tapering from head to tail!
           const segCount = sim.bossSerpentCount;
@@ -3530,8 +3547,8 @@ export class WebGL2Renderer implements IRenderer {
               segSz * 0.85,
               segAng,
               9.0,
-              hpParam * wireSign,
-              flash * 0.7,
+              bossHpParam * wireSign,
+              bossFlash * 0.7,
               bossCol[0] * (0.7 + 0.3 * frac),
               bossCol[1],
               bossCol[2] * (0.65 + 0.35 * frac),
@@ -3539,39 +3556,39 @@ export class WebGL2Renderer implements IRenderer {
             );
           }
           // Armored serpent head crest
-          this.pushInstance(x, y, sz * 1.48, sz * 1.08, eang[i], 7.0, hpParam * wireSign, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
-          this.pushInstance(x, y, sz * 0.62, sz * 0.62, -eang[i] * 2.0, 5.0, 0, flash, ci[0], ci[1], ci[2], 1.0);
+          this.pushInstance(x, y, sz * 1.48, sz * 1.08, eang[i], 7.0, bossHpParam * wireSign, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 0.62, sz * 0.62, -eang[i] * 2.0, 5.0, 0, bossFlash, ci[0], ci[1], ci[2], 1.0);
         } else if (bossShape === 'gear_emperor') {
           // 星轮巨锯 · 八翼旋转齿轮皇: Colossal counter-rotating 8-tooth spiked saw wheels!
-          this.pushInstance(x, y, sz * 1.88, sz * 1.88, eang[i] * 1.9, SHAPE_SAW_STAR, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
-          this.pushInstance(x, y, sz * 1.24, sz * 1.24, -eang[i] * 2.6, SHAPE_SAW_STAR, hpParam, flash, ci[0], ci[1], ci[2], 0.94);
-          this.pushInstance(x, y, sz * 0.66, sz * 0.66, eang[i], 8.0, hpParam, flash, 1.0, 0.85, 0.42, 0.98);
+          this.pushInstance(x, y, sz * 1.88, sz * 1.88, eang[i] * 1.9, SHAPE_SAW_STAR, bossHpParam, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.24, sz * 1.24, -eang[i] * 2.6, SHAPE_SAW_STAR, bossHpParam, bossFlash, ci[0], ci[1], ci[2], 0.94);
+          this.pushInstance(x, y, sz * 0.66, sz * 0.66, eang[i], 8.0, bossHpParam, bossFlash, 1.0, 0.85, 0.42, 0.98);
         } else if (bossShape === 'void_tesseract') {
           // 虚空超立方 · 双重嵌套方阵: Dual nested counter-rotating hypercube frames + inner core!
-          this.pushInstance(x, y, sz * 1.72, sz * 1.72, eang[i] * 0.85, 0.0, -hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
-          this.pushInstance(x, y, sz * 1.22, sz * 1.22, eang[i] * 0.85 + Math.PI * 0.25, 0.0, -hpParam, flash, 0.45, 0.92, 1.0, 0.95);
-          this.pushInstance(x, y, sz * 0.78, sz * 0.78, -eang[i] * 1.6, 0.0, hpParam, flash, ci[0], ci[1], ci[2], 0.96);
-          this.pushInstance(x, y, sz * 0.42, sz * 0.42, eang[i] * 2.4, 5.0, 0, flash, 1.0, 0.95, 1.0, 1.0);
+          this.pushInstance(x, y, sz * 1.72, sz * 1.72, eang[i] * 0.85, 0.0, -bossHpParam, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.22, sz * 1.22, eang[i] * 0.85 + Math.PI * 0.25, 0.0, -bossHpParam, bossFlash, 0.45, 0.92, 1.0, 0.95);
+          this.pushInstance(x, y, sz * 0.78, sz * 0.78, -eang[i] * 1.6, 0.0, bossHpParam, bossFlash, ci[0], ci[1], ci[2], 0.96);
+          this.pushInstance(x, y, sz * 0.42, sz * 0.42, eang[i] * 2.4, 5.0, 0, bossFlash, 1.0, 0.95, 1.0, 1.0);
         } else if (bossShape === 'cryo_sovereign') {
           // 霜蚀晶皇 · 六棱雪晶: Crystalline 6-point snowflake + counter-rotating frost hex core
-          this.pushInstance(x, y, sz * 1.96, sz * 1.96, eang[i] * 1.1, SHAPE_SNOWFLAKE, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
-          this.pushInstance(x, y, sz * 1.12, sz * 1.12, -eang[i] * 1.7, 8.0, hpParam, flash, 0.78, 0.98, 1.0, 0.96);
-          this.pushInstance(x, y, sz * 0.56, sz * 0.56, eang[i] * 2.2, SHAPE_STAR_PYLON, 1.0, flash, 1.0, 1.0, 1.0, 1.0);
+          this.pushInstance(x, y, sz * 1.96, sz * 1.96, eang[i] * 1.1, SHAPE_SNOWFLAKE, bossHpParam, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 1.12, sz * 1.12, -eang[i] * 1.7, 8.0, bossHpParam, bossFlash, 0.78, 0.98, 1.0, 0.96);
+          this.pushInstance(x, y, sz * 0.56, sz * 0.56, eang[i] * 2.2, SHAPE_STAR_PYLON, 1.0, bossFlash, 1.0, 1.0, 1.0, 1.0);
         } else if (bossShape === 'photon_valkyrie') {
           // 光澜女武神 · 黄金翼矛: Radiant gold-magenta winged lance + twin swept prism wings
           const aimA = Math.atan2(sim.player.y - y, sim.player.x - x);
           const perpX = -Math.sin(aimA) * (sz * 0.58);
           const perpY = Math.cos(aimA) * (sz * 0.58);
-          this.pushInstance(x + perpX, y + perpY, sz * 1.25, sz * 0.62, aimA + 0.52, 7.0, hpParam, flash, 1.0, 0.44, 0.82, 0.95);
-          this.pushInstance(x - perpX, y - perpY, sz * 1.25, sz * 0.62, aimA - 0.52, 7.0, hpParam, flash, 1.0, 0.44, 0.82, 0.95);
-          this.pushInstance(x, y, sz * 1.92, sz * 1.02, aimA, 7.0, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.99);
-          this.pushInstance(x, y, sz * 0.54, sz * 0.54, -eang[i] * 2.4, 5.0, 0, flash, 1.0, 0.96, 0.82, 1.0);
+          this.pushInstance(x + perpX, y + perpY, sz * 1.25, sz * 0.62, aimA + 0.52, 7.0, bossHpParam, bossFlash, 1.0, 0.44, 0.82, 0.95);
+          this.pushInstance(x - perpX, y - perpY, sz * 1.25, sz * 0.62, aimA - 0.52, 7.0, bossHpParam, bossFlash, 1.0, 0.44, 0.82, 0.95);
+          this.pushInstance(x, y, sz * 1.92, sz * 1.02, aimA, 7.0, bossHpParam, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.99);
+          this.pushInstance(x, y, sz * 0.54, sz * 0.54, -eang[i] * 2.4, 5.0, 0, bossFlash, 1.0, 0.96, 0.82, 1.0);
         } else if (bossShape === 'omega_throne') {
           // 终焉棱镜神座 · 十二环虹光王座: Grand nested 12-edge iridescent prism throne!
-          this.pushInstance(x, y, sz * 2.02, sz * 2.02, eang[i] * 0.75, SHAPE_DODECAGON, hpParam, flash, bossCol[0], bossCol[1], bossCol[2], 0.98);
-          this.pushInstance(x, y, sz * 1.54, sz * 1.54, -eang[i] * 1.35, SHAPE_SNOWFLAKE, hpParam, flash, 0.36, 0.95, 1.0, 0.94);
-          this.pushInstance(x, y, sz * 1.08, sz * 1.08, eang[i] * 1.9, SHAPE_STAR_PYLON, 1.0, flash, 1.0, 0.84, 0.34, 0.96);
-          this.pushInstance(x, y, sz * 0.52, sz * 0.52, -eang[i] * 2.6, 5.0, 0, flash, 1.0, 0.98, 1.0, 1.0);
+          this.pushInstance(x, y, sz * 2.02, sz * 2.02, eang[i] * 0.75, SHAPE_DODECAGON, bossHpParam, bossFlash, bossCol[0], bossCol[1], bossCol[2], 0.98);
+          this.pushInstance(x, y, sz * 1.54, sz * 1.54, -eang[i] * 1.35, SHAPE_SNOWFLAKE, bossHpParam, bossFlash, 0.36, 0.95, 1.0, 0.94);
+          this.pushInstance(x, y, sz * 1.08, sz * 1.08, eang[i] * 1.9, SHAPE_STAR_PYLON, 1.0, bossFlash, 1.0, 0.84, 0.34, 0.96);
+          this.pushInstance(x, y, sz * 0.52, sz * 0.52, -eang[i] * 2.6, 5.0, 0, bossFlash, 1.0, 0.98, 1.0, 1.0);
         } else {
           // Classic multi-layered Hex Fortress Bosses
           this.pushInstance(
@@ -3581,8 +3598,8 @@ export class WebGL2Renderer implements IRenderer {
             sz * 1.66,
             eang[i],
             8.0,
-            hpParam * wireSign,
-            flash,
+            bossHpParam * wireSign,
+            bossFlash,
             bossCol[0],
             bossCol[1],
             bossCol[2],
@@ -3595,8 +3612,8 @@ export class WebGL2Renderer implements IRenderer {
             sz * 0.98,
             -eang[i] * 1.4,
             0.0,
-            hpParam,
-            flash,
+            bossHpParam,
+            bossFlash,
             ci[0],
             ci[1],
             ci[2],
@@ -3610,7 +3627,7 @@ export class WebGL2Renderer implements IRenderer {
             eang[i] * 2.2,
             5.0,
             0.0,
-            flash,
+            bossFlash,
             ci[0],
             ci[1],
             ci[2],
@@ -3619,6 +3636,9 @@ export class WebGL2Renderer implements IRenderer {
         }
         continue;
       }
+
+      // L2 Threat Hierarchy: regular mobs softly toned to 0.76x (snapping to 1.0x on hit flash), reserving 100% full luminance for Elites, Bosses & Hero!
+      const l2Scale = eIsElite[i] > 0 ? 1.0 : 0.76 + flash * 0.24;
 
       if (kind === ENEMY_FAST) {
         // 锋刃三角 (Dart Triangle): layered swept spear-dart pointing along velocity
@@ -3633,9 +3653,9 @@ export class WebGL2Renderer implements IRenderer {
           7.0,
           infected ? hpParam : hpParam * wireSign,
           dartFlash,
-          col[0],
-          col[1],
-          col[2],
+          col[0] * l2Scale,
+          col[1] * l2Scale,
+          col[2] * l2Scale,
           col[3],
         );
         continue;
@@ -3654,9 +3674,9 @@ export class WebGL2Renderer implements IRenderer {
           8.0,
           infected ? hpParam : hpParam * wireSign,
           hexFlash,
-          col[0],
-          col[1],
-          col[2],
+          col[0] * l2Scale,
+          col[1] * l2Scale,
+          col[2] * l2Scale,
           col[3],
         );
         continue;
@@ -3675,9 +3695,9 @@ export class WebGL2Renderer implements IRenderer {
           9.0,
           infected ? hpParam : hpParam * wireSign,
           spFlash,
-          col[0],
-          col[1],
-          col[2],
+          col[0] * l2Scale,
+          col[1] * l2Scale,
+          col[2] * l2Scale,
           col[3],
         );
         continue;
@@ -3696,16 +3716,16 @@ export class WebGL2Renderer implements IRenderer {
           10.0,
           infected ? hpParam : hpParam * wireSign,
           pFlash,
-          col[0],
-          col[1],
-          col[2],
+          col[0] * l2Scale,
+          col[1] * l2Scale,
+          col[2] * l2Scale,
           col[3],
         );
         continue;
       }
 
       if (infected) {
-        this.pushInstance(x, y, sz * 1.16, sz * 1.16, eang[i], 1.0, emix[i], flash, pi[0], pi[1], pi[2], 1.0);
+        this.pushInstance(x, y, sz * 1.16, sz * 1.16, eang[i], 1.0, emix[i], flash, pi[0] * l2Scale, pi[1] * l2Scale, pi[2] * l2Scale, 1.0);
         continue;
       }
 
@@ -3720,9 +3740,9 @@ export class WebGL2Renderer implements IRenderer {
           9.0,
           hpParam * wireSign,
           flash,
-          ps[0],
-          ps[1],
-          ps[2],
+          ps[0] * l2Scale,
+          ps[1] * l2Scale,
+          ps[2] * l2Scale,
           0.98,
         );
         continue;
@@ -3731,12 +3751,12 @@ export class WebGL2Renderer implements IRenderer {
       if (kind >= ENEMY_SNIPER && kind <= ENEMY_NOVA_BEACON) {
         // Zero-GC theme-harmonized late 11 archetypes (strict Black-Gold/Ivory/Copper wireframe in UMBRA; 35% theme-blended elsewhere!)
         const cOff = kind * 3;
-        const cr = mainRgb[cOff];
-        const cg = mainRgb[cOff + 1];
-        const cb = mainRgb[cOff + 2];
-        const ar = accRgb[cOff];
-        const ag = accRgb[cOff + 1];
-        const ab = accRgb[cOff + 2];
+        const cr = mainRgb[cOff] * l2Scale;
+        const cg = mainRgb[cOff + 1] * l2Scale;
+        const cb = mainRgb[cOff + 2] * l2Scale;
+        const ar = accRgb[cOff] * l2Scale;
+        const ag = accRgb[cOff + 1] * l2Scale;
+        const ab = accRgb[cOff + 2] * l2Scale;
         const wireHp = hpParam * wireSign;
 
         if (kind === ENEMY_SNIPER) {
@@ -3777,9 +3797,9 @@ export class WebGL2Renderer implements IRenderer {
       }
 
       const m = emix[i];
-      const r = p1[0] + (p2[0] - p1[0]) * m;
-      const g = p1[1] + (p2[1] - p1[1]) * m;
-      const b = p1[2] + (p2[2] - p1[2]) * m;
+      const r = (p1[0] + (p2[0] - p1[0]) * m) * l2Scale;
+      const g = (p1[1] + (p2[1] - p1[1]) * m) * l2Scale;
+      const b = (p1[2] + (p2[2] - p1[2]) * m) * l2Scale;
       this.pushInstance(x, y, sz, sz, eang[i], 0.0, hpParam * wireSign, flash, r, g, b, p1[3]);
     }
 
@@ -3812,30 +3832,30 @@ export class WebGL2Renderer implements IRenderer {
     // Dark pitch-black event horizon cores for active Singularity Black Holes
     pushVfxOpaqueInstances(sim.vfx, theme, sim.simTime, this.pushInstBound);
 
-    // Solid Alpha-Blended Friendly Medkits (pickup.kind === 2): Deep Emerald Circle + Pure White Medical Cross '+'
+    // L1 Refined Friendly Medkits (pickup.kind === 2): Crisp 17px Solid Emerald Circle + Pure White '+' + Restrained 0.62 Outer Ring
     const pkOpaque = sim.pickups;
     for (let i = 0; i < pkOpaque.count; i++) {
       if (pkOpaque.kind[i] !== 2) continue;
       const x = pkOpaque.x[i];
       const y = pkOpaque.y[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      this.pushInstance(x, y, 30, 30, 0, SHAPE_MEDKIT_CROSS, (i * 0.27) % 1.0, 0, 0.16, 0.96, 0.58, 0.99);
+      this.pushInstance(x, y, 17, 17, 0, SHAPE_MEDKIT_CROSS, (i * 0.27) % 1.0, 0, 0.16, 0.9, 0.56, 0.94);
     }
 
-    // Soft dark contrast cushion beneath the hero craft so it commands the screen cleanly
+    // L4 Hero Escort Dark Spotlight Cushion (64px radius -> 128px diameter soft deep-black pad beneath hero craft)
     this.pushInstance(
       sim.player.x,
       sim.player.y,
-      82,
-      82,
+      128,
+      128,
       0,
       6.0,
       0,
       0,
-      theme.bgOuter[0],
-      theme.bgOuter[1],
-      theme.bgOuter[2],
-      0.86,
+      0.01,
+      0.012,
+      0.022,
+      0.72,
     );
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, false);
@@ -3846,8 +3866,8 @@ export class WebGL2Renderer implements IRenderer {
     this.activeAlphaScale = s.vfxOpacity;
     this.activeRgbScale = 0.56 + 0.42 * s.vfxBrightness;
 
-    // Pass 3: Additive HDR Emissive Layer (Pickups, Trails, Shockwaves, Hex Shields, Bullets, Blades, Light-Needle Sparks, VFX, Enemy Lasers/Bolts, Thrusters)
-    // Pickups: Friendly Solid Soft-Glow Collectibles (100% distinct from sharp dark-framed enemies!)
+    // Pass 3: Additive HDR Emissive Layer (L1 Soft Pickups, Trails, Shockwaves, Hex Shields, Bullets, Blades, Light-Needle Sparks, L3 VFX, Thrusters)
+    // L1 Pickups: Receded, refined ground collectibles (never competing with Hero, Elites, or Enemy Bullets!)
     const pk = sim.pickups;
     const pkCol = theme.pickupColor;
     for (let i = 0; i < pk.count; i++) {
@@ -3856,29 +3876,29 @@ export class WebGL2Renderer implements IRenderer {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const pKind = pk.kind[i];
       if (pKind === 2) {
-        // Medkit friendly emerald beacon aura + breathing pulse ring (solid white '+' renders crisp in Pass 2)
-        const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.5 + i);
-        this.pushInstance(x, y, 48 + breath * 8, 48 + breath * 8, 0, 6.0, 0, 0, 0.16, 1.0, 0.62, 0.44);
-        this.pushInstance(x, y, 36 + breath * 12, 36 + breath * 12, 0, 3.0, 0.055, 0, 0.24, 1.0, 0.68, 0.56 * (1.0 - breath * 0.45));
+        // Medkit restrained subtle emerald aura + thin soft breathing ring (never a glaring green lightbulb!)
+        const breath = 0.5 + 0.5 * Math.sin(sim.simTime * 6.0 + i);
+        this.pushInstance(x, y, 22 + breath * 3, 22 + breath * 3, 0, 6.0, 0, 0, 0.14, 0.92, 0.58, 0.14);
+        this.pushInstance(x, y, 21 + breath * 3.5, 21 + breath * 3.5, 0, 3.0, 0.04, 0, 0.22, 0.94, 0.64, 0.34 * (1.0 - breath * 0.3));
       } else if (pKind === 1) {
-        // High-value rich stardust: soft warm-gold starlight orb
-        this.pushInstance(x, y, 20.5, 20.5, sim.simTime * 1.4 + i, SHAPE_XP_GEM, 1.0, 0, 1.0, 0.84, 0.32, 0.84);
-        this.pushInstance(x, y, 26, 26, 0, 6.0, 0, 0, 1.0, 0.78, 0.26, 0.28);
+        // High-value rich stardust: refined 11.5px warm-gold crystal, alpha 0.68
+        this.pushInstance(x, y, 11.5, 11.5, sim.simTime * 1.4 + i, SHAPE_XP_GEM, 1.0, 0, 0.98, 0.8, 0.28, 0.68);
+        this.pushInstance(x, y, 14.5, 14.5, 0, 6.0, 0, 0, 0.96, 0.74, 0.24, 0.12);
       } else {
-        // Regular XP stardust: gentle rounded luminous pearl
+        // Regular XP stardust: receded 7.5px soft pearl, alpha 0.46
         this.pushInstance(
           x,
           y,
-          12.0,
-          12.0,
+          7.5,
+          7.5,
           0,
           SHAPE_XP_GEM,
           0.0,
           0,
-          pkCol[0] * 0.68 + 0.18,
-          pkCol[1] * 0.68 + 0.28,
-          pkCol[2] * 0.68 + 0.26,
-          0.68,
+          pkCol[0] * 0.65 + 0.16,
+          pkCol[1] * 0.65 + 0.24,
+          pkCol[2] * 0.65 + 0.24,
+          0.46,
         );
       }
     }
@@ -5102,19 +5122,21 @@ export class WebGL2Renderer implements IRenderer {
 
     this.flushInstances(camX, camY, invHalfW, invHalfH, true);
 
-    // Threat-Clarity Cutout in Emissive FBO: stamp dark-rimmed enemy bullets & mines alpha-blended onto emissiveTarget
-    // so pitch-black outer contours slice cleanly even over bright overlapping explosions/lasers!
+    // L4 Focus Cutout in Emissive FBO:
+    // 1) Soft 64px-radius dark spotlight cushion under Hero so stacked ultimates/black holes NEVER wash out the Hero or twin polarity rings!
+    // 2) Pitch-black contours for enemy bullets & mines slice cleanly above all overlapping explosions/lasers!
     this.activeAlphaScale = 1.0;
     this.activeRgbScale = 1.0;
-    if (s.threatClarity) {
-      this.pushEnemyBulletSolids(sim, extras, minX, maxX, minY, maxY, true);
-      this.flushInstances(camX, camY, invHalfW, invHalfH, false);
-    }
+    this.pushInstance(p.x, p.y, 128, 128, 0, 6.0, 0, 0, 0.008, 0.01, 0.018, 0.62);
+    this.pushEnemyBulletSolids(sim, extras, minX, maxX, minY, maxY, true);
+    this.flushInstances(camX, camY, invHalfW, invHalfH, false);
 
     // Return to Scene FBO for razor-sharp Hero Craft, Dark-Rimmed Enemy Bullets & crisp tactical rings/indicators
     this.post.resumeScene();
 
-    // Pass 4: Alpha-Blended 3D Faceted Metallic/Crystalline Ship Skin (All 7 Hulls!) + Knife-Sharp Dark-Outlined Enemy Bullets
+    // Pass 4: Alpha-Blended 3D Faceted Metallic/Crystalline Ship Skin (All 11 Hulls!) + Knife-Sharp Dark-Outlined Enemy Bullets
+    // 4.0. Subtle 64px-radius dark escort spotlight directly under the Hero hull so overlapping enemies never camouflage the ship
+    this.pushInstance(p.x, p.y, 128, 128, 0, 6.0, 0, 0, 0.008, 0.01, 0.018, 0.38);
     // 4a. Deep faceted metallic/crystalline armored hull body
     this.pushInstance(p.x, p.y, craftW, craftH, p.angle, hullShape, 0.0, p.hitFlash, pHull[0], pHull[1], pHull[2], 0.99);
 
@@ -5572,9 +5594,63 @@ export class WebGL2Renderer implements IRenderer {
       );
     }
 
-    // World-Space Boss Phase & Shield Segmented Ring (subtle, crisp, readable around active Boss)
+    // L4 Sharp Muzzle Flash Starburst (muzzleFlashTimer > 0): crisp short theme/polarity glint right at gun prow!
+    if (muzzleFlashTimer > 0.003) {
+      const mf = Math.min(1.0, muzzleFlashTimer / 0.065);
+      const isSolarPol = playerPolarity === POLARITY_SOLAR;
+      const isAstralPol = playerPolarity === POLARITY_ASTRAL;
+      const mfR = isSolarPol ? 1.0 : isAstralPol ? 0.24 : pTrim[0];
+      const mfG = isSolarPol ? 0.8 : isAstralPol ? 0.94 : pTrim[1];
+      const mfB = isSolarPol ? 0.26 : isAstralPol ? 1.0 : pTrim[2];
+      const coreR = isSolarPol ? 1.0 : isAstralPol ? 0.84 : pCore[0];
+      const coreG = isSolarPol ? 0.96 : isAstralPol ? 1.0 : pCore[1];
+      const coreB = isSolarPol ? 0.78 : isAstralPol ? 1.0 : pCore[2];
+      const muzzleX = p.x + cosA * 33;
+      const muzzleY = p.y + sinA * 33;
+      const starSz = 18 + 20 * mf;
+      this.pushInstance(muzzleX, muzzleY, starSz, starSz, p.angle + mf * 0.38, VFX_SHAPE_STARBURST, 1.45, mf * 0.5, mfR * 1.35, mfG * 1.35, mfB * 1.38, 0.95 * mf);
+      this.pushInstance(
+        p.x + cosA * (38 + 8 * mf),
+        p.y + sinA * (38 + 8 * mf),
+        24 + 26 * mf,
+        5.5 + 5.5 * mf,
+        p.angle,
+        SHAPE_LIGHT_NEEDLE,
+        1.15,
+        0,
+        coreR * 1.3,
+        coreG * 1.3,
+        coreB * 1.3,
+        0.92 * mf,
+      );
+      this.pushInstance(muzzleX, muzzleY, 15 * mf, 8 * mf, p.angle + Math.PI * 0.5, 5.0, 0, mf * 0.4, coreR * 1.25, coreG * 1.25, coreB * 1.25, 0.86 * mf);
+    }
+
+    // L4 Perfect Dash Visual Climax (perfectDashFlashTimer > 0): sharp dual-layer cyan-gold prism expanding rings + aurora starburst!
+    if (perfectDashFlashTimer > 0.004) {
+      const pdFade = Math.min(1.0, perfectDashFlashTimer / 0.22);
+      const pdProg = 1.0 - Math.min(1.0, perfectDashFlashTimer / 0.36);
+      const outerDia = 76 + pdProg * 144;
+      const innerDia = 58 + pdProg * 112;
+      // Outer razor cyan prism expanding ring
+      this.pushInstance(p.x, p.y, outerDia, outerDia, sim.simTime * 3.8, 3.0, 0.048, pdFade * 0.55, 0.22, 0.96, 1.0, pdFade * 0.95);
+      // Inner counter-rotating gold hexagonal prism ring
+      this.pushInstance(p.x, p.y, innerDia, innerDia, -sim.simTime * 5.0, VFX_SHAPE_HEX_RING, 0.11, pdFade * 0.45, 1.0, 0.84, 0.28, pdFade * 0.92);
+      // High-contrast brief aurora starburst + inner golden cross-flare
+      const sbAlpha = pdFade * pdFade;
+      const sbDia = 94 + (1 - pdFade) * 34;
+      this.pushInstance(p.x, p.y, sbDia, sbDia, sim.simTime * 4.5, VFX_SHAPE_STARBURST, 1.35, pdFade * 0.6, 0.42, 0.98, 1.0, sbAlpha * 0.92);
+      this.pushInstance(p.x, p.y, sbDia * 0.68, sbDia * 0.68, -sim.simTime * 5.2 + Math.PI * 0.25, VFX_SHAPE_STARBURST, 1.4, pdFade * 0.5, 1.0, 0.9, 0.46, sbAlpha * 0.88);
+      if (pdFade > 0.35) {
+        const cAng = p.angle + sim.simTime * 7.0;
+        this.pushInstance(p.x, p.y, innerDia * 0.95, innerDia * 0.95, cAng, VFX_SHAPE_CRESCENT, 1.0, pdFade * 0.5, 0.24, 0.96, 1.0, pdFade * 0.78);
+        this.pushInstance(p.x, p.y, innerDia * 0.95, innerDia * 0.95, cAng + Math.PI, VFX_SHAPE_CRESCENT, 1.0, pdFade * 0.5, 1.0, 0.82, 0.26, pdFade * 0.76);
+      }
+    }
+
+    // World-Space Boss Phase & Shield Segmented Ring + L4 Boss Stagger Exposed Weak-Point Crosshair Ring
     if (sim.activeCoreIndex >= 0 && sim.activeCoreIndex < eCount) {
-      this.pushBossWorldRing(sim, theme, minX, maxX, minY, maxY);
+      this.pushBossWorldRing(sim, theme, minX, maxX, minY, maxY, bossStaggerTimer);
     }
 
     // Faint directional aim guide ticks + crisp target-lock (auto-aim) or manual cursor reticle
@@ -5800,39 +5876,39 @@ export class WebGL2Renderer implements IRenderer {
       if (kind === FEATURE_BEACON) {
         const zoneDia = rad * 2.0;
         const spinSpd = inside ? 2.6 : 0.75;
-        // Friendly emerald-mint ground guidance glow pad + inward-contracting breathing "fly in here!" ring
-        this.pushInstance(x, y, zoneDia * 1.08, zoneDia * 1.08, 0, 6.0, 0, 0, 0.12, 0.94, 0.64, inside ? 0.34 : 0.2);
+        // L1 Restrained Landmark Ring (0.38~0.55 idle, gracefully brightening up to 0.85 when player enters to capture!)
+        this.pushInstance(x, y, zoneDia * 1.02, zoneDia * 1.02, 0, 6.0, 0, 0, 0.12, 0.94, 0.64, inside ? 0.22 : 0.08);
         const inwardCycle = (simTime * 0.72 + i * 0.31) % 1.0;
-        const inwardDia = zoneDia * (1.02 - inwardCycle * 0.66);
+        const inwardDia = zoneDia * (1.0 - inwardCycle * 0.66);
         const inwardFade = Math.sin(inwardCycle * Math.PI);
-        this.pushInstance(x, y, inwardDia, inwardDia, 0, 3.0, 0.038, 0, 0.24, 1.0, 0.74, (inside ? 0.85 : 0.62) * inwardFade);
-        // Outer capture perimeter ring + real-time dual progress fill arc
-        this.pushInstance(x, y, zoneDia, zoneDia, 0, 3.0, inside ? 0.044 : 0.028, 0, 0.22, 0.98, 0.78, inside ? 0.82 : 0.48);
+        this.pushInstance(x, y, inwardDia, inwardDia, 0, 3.0, 0.022, 0, 0.24, 1.0, 0.74, (inside ? 0.74 : 0.42) * inwardFade);
+        // Fine outer capture perimeter ring + real-time dual progress fill arc
+        this.pushInstance(x, y, zoneDia, zoneDia, 0, 3.0, inside ? 0.03 : 0.018, 0, 0.22, 0.98, 0.78, inside ? 0.85 : 0.42);
         this.pushInstance(
           x,
           y,
-          zoneDia * 1.06,
-          zoneDia * 1.06,
+          zoneDia * 1.05,
+          zoneDia * 1.05,
           0,
           SHAPE_PROGRESS_ARC,
           prog,
-          inside ? 0.45 : 0.1,
+          inside ? 0.4 : 0.08,
           inside ? 0.42 : 0.22,
           1.0,
           inside ? 0.76 : 0.86,
-          0.5 + prog * 0.48,
+          inside ? 0.58 + prog * 0.27 : 0.38 + prog * 0.16,
         );
-        this.pushInstance(x, y, zoneDia * 0.62, zoneDia * 0.62, simTime * spinSpd + i, 13.0, 0, 0, 0.28, 1.0, 0.78, inside ? 0.68 : 0.34);
+        this.pushInstance(x, y, zoneDia * 0.62, zoneDia * 0.62, simTime * spinSpd + i, 13.0, 0, 0, 0.28, 1.0, 0.78, inside ? 0.76 : 0.38);
         if (highVal) {
-          this.pushInstance(x, y, 36, 36, simTime * 2.0, VFX_SHAPE_STARBURST, 1.3, 0, 1.0, 0.88, 0.38, 0.65);
+          this.pushInstance(x, y, 30, 30, simTime * 2.0, VFX_SHAPE_STARBURST, 1.3, 0, 1.0, 0.88, 0.38, inside ? 0.78 : 0.5);
         }
       } else if (kind === FEATURE_REFRACT_PILLAR) {
-        const dia = rad * 2.15;
+        const dia = rad * 2.12;
         const flare = Math.max(hitFlash, Math.min(1, faux[i] * 4.0));
-        this.pushInstance(x, y, dia * 1.35, dia * 1.35, 0, 6.0, 0, 0, 0.34, 0.84, 1.0, 0.2 + flare * 0.22);
-        this.pushInstance(x, y, dia, dia, i * 0.5236, VFX_SHAPE_HEX_RING, 0.12, flare, r * (1.1 + flare * 0.5), g * (1.1 + flare * 0.4), b * 1.25, 0.56 + flare * 0.44);
+        this.pushInstance(x, y, dia * 1.24, dia * 1.24, 0, 6.0, 0, 0, 0.34, 0.84, 1.0, 0.09 + flare * 0.18);
+        this.pushInstance(x, y, dia, dia, i * 0.5236, VFX_SHAPE_HEX_RING, 0.085, flare, r * (1.05 + flare * 0.45), g * (1.05 + flare * 0.38), b * 1.18, 0.42 + flare * 0.43);
         if (flare > 0.08) {
-          this.pushInstance(x, y, dia * 1.25, dia * 1.25, simTime * 6.0, VFX_SHAPE_STARBURST, 1.25, flare, 0.76, 0.98, 1.0, flare * 0.85);
+          this.pushInstance(x, y, dia * 1.22, dia * 1.22, simTime * 6.0, VFX_SHAPE_STARBURST, 1.25, flare, 0.76, 0.98, 1.0, flare * 0.8);
         }
       } else if (kind === FEATURE_VOID_RIFT) {
         const dia = rad * 2.38;
@@ -5840,70 +5916,70 @@ export class WebGL2Renderer implements IRenderer {
           fmaxHp[i] > 0.001
             ? Math.max(0, Math.min(1, fhp[i] / fmaxHp[i]))
             : Math.max(0, Math.min(1, ftimer[i] / Math.max(0.01, fmaxTimer[i])));
-        // Hostile crimson-violet serrated hazard ring + dark purple warning aura
-        this.pushInstance(x, y, dia * 1.34, dia * 1.34, 0, 6.0, 0, 0, 0.88, 0.08, 0.36, 0.32);
-        this.pushInstance(x, y, dia * 1.22, dia * 1.22, -simTime * 1.35 + i, SHAPE_RIFT_HAZARD_RING, 0, hitFlash, 1.0, 0.16, 0.38, 0.82);
-        this.pushInstance(x, y, dia, dia, simTime * 1.8 + i, 13.0, 0, hitFlash, r * 1.2, g * 1.1, b * 1.25, 0.68);
-        this.pushInstance(x, y, dia * 1.34, dia * 1.34, 0, SHAPE_PROGRESS_ARC, hpOrTime, hitFlash, 1.0, 0.22, 0.48, 0.88);
+        // Hostile crimson-violet serrated hazard ring + controlled dark purple warning aura
+        this.pushInstance(x, y, dia * 1.28, dia * 1.28, 0, 6.0, 0, 0, 0.88, 0.08, 0.36, 0.22);
+        this.pushInstance(x, y, dia * 1.22, dia * 1.22, -simTime * 1.35 + i, SHAPE_RIFT_HAZARD_RING, 0, hitFlash, 1.0, 0.16, 0.38, 0.78);
+        this.pushInstance(x, y, dia, dia, simTime * 1.8 + i, 13.0, 0, hitFlash, r * 1.15, g * 1.08, b * 1.2, 0.56);
+        this.pushInstance(x, y, dia * 1.34, dia * 1.34, 0, SHAPE_PROGRESS_ARC, hpOrTime, hitFlash, 1.0, 0.22, 0.48, 0.78);
       } else if (kind === FEATURE_SLIPSTREAM) {
-        const dia = rad * 2.05;
+        const dia = rad * 2.02;
         const onCooldown = st === FEATURE_STATE_COOLDOWN;
         if (onCooldown) {
           const cdProg = Math.max(0, Math.min(1, 1 - faux[i] / 6.0));
-          this.pushInstance(x, y, dia, dia, 0, SHAPE_PROGRESS_ARC, cdProg, 0, 0.38, 0.64, 0.72, 0.42);
+          this.pushInstance(x, y, dia, dia, 0, SHAPE_PROGRESS_ARC, cdProg, 0, 0.38, 0.64, 0.72, 0.34);
         } else {
-          // Friendly emerald-gold ground glow pad + dual counter-rotating slipstream gate rings + 4 chevrons
-          const pulse = 0.82 + 0.18 * Math.sin(simTime * 5.2 + i);
-          this.pushInstance(x, y, dia * 1.24, dia * 1.24, 0, 6.0, 0, 0, 0.16, 0.96, 0.68, 0.26 * pulse);
-          this.pushInstance(x, y, dia * 1.18, dia * 1.18, 0, 3.0, 0.032, 0, 0.28, 1.0, 0.72, 0.48 * pulse);
-          this.pushInstance(x, y, dia, dia, simTime * 2.1 + i, 13.0, 0, 0, 0.24, 1.0, 0.82, 0.86);
-          this.pushInstance(x, y, dia * 0.78, dia * 0.78, -simTime * 2.8 + i, 13.0, 0, 0, 1.0, 0.84, 0.32, 0.78);
-          this.pushInstance(x, y, dia * 1.06, dia * 1.06, 0, 3.0, 0.036, 0, 0.34, 0.98, 0.88, 0.46);
+          // L1 Restrained Slipstream Ring: fine dual counter-rotating rings (0.38~0.52 idle, zero glaring floor blob!)
+          const pulse = 0.86 + 0.14 * Math.sin(simTime * 5.2 + i);
+          this.pushInstance(x, y, dia * 1.14, dia * 1.14, 0, 6.0, 0, 0, 0.16, 0.96, 0.68, 0.1 * pulse);
+          this.pushInstance(x, y, dia * 1.16, dia * 1.16, 0, 3.0, 0.02, 0, 0.28, 1.0, 0.72, 0.38 * pulse);
+          this.pushInstance(x, y, dia, dia, simTime * 2.1 + i, 13.0, 0, 0, 0.24, 1.0, 0.82, 0.52);
+          this.pushInstance(x, y, dia * 0.78, dia * 0.78, -simTime * 2.8 + i, 13.0, 0, 0, 1.0, 0.84, 0.32, 0.46);
+          this.pushInstance(x, y, dia * 1.05, dia * 1.05, 0, 3.0, 0.022, 0, 0.34, 0.98, 0.88, 0.38);
           const chevR = rad * 0.56;
           for (let c = 0; c < 4; c++) {
             const ca = simTime * 2.4 + (c * Math.PI) * 0.5;
             this.pushInstance(
               x + Math.cos(ca) * chevR,
               y + Math.sin(ca) * chevR,
-              15,
-              12,
+              13,
+              10,
               ca + Math.PI * 0.5,
               4.0,
               0,
-              0.25,
+              0.2,
               c % 2 === 0 ? 0.36 : 1.0,
               c % 2 === 0 ? 1.0 : 0.86,
               c % 2 === 0 ? 0.86 : 0.34,
-              0.88,
+              0.54,
             );
           }
         }
       } else if (kind === FEATURE_DROP_POD) {
-        const dia = rad * 2.1;
+        const dia = rad * 2.08;
         if (st === FEATURE_STATE_TELEGRAPH) {
-          // Orbital drop landing target reticle + warm-gold ground guidance circle + descending drop pillar!
-          const pulse = 0.75 + 0.25 * Math.sin(simTime * 16.0);
-          this.pushInstance(x, y, dia * 1.3, dia * 1.3, 0, 6.0, 0, 0, 1.0, 0.8, 0.26, 0.28 * pulse);
-          this.pushInstance(x, y, dia, dia, 0, 3.0, 0.04, 0, 1.0, 0.84, 0.32, 0.58 * pulse);
-          this.pushInstance(x, y, dia * 1.08, dia * 1.08, 0, SHAPE_PROGRESS_ARC, prog, 0.3, 1.0, 0.9, 0.44, 0.86);
+          // Orbital drop landing target reticle (restrained L1 0.40~0.55 rings)
+          const pulse = 0.8 + 0.2 * Math.sin(simTime * 14.0);
+          this.pushInstance(x, y, dia * 1.2, dia * 1.2, 0, 6.0, 0, 0, 1.0, 0.8, 0.26, 0.12 * pulse);
+          this.pushInstance(x, y, dia, dia, 0, 3.0, 0.024, 0, 1.0, 0.84, 0.32, 0.44 * pulse);
+          this.pushInstance(x, y, dia * 1.07, dia * 1.07, 0, SHAPE_PROGRESS_ARC, prog, 0.2, 1.0, 0.9, 0.44, 0.54);
           const lockDia = Math.max(18, dia * (1.0 - prog * 0.76));
-          this.pushInstance(x, y, lockDia, lockDia, simTime * 3.2, 13.0, 0, 0, 0.45, 1.0, 0.68, 0.78);
+          this.pushInstance(x, y, lockDia, lockDia, simTime * 3.2, 13.0, 0, 0, 0.45, 1.0, 0.68, 0.52);
           // Descending supply capsule light streak from orbit
           const dropY = y - (1.0 - prog) * 460;
-          this.pushInstance(x, dropY - 90, 180, 14 + prog * 12, Math.PI * 0.5, 2.0, 1.0, 0, 1.0, 0.86, 0.4, 0.78);
-          this.pushInstance(x, dropY, 26, 26, simTime * 8.0, VFX_SHAPE_STARBURST, 1.2, 0.4, 1.0, 0.96, 0.76, 0.92);
+          this.pushInstance(x, dropY - 90, 180, 11 + prog * 9, Math.PI * 0.5, 2.0, 1.0, 0, 1.0, 0.86, 0.4, 0.55);
+          this.pushInstance(x, dropY, 22, 22, simTime * 8.0, VFX_SHAPE_STARBURST, 1.2, 0.3, 1.0, 0.96, 0.76, 0.72);
         } else if (st === FEATURE_STATE_ACTIVE) {
           const hpOrProg = fmaxHp[i] > 0.001 ? Math.max(0, Math.min(1, fhp[i] / fmaxHp[i])) : prog;
-          const pillarPulse = 0.78 + 0.22 * Math.sin(simTime * 6.0 + i);
-          // Friendly warm-gold/emerald ground guidance circle + tall vertical golden supply beacon light pillar!
-          this.pushInstance(x, y, dia * 1.56, dia * 1.56, 0, 6.0, 0, 0, 1.0, 0.82, 0.28, 0.32 * pillarPulse);
-          this.pushInstance(x, y, dia * 1.44, dia * 1.44, 0, 3.0, 0.036, 0, 0.36, 1.0, 0.66, 0.58 * pillarPulse);
-          this.pushInstance(x, y - 122, 240, 28, Math.PI * 0.5, 2.0, 1.0, 0, 1.0, 0.82, 0.28, 0.58 * pillarPulse);
-          this.pushInstance(x, y - 108, 212, 9.5, Math.PI * 0.5, 2.0, 0.0, 0, 1.0, 0.95, 0.62, 0.82 * pillarPulse);
-          this.pushInstance(x, y, dia * 1.12, dia * 1.12, simTime * 1.4, 13.0, 0, hitFlash, 1.0, 0.86, 0.36, 0.76);
-          this.pushInstance(x, y, dia * 1.26, dia * 1.26, 0, SHAPE_PROGRESS_ARC, hpOrProg, hitFlash, 0.45, 1.0, 0.68, 0.76);
+          const pillarPulse = 0.82 + 0.18 * Math.sin(simTime * 5.5 + i);
+          // L1 Restrained Supply Pod: delicate ground ring (0.44~0.54) + slim translucent golden beacon pillar
+          this.pushInstance(x, y, dia * 1.42, dia * 1.42, 0, 6.0, 0, 0, 1.0, 0.82, 0.28, 0.12 * pillarPulse);
+          this.pushInstance(x, y, dia * 1.38, dia * 1.38, 0, 3.0, 0.022, 0, 0.36, 1.0, 0.66, 0.44 * pillarPulse);
+          this.pushInstance(x, y - 116, 228, 18, Math.PI * 0.5, 2.0, 1.0, 0, 1.0, 0.82, 0.28, 0.36 * pillarPulse);
+          this.pushInstance(x, y - 104, 200, 6.0, Math.PI * 0.5, 2.0, 0.0, 0, 1.0, 0.95, 0.62, 0.54 * pillarPulse);
+          this.pushInstance(x, y, dia * 1.1, dia * 1.1, simTime * 1.4, 13.0, 0, hitFlash, 1.0, 0.86, 0.36, 0.5);
+          this.pushInstance(x, y, dia * 1.24, dia * 1.24, 0, SHAPE_PROGRESS_ARC, hpOrProg, hitFlash, 0.45, 1.0, 0.68, 0.52);
           if (highVal) {
-            this.pushInstance(x, y, 42, 42, -simTime * 2.5, VFX_SHAPE_STARBURST, 1.25, 0.3, 1.0, 0.92, 0.42, 0.82);
+            this.pushInstance(x, y, 32, 32, -simTime * 2.5, VFX_SHAPE_STARBURST, 1.25, 0.25, 1.0, 0.92, 0.42, 0.56);
           }
         }
       }
@@ -5991,6 +6067,7 @@ export class WebGL2Renderer implements IRenderer {
     maxX: number,
     minY: number,
     maxY: number,
+    bossStaggerTimer = 0,
   ): void {
     const idx = sim.activeCoreIndex;
     const e = sim.enemies;
@@ -6030,6 +6107,42 @@ export class WebGL2Renderer implements IRenderer {
           active ? 0.72 : 0.24,
         );
       }
+    }
+
+    // L4 Boss Core Exposed Stagger Weak-Point Halo (bossStaggerTimer > 0): high-speed flashing blazing gold/amber crosshair reticle!
+    if (bossStaggerTimer > 0.004) {
+      const stFade = Math.min(1.0, bossStaggerTimer * 2.5);
+      const stBlink = 0.62 + 0.38 * Math.sin(sim.simTime * 28.0);
+      const ringDia = sz * 2.46 + stBlink * 10;
+      // Flashing blazing gold weak-point outer ring
+      this.pushInstance(bx, by, ringDia, ringDia, sim.simTime * 2.6, 3.0, 0.055, stBlink * 0.5, 1.0, 0.82, 0.18, 0.96 * stFade * stBlink);
+      // Counter-rotating amber targeting halo
+      this.pushInstance(bx, by, sz * 1.94, sz * 1.94, -sim.simTime * 4.2, 13.0, 0, stBlink * 0.35, 1.0, 0.58, 0.12, 0.88 * stFade);
+      // Diagonal amber lock-on corner brackets
+      this.pushInstance(bx, by, sz * 1.66, sz * 1.66, sim.simTime * 2.4, SHAPE_ELITE_FRAME, 0.5, stBlink * 0.4, 1.0, 0.74, 0.16, 0.92 * stFade);
+      // 4 cardinal blazing gold crosshair reticle blades snapping inward toward the exposed Boss core
+      const crossR = sz * (1.16 - 0.08 * stBlink);
+      const bladeLen = sz * 0.64;
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI * 0.5;
+        this.pushInstance(
+          bx + Math.cos(a) * crossR,
+          by + Math.sin(a) * crossR,
+          bladeLen,
+          5.8,
+          a,
+          2.0,
+          0,
+          stBlink * 0.45,
+          1.0,
+          0.88,
+          0.28,
+          0.96 * stFade * stBlink,
+        );
+      }
+      // Exposed core flashing amber-gold starburst
+      const coreDia = sz * (0.94 + 0.24 * stBlink);
+      this.pushInstance(bx, by, coreDia, coreDia, -sim.simTime * 5.0, VFX_SHAPE_STARBURST, 1.25, stBlink * 0.5, 1.0, 0.86, 0.26, 0.82 * stFade * stBlink);
     }
 
     // Segmented shield ring when Boss phase shields or shieldHp are active

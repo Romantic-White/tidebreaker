@@ -87,6 +87,7 @@
                   <span id="boss-bar-title" class="boss-bar-title">折光巨核</span>
                 </div>
                 <div class="boss-meta-right">
+                  <span id="boss-bar-stagger" class="boss-stagger-pill hidden">核心暴露 +60%</span>
                   <div id="boss-bar-shield-pips" class="boss-shield-pips hidden" aria-hidden="true"></div>
                   <span id="boss-bar-shield" class="boss-shield-pill hidden">SHD 0</span>
                   <span id="boss-bar-hp" class="boss-bar-hp">0 / 0</span>
@@ -195,7 +196,7 @@
           </div>
         </div>
 
-        <!-- Floating Zoom Indicator -->
+        <!-- Floating Zoom Indicator (Bottom-Right Non-Blocking) -->
         <div id="zoom-indicator-pill" class="zoom-indicator-pill hidden" role="status" aria-live="polite">
           ZOOM 100%
         </div>
@@ -209,6 +210,24 @@
         <!-- Sleek Optical Telemetry Bottom Bar (No Bulky 3-Layer Glass Box) -->
         <div class="hud-bottom">
           <div class="hud-bottom-dock">
+            <!-- Banked Level-Up / Evolution Zero-Interruption Quick Bar -->
+            <button
+              id="hud-levelup-dock"
+              class="levelup-bank-dock hidden"
+              type="button"
+              aria-label="展开待领升级选卡"
+              data-tip="升级次数已暂存 · 随时按 C / U 或点击展开选卡，战斗零打断"
+            >
+              <span class="levelup-bank-left">
+                <span id="hud-levelup-icon" class="levelup-bank-icon" data-icon-slot="overclock"></span>
+                <span id="hud-levelup-label" class="levelup-bank-label">可升级 ×1</span>
+              </span>
+              <span class="levelup-bank-right">
+                <span class="levelup-bank-hint kbd-hint">按 C / U 升级</span>
+                <span class="levelup-bank-hint touch-hint">点击展开选卡</span>
+              </span>
+            </button>
+
             <!-- Acquired Build Micro-Strip -->
             <div id="hud-build-strip" class="build-badge-strip hidden" aria-label="当前构筑强化"></div>
 
@@ -504,6 +523,7 @@
             <span><kbd>E</kbd>/<kbd>左键</kbd> 脉冲</span>
             <span><kbd>SPACE</kbd> 冲刺</span>
             <span><kbd>T</kbd> 过载</span>
+            <span><kbd>C</kbd>/<kbd>U</kbd> 展开升级</span>
             <span><kbd>Tab</kbd> 战术屏</span>
             <span><kbd>H</kbd> 手册悬赏</span>
             <span><kbd>R</kbd> 自瞄</span>
@@ -569,13 +589,19 @@
           <div class="draft-head">
             <div class="draft-head-left">
               <div id="draft-eyebrow" class="modal-eyebrow">
-                <span class="kbd-hint">PRISM PROTOCOL // 按 1 ~ 3 或点击选择</span>
+                <span class="kbd-hint">PRISM PROTOCOL // 按 1 ~ 3 选择 · R 重随 · Esc 稍后再选</span>
                 <span class="touch-hint">PRISM PROTOCOL // 点击选择强化</span>
               </div>
-              <h2 id="draft-title" class="modal-title">LV 2 棱镜协议</h2>
+              <div class="draft-title-row">
+                <h2 id="draft-title" class="modal-title">LV 2 棱镜协议</h2>
+                <span id="draft-evo-pill" class="draft-evo-pill hidden"></span>
+              </div>
             </div>
-            <div id="draft-banish-banner" class="draft-banish-banner hidden">
-              禁用模式已启动 · 点击任意协议将其永久移出本局抽池
+            <div class="draft-head-right">
+              <span id="draft-banked-badge" class="draft-banked-badge hidden">最后 1 次</span>
+              <div id="draft-banish-banner" class="draft-banish-banner hidden">
+                禁用模式已启动 · 点击任意协议将其永久移出本局抽池
+              </div>
             </div>
           </div>
 
@@ -601,6 +627,11 @@
             <button id="btn-draft-skip" class="draft-tac-btn draft-tac-skip" type="button" data-tip="放弃本次选择并转化为局内星尘碎屑">
               <span class="btn-icon" data-icon-slot="dust"></span>
               <span id="draft-skip-label">跳过换取 +25 星尘碎屑</span>
+            </button>
+            <button id="btn-draft-defer" class="draft-tac-btn draft-tac-defer" type="button" data-tip="收起选卡先继续战斗，保留当前候选协议与全部剩余升级次数 (Esc)">
+              <span class="btn-icon" data-icon-slot="pause"></span>
+              <span>稍后再选</span>
+              <span class="draft-tac-kbd kbd-hint">Esc</span>
             </button>
           </div>
         </div>

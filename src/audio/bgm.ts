@@ -10,6 +10,8 @@ const MUFFLE_CLOSED_HZ = 480;
 const MUFFLE_OPEN_Q = 0.7;
 const MUFFLE_CLOSED_Q = 1.15;
 const MUFFLE_CLOSED_GAIN = 0.58;
+const PRESENCE_CARVE_HZ = 2600;
+const PRESENCE_CARVE_Q = 0.9;
 const NOISE_BUFFER_SEC = 1.0;
 
 // 8-bar starport pad progression in D minor (changes every 2 bars = 32 steps):
@@ -95,6 +97,7 @@ export class AdaptiveBgmEngine {
   private bgmBus: GainNode | null = null;
   private titleBus: GainNode | null = null;
   private overdriveBus: GainNode | null = null;
+  private presenceCarveFilter: BiquadFilterNode | null = null;
   private muffleFilter: BiquadFilterNode | null = null;
   private muffleGain: GainNode | null = null;
   private stateGain: GainNode | null = null;
@@ -104,7 +107,9 @@ export class AdaptiveBgmEngine {
   private timerId: number | null = null;
   private state: BgmState = 'silent';
   private intensity = 0.25;
+  private smoothedIntensity = 0.25;
   private overdrive = false;
+  private overdriveMix = 0;
   private muffled = false;
   private volume = 1.0;
   private paused = false;
@@ -133,6 +138,13 @@ export class AdaptiveBgmEngine {
     this.overdriveBus.gain.value = this.overdrive ? 1.0 : 0.0001;
     this.overdriveBus.connect(this.bgmBus);
 
+    // Gentle presence pocket around 2.6kHz keeps high-intensity BGM clear of combat SFX cues
+    this.presenceCarveFilter = ctx.createBiquadFilter();
+    this.presenceCarveFilter.type = 'peaking';
+    this.presenceCarveFilter.frequency.value = PRESENCE_CARVE_HZ;
+    this.presenceCarveFilter.Q.value = PRESENCE_CARVE_Q;
+    this.presenceCarveFilter.gain.value = this.computePresenceCarveDb();
+
     this.muffleFilter = ctx.createBiquadFilter();
     this.muffleFilter.type = 'lowpass';
     this.muffleFilter.frequency.value = this.clampFreq(
@@ -149,7 +161,8 @@ export class AdaptiveBgmEngine {
     this.volumeGain = ctx.createGain();
     this.volumeGain.gain.value = this.volume <= 0 ? 0 : this.volume * this.volume;
 
-    this.bgmBus.connect(this.muffleFilter);
+    this.bgmBus.connect(this.presenceCarveFilter);
+    this.presenceCarveFilter.connect(this.muffleFilter);
     this.muffleFilter.connect(this.muffleGain);
     this.muffleGain.connect(this.stateGain);
     this.stateGain.connect(this.volumeGain);
@@ -157,6 +170,8 @@ export class AdaptiveBgmEngine {
 
     this.noiseBuffer = this.createWhiteNoiseBuffer(ctx);
     this.activeBpm = this.state === 'boss' ? BPM_BOSS : BPM_NORMAL;
+    this.smoothedIntensity = this.intensity;
+    this.overdriveMix = this.overdrive ? 1 : 0;
 
     if (!this.paused && this.state !== 'silent') {
       this.startScheduler();
@@ -181,16 +196,21 @@ export class AdaptiveBgmEngine {
 
     this.stateGain.gain.setTargetAtTime(1.0, now, 0.08);
     this.titleBus.gain.setTargetAtTime(nextState === 'title' ? 1.0 : 0.0001, now, 0.22);
+    this.updatePresenceCarve(now);
 
     // Align downbeat cleanly when entering a new musical section without overlapping queued notes
     if (prevState === 'silent') {
       this.currentStep = 0;
       this.nextNoteTime = now + 0.04;
       this.schedulerPrimed = true;
+      this.smoothedIntensity = this.intensity;
     } else if (prevState === 'title' || nextState === 'boss') {
       this.currentStep = 0;
       this.nextNoteTime = this.schedulerPrimed ? Math.max(this.nextNoteTime, now + 0.04) : now + 0.04;
       this.schedulerPrimed = true;
+      if (prevState === 'title') {
+        this.smoothedIntensity = this.intensity;
+      }
     }
 
     if (!this.paused) {
@@ -208,8 +228,9 @@ export class AdaptiveBgmEngine {
       this.overdriveBus.gain.setTargetAtTime(
         overdrive ? 1.0 : 0.0001,
         now,
-        overdrive ? 0.14 : 0.2,
+        overdrive ? 0.24 : 0.32,
       );
+      this.updatePresenceCarve(now);
     }
   }
 
@@ -283,6 +304,7 @@ export class AdaptiveBgmEngine {
     this.titleBus?.disconnect();
     this.overdriveBus?.disconnect();
     this.bgmBus?.disconnect();
+    this.presenceCarveFilter?.disconnect();
     this.muffleFilter?.disconnect();
     this.muffleGain?.disconnect();
     this.stateGain?.disconnect();
@@ -291,6 +313,7 @@ export class AdaptiveBgmEngine {
     this.titleBus = null;
     this.overdriveBus = null;
     this.bgmBus = null;
+    this.presenceCarveFilter = null;
     this.muffleFilter = null;
     this.muffleGain = null;
     this.stateGain = null;
@@ -298,6 +321,17 @@ export class AdaptiveBgmEngine {
     this.noiseBuffer = null;
     this.ctx = null;
     this.schedulerPrimed = false;
+  }
+
+  private computePresenceCarveDb(): number {
+    if (this.state === 'title') return -1.2;
+    if (this.state === 'boss') return this.overdrive ? -3.8 : -3.2;
+    return this.overdrive ? -3.4 : -2.4;
+  }
+
+  private updatePresenceCarve(now: number): void {
+    if (!this.presenceCarveFilter) return;
+    this.presenceCarveFilter.gain.setTargetAtTime(this.computePresenceCarveDb(), now, 0.25);
   }
 
   private clampFreq(hz: number): number {
@@ -356,6 +390,13 @@ export class AdaptiveBgmEngine {
   }
 
   private scheduleStep(step: number, time: number, stepDur: number): void {
+    // Smoothly slew intensity & overdrive mix per 16th-note so filter openings breathe naturally
+    const iDelta = this.intensity - this.smoothedIntensity;
+    this.smoothedIntensity += iDelta * (iDelta > 0 ? 0.18 : 0.11);
+    const odTarget = this.overdrive ? 1 : 0;
+    const odDelta = odTarget - this.overdriveMix;
+    this.overdriveMix += odDelta * (odDelta > 0 ? 0.22 : 0.14);
+
     if (this.state === 'title') {
       this.scheduleTitleStep(step, time, stepDur);
     } else if (this.state === 'combat') {
@@ -398,21 +439,22 @@ export class AdaptiveBgmEngine {
     const stepInBar = step % 16;
     const bar = Math.floor((step % 64) / 16);
     const rootMidi = COMBAT_BAR_ROOTS[bar];
-    const intensity = this.intensity;
+    const intensity = this.smoothedIntensity;
+    const odMix = this.overdriveMix;
 
     // 1. Tight four-on-the-floor sub-kick (+ energetic syncopation at high intensity)
     if (stepInBar % 4 === 0) {
       this.triggerSubKick(time, 0.44);
     } else if (intensity > 0.65 && bar % 2 === 1 && stepInBar === 14) {
-      this.triggerSubKick(time, 0.28);
+      this.triggerSubKick(time, 0.27);
     }
 
-    // 2. Rolling 16th-note filtered sawtooth bassline
+    // 2. Rolling 16th-note filtered sawtooth bassline with silky smoothed filter envelope
     const bassMidi = rootMidi + COMBAT_BASS_OFFSETS[stepInBar];
-    const bassGain = 0.2 * COMBAT_BASS_VEL[stepInBar] * (0.8 + intensity * 0.25);
-    const baseCutoff = 260 + intensity * 1450;
-    const peakCutoff = 580 + intensity * 3500 + (this.overdrive ? 850 : 0);
-    const filterQ = 2.0 + intensity * 2.2;
+    const bassGain = 0.19 * COMBAT_BASS_VEL[stepInBar] * (0.82 + intensity * 0.22);
+    const baseCutoff = 220 + intensity * 980 + odMix * 220;
+    const peakCutoff = 540 + intensity * 2350 + odMix * 580;
+    const filterQ = 1.6 + intensity * 1.45 + odMix * 0.35;
     this.triggerFilteredSawBass(
       midiToFreq(bassMidi),
       time,
@@ -423,32 +465,33 @@ export class AdaptiveBgmEngine {
       filterQ,
     );
 
-    // 3. Crisp noise-filtered hi-hats (density & brightness grow with intensity)
+    // 3. Crisp noise-filtered hi-hats (density & brightness grow smoothly with intensity)
     const isOffbeat8th = stepInBar % 4 === 2;
     if (isOffbeat8th) {
       const isOpen = (intensity > 0.58 || this.overdrive) && (stepInBar === 2 || stepInBar === 10);
-      this.triggerHiHat(time, isOpen ? 0.095 : 0.032, 0.1 + intensity * 0.06, isOpen);
+      this.triggerHiHat(time, isOpen ? 0.088 : 0.03, 0.088 + intensity * 0.052, isOpen);
     } else if (intensity > 0.25 && stepInBar % 2 === 1) {
       const ghostScale = Math.min(1, (intensity - 0.25) / 0.5);
-      this.triggerHiHat(time, 0.024, 0.052 * ghostScale, false);
+      this.triggerHiHat(time, 0.022, 0.046 * ghostScale, false);
     }
 
     // 4. Crisp electronic clap/snare backbeat fades in above mid intensity
-    if ((stepInBar === 4 || stepInBar === 12) && (intensity > 0.42 || this.overdrive)) {
-      const snareEnergy = this.overdrive ? 0.85 : Math.min(1, (intensity - 0.42) / 0.55);
-      this.triggerElecSnare(time, 0.16 * snareEnergy, false);
+    if ((stepInBar === 4 || stepInBar === 12) && (intensity > 0.42 || odMix > 0.08)) {
+      const baseEnergy = intensity > 0.42 ? Math.min(1, (intensity - 0.42) / 0.55) : 0;
+      const snareEnergy = Math.max(baseEnergy, odMix * 0.82);
+      this.triggerElecSnare(time, 0.15 * snareEnergy, false);
     }
 
     // 5. Overdrive climax layer: high-speed ascending 16th prism arp + wide sub-chord pulse
-    if (this.overdrive && this.overdriveBus) {
+    if ((this.overdrive || odMix > 0.04) && this.overdriveBus) {
       const arpNotes = OVERDRIVE_ARP_BARS[bar];
       const arpMidi = arpNotes[stepInBar % arpNotes.length];
       const pan = stepInBar % 2 === 0 ? -0.38 : 0.38;
-      this.triggerPrismArp(midiToFreq(arpMidi), time, stepDur * 0.82, 0.125, pan);
+      this.triggerPrismArp(midiToFreq(arpMidi), time, stepDur * 0.82, 0.105, pan, odMix);
 
       if (stepInBar === 0 || stepInBar === 6 || stepInBar === 12) {
         const stabChord = OVERDRIVE_STAB_CHORDS[bar];
-        this.triggerWideChordPulse(stabChord, time, stepDur * 2.6, 0.052);
+        this.triggerWideChordPulse(stabChord, time, stepDur * 2.6, 0.046, odMix);
       }
     }
   }
@@ -459,56 +502,58 @@ export class AdaptiveBgmEngine {
     if (!this.ctx || !this.bgmBus) return;
     const stepInBar = step % 16;
     const bar = Math.floor((step % 64) / 16);
-    const intensity = this.intensity;
+    const intensity = this.smoothedIntensity;
+    const odMix = this.overdriveMix;
 
     // 1. Heavy driving kick + oppressive double-kick syncopation
     if (stepInBar % 4 === 0 || stepInBar === 10) {
-      this.triggerSubKick(time, stepInBar === 10 ? 0.34 : 0.48);
+      this.triggerSubKick(time, stepInBar === 10 ? 0.33 : 0.47);
     } else if (bar % 2 === 1 && stepInBar === 14) {
-      this.triggerSubKick(time, 0.32);
+      this.triggerSubKick(time, 0.31);
     }
 
-    // 2. Dark D Phrygian Dominant heavy bass ostinato
+    // 2. Dark D Phrygian Dominant heavy bass ostinato (focused low-mid punch, clear upper-mid pocket)
     const bassMidi = BOSS_BASS_BARS[bar][stepInBar];
     const accent = stepInBar % 4 === 2 || stepInBar === 0 || stepInBar === 12 ? 1.0 : 0.72;
-    const bassBaseHz = 360 + intensity * 1450;
-    const bassPeakHz = 1150 + intensity * 3100;
+    const bassBaseHz = 290 + intensity * 950 + odMix * 180;
+    const bassPeakHz = 920 + intensity * 2150 + odMix * 450;
+    const bassQ = 2.1 + intensity * 0.9;
     this.triggerFilteredSawBass(
       midiToFreq(bassMidi),
       time,
       stepDur * 0.88,
-      0.23 * accent,
+      0.215 * accent,
       bassBaseHz,
       bassPeakHz,
-      3.1,
+      bassQ,
     );
 
     // 3. Double-tension electronic snare (backbeat + syncopated double-time pressure + bar-end fill)
     if (stepInBar === 4 || stepInBar === 12) {
-      this.triggerElecSnare(time, 0.26, true);
+      this.triggerElecSnare(time, 0.23, true);
     } else if (stepInBar === 7 || stepInBar === 14) {
-      this.triggerElecSnare(time, 0.13, false);
+      this.triggerElecSnare(time, 0.12, false);
     } else if (bar === 3 && (stepInBar === 13 || stepInBar === 15)) {
-      this.triggerElecSnare(time, 0.17, false);
+      this.triggerElecSnare(time, 0.155, false);
     }
 
     // 4. Relentless crisp 16th-note metallic hi-hat
     const isOpen = stepInBar === 2 || stepInBar === 10;
-    this.triggerHiHat(time, isOpen ? 0.085 : 0.026, isOpen ? 0.13 : 0.072, isOpen);
+    this.triggerHiHat(time, isOpen ? 0.08 : 0.025, isOpen ? 0.112 : 0.064, isOpen);
 
     // 5. Low brassy detuned sawtooth sweep on bar 0 (D2) and bar 2 (Eb2)
     if (stepInBar === 0) {
       const brassRoot = BOSS_BRASS_BAR_ROOTS[bar];
       if (brassRoot !== undefined) {
-        this.triggerBossBrassSweep(midiToFreq(brassRoot), time, stepDur * 14, 0.125);
+        this.triggerBossBrassSweep(midiToFreq(brassRoot), time, stepDur * 14, 0.115);
       }
     }
 
     // 6. Optional Phrygian overdrive arp when player hits Overdrive during Boss
-    if (this.overdrive && this.overdriveBus) {
+    if ((this.overdrive || odMix > 0.04) && this.overdriveBus) {
       const arpMidi = BOSS_ARP_NOTES[stepInBar % BOSS_ARP_NOTES.length];
       const pan = stepInBar % 2 === 0 ? -0.35 : 0.35;
-      this.triggerPrismArp(midiToFreq(arpMidi), time, stepDur * 0.78, 0.105, pan);
+      this.triggerPrismArp(midiToFreq(arpMidi), time, stepDur * 0.78, 0.09, pan, odMix);
     }
   }
 
@@ -648,11 +693,11 @@ export class AdaptiveBgmEngine {
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(110, time);
-    osc.frequency.exponentialRampToValueAtTime(42, time + 0.09);
+    osc.frequency.setValueAtTime(116, time);
+    osc.frequency.exponentialRampToValueAtTime(43, time + 0.078);
 
     const env = ctx.createGain();
-    const endTime = time + 0.21;
+    const endTime = time + 0.185;
     env.gain.setValueAtTime(0.0001, time);
     env.gain.linearRampToValueAtTime(gain, time + 0.003);
     env.gain.exponentialRampToValueAtTime(0.0001, endTime);
@@ -688,7 +733,10 @@ export class AdaptiveBgmEngine {
     filter.type = 'lowpass';
     filter.Q.setValueAtTime(q, time);
     filter.frequency.setValueAtTime(this.clampFreq(peakCutoff), time);
-    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(baseCutoff), time + duration);
+    filter.frequency.exponentialRampToValueAtTime(
+      this.clampFreq(baseCutoff),
+      time + duration * 0.92,
+    );
 
     const env = ctx.createGain();
     const endTime = time + duration + 0.015;
@@ -718,8 +766,8 @@ export class AdaptiveBgmEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.setValueAtTime(this.clampFreq(open ? 6800 : 7900), time);
-    filter.Q.setValueAtTime(open ? 1.4 : 1.0, time);
+    filter.frequency.setValueAtTime(this.clampFreq(open ? 7100 : 8200), time);
+    filter.Q.setValueAtTime(open ? 1.15 : 0.95, time);
 
     const env = ctx.createGain();
     const endTime = time + decay;
@@ -751,8 +799,8 @@ export class AdaptiveBgmEngine {
 
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(this.clampFreq(heavy ? 1850 : 2300), time);
-    bp.Q.setValueAtTime(0.95, time);
+    bp.frequency.setValueAtTime(this.clampFreq(heavy ? 1750 : 2150), time);
+    bp.Q.setValueAtTime(1.05, time);
 
     const noiseEnv = ctx.createGain();
     noiseEnv.gain.setValueAtTime(0.0001, time);
@@ -800,6 +848,7 @@ export class AdaptiveBgmEngine {
     duration: number,
     gain: number,
     pan: number,
+    odMix = 1,
   ): void {
     const ctx = this.ctx;
     if (!ctx || !this.overdriveBus) return;
@@ -810,9 +859,11 @@ export class AdaptiveBgmEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.6, time);
-    filter.frequency.setValueAtTime(this.clampFreq(4600), time);
-    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(1100), time + duration);
+    filter.Q.setValueAtTime(1.85, time);
+    const peakHz = 2400 + odMix * 1650;
+    const endHz = 860 + odMix * 240;
+    filter.frequency.setValueAtTime(this.clampFreq(peakHz), time);
+    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(endHz), time + duration);
 
     const env = ctx.createGain();
     const endTime = time + duration + 0.02;
@@ -848,15 +899,16 @@ export class AdaptiveBgmEngine {
     time: number,
     duration: number,
     gainPerVoice: number,
+    odMix = 1,
   ): void {
     const ctx = this.ctx;
     if (!ctx || !this.overdriveBus) return;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(1.4, time);
-    filter.frequency.setValueAtTime(this.clampFreq(2800), time);
-    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(780), time + duration);
+    filter.Q.setValueAtTime(1.15, time);
+    filter.frequency.setValueAtTime(this.clampFreq(1500 + odMix * 1100), time);
+    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(680), time + duration);
 
     const env = ctx.createGain();
     const endTime = time + duration + 0.03;
@@ -907,10 +959,10 @@ export class AdaptiveBgmEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(3.2, time);
-    filter.frequency.setValueAtTime(this.clampFreq(190), time);
-    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(1550), time + duration * 0.35);
-    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(320), time + duration);
+    filter.Q.setValueAtTime(2.4, time);
+    filter.frequency.setValueAtTime(this.clampFreq(180), time);
+    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(1380), time + duration * 0.38);
+    filter.frequency.exponentialRampToValueAtTime(this.clampFreq(290), time + duration);
 
     const env = ctx.createGain();
     const endTime = time + duration + 0.12;

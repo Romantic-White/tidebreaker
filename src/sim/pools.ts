@@ -3,6 +3,8 @@ export const MAX_BULLETS = 4096;
 export const MAX_PARTICLES = 16384;
 export const MAX_SHOCKWAVES = 160;
 export const MAX_PICKUPS = 4096;
+export const MAX_GROUND_MEDKITS = 6;
+export const MAX_GROUND_XP_ORBS = 90;
 export const MAX_TRAILS = 48;
 export const MAX_ENEMY_TETHERS = 256;
 export const MAX_PRISM_MINES = 96;
@@ -514,6 +516,8 @@ export class ShockwavePool {
 
 export class PickupPool {
   count = 0;
+  medkitCount = 0;
+  xpOrbCount = 0;
 
   readonly x = new Float32Array(MAX_PICKUPS);
   readonly y = new Float32Array(MAX_PICKUPS);
@@ -523,19 +527,66 @@ export class PickupPool {
   readonly life = new Float32Array(MAX_PICKUPS);
   readonly kind = new Uint8Array(MAX_PICKUPS); // 0=xp, 1=rich xp, 2=heal
 
+  countMedkits(): number {
+    return this.medkitCount;
+  }
+
   clear(): void {
     this.count = 0;
+    this.medkitCount = 0;
+    this.xpOrbCount = 0;
   }
 
   spawn(x: number, y: number, vx: number, vy: number, value: number, kind: number): void {
-    if (this.count >= MAX_PICKUPS) {
-      const idx = (Math.random() * this.count) | 0;
-      if (this.kind[idx] === 0 && kind === 0) {
-        this.value[idx] += value;
-        this.kind[idx] = 1;
+    // Hard cap ground medkits at MAX_GROUND_MEDKITS (6) to prevent full-screen green cross flooding
+    if (kind === 2) {
+      if (this.medkitCount >= MAX_GROUND_MEDKITS || this.count >= MAX_PICKUPS) {
+        return;
+      }
+      const i = this.count++;
+      this.x[i] = x;
+      this.y[i] = y;
+      this.vx[i] = vx;
+      this.vy[i] = vy;
+      this.value[i] = value;
+      this.life[i] = 16; // Medkits despawn after 16s if untouched
+      this.kind[i] = 2;
+      this.medkitCount++;
+      return;
+    }
+
+    // Aggregate XP orbs once ground XP crystal count exceeds MAX_GROUND_XP_ORBS (90)
+    if (this.xpOrbCount >= MAX_GROUND_XP_ORBS || this.count >= MAX_PICKUPS) {
+      let bestRichIdx = -1;
+      let bestRichDistSq = Infinity;
+      let bestAnyIdx = -1;
+      let bestAnyDistSq = Infinity;
+      for (let k = 0; k < this.count; k++) {
+        const pkKind = this.kind[k];
+        if (pkKind === 2) continue;
+        const dx = this.x[k] - x;
+        const dy = this.y[k] - y;
+        const dSq = dx * dx + dy * dy;
+        if (pkKind === 1) {
+          if (dSq < bestRichDistSq) {
+            bestRichDistSq = dSq;
+            bestRichIdx = k;
+          }
+        }
+        if (dSq < bestAnyDistSq) {
+          bestAnyDistSq = dSq;
+          bestAnyIdx = k;
+        }
+      }
+      const targetIdx = bestRichIdx >= 0 ? bestRichIdx : bestAnyIdx;
+      if (targetIdx >= 0) {
+        this.value[targetIdx] += value;
+        this.kind[targetIdx] = 1;
+        if (this.life[targetIdx] < 20) this.life[targetIdx] = 20;
       }
       return;
     }
+
     const i = this.count++;
     this.x[i] = x;
     this.y[i] = y;
@@ -544,9 +595,15 @@ export class PickupPool {
     this.value[i] = value;
     this.life[i] = 24;
     this.kind[i] = kind;
+    this.xpOrbCount++;
   }
 
   swapRemove(i: number): void {
+    if (this.kind[i] === 2) {
+      if (this.medkitCount > 0) this.medkitCount--;
+    } else if (this.xpOrbCount > 0) {
+      this.xpOrbCount--;
+    }
     const last = --this.count;
     if (i === last) return;
     this.x[i] = this.x[last];
