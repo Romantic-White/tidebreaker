@@ -26,6 +26,13 @@ import {
   WeaponModDef,
   WeaponModId,
 } from '../config/challenges.ts';
+import { getHullOverdriveSpec } from '../config/evolutions.ts';
+import {
+  computeHullMasteryBonuses,
+  getHullMasteryProgress,
+  HULL_MASTERY_MAX_LEVEL,
+  loadMasteryState,
+} from '../storage/mastery.ts';
 import type { MetaState } from '../storage/meta.ts';
 import { createIconElement, type IconName } from './icons.ts';
 import { setRichText } from './richText.ts';
@@ -1843,8 +1850,8 @@ const CHALLENGE_MODAL_STYLES = `
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px 14px;
+  gap: 7px;
+  padding: 11px 13px;
   border-radius: 2px;
   border: 1px solid var(--hairline, rgba(255, 255, 255, 0.14));
   border-left: 3px solid var(--hairline);
@@ -2038,6 +2045,137 @@ const CHALLENGE_MODAL_STYLES = `
   font-size: 10.5px;
   font-weight: 800;
   color: var(--accent-bright, var(--accent));
+}
+
+/* Hull Mastery Progress Row + Golden Master Emblem */
+.ch-hull-mastery-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-sunk);
+}
+
+.ch-hull-mastery-row.is-master {
+  border-color: color-mix(in srgb, var(--shard) 65%, var(--hairline));
+  background: color-mix(in srgb, var(--shard) 10%, var(--surface-sunk));
+}
+
+.ch-hull-mastery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.ch-hull-mastery-lv {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-bright, var(--accent));
+}
+
+.ch-hull-mastery-row.is-master .ch-hull-mastery-lv {
+  color: var(--shard, #ffd166);
+}
+
+.ch-hull-master-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--shard, #ffd166);
+  color: var(--ink-on-accent, #041016);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.ch-hull-mastery-bonus {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ch-hull-mastery-row.is-master .ch-hull-mastery-bonus {
+  color: var(--shard, #ffd166);
+}
+
+.ch-hull-mastery-track {
+  height: 3px;
+  background: var(--surface-elevated);
+  overflow: hidden;
+}
+
+.ch-hull-mastery-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.ch-hull-mastery-row.is-master .ch-hull-mastery-fill {
+  background: var(--shard, #ffd166);
+}
+
+/* Exclusive Hull Signature Overdrive Row */
+.ch-hull-od-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 9px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--od-c, var(--shard)) 40%, var(--hairline));
+  border-left: 2px solid var(--od-c, var(--shard));
+  background: color-mix(in srgb, var(--od-c, var(--shard)) 7%, var(--surface-sunk));
+}
+
+html[data-theme='umbra'] .ch-hull-od-bar {
+  --od-c: var(--shard, #f5c451);
+}
+
+.ch-hull-od-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ch-hull-od-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--od-c, var(--shard));
+}
+
+.ch-hull-od-title svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ch-hull-od-tag {
+  font-family: var(--font-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.ch-hull-od-desc {
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: var(--text);
+}
+
+.ch-hull-card.locked .ch-hull-od-desc {
+  color: var(--muted);
 }
 
 .ch-bullet-list {
@@ -3356,11 +3494,16 @@ export class ChallengeModal {
   private renderHullSection(activeMod: WeaponModDef): void {
     this.hullCountBadgeEl.textContent = `${this.unlockedHulls.length}/${INTERCEPTOR_HULLS.length}`;
     this.hullGridEl.textContent = '';
+    const masteryState = loadMasteryState();
 
     for (const hull of INTERCEPTOR_HULLS) {
       const isUnlocked = this.unlockedHulls.includes(hull.id);
       const isSelected = isUnlocked && this.selectedHull === hull.id;
       const milestoneMet = !isUnlocked && isHullMilestoneMet(hull, this.progress);
+      const masteryRec = masteryState.hulls[hull.id];
+      const masteryProg = getHullMasteryProgress(masteryRec);
+      const masteryBonuses = computeHullMasteryBonuses(masteryProg.level);
+      const odSpec = getHullOverdriveSpec(hull.id);
 
       const card = document.createElement('div');
       card.className = `ch-hull-card${isUnlocked ? ' unlocked' : ' locked'}${
@@ -3450,6 +3593,71 @@ export class ChallengeModal {
 
       weaponBar.append(weaponMain, sigTags);
 
+      // Hull Mastery Progress & Golden Master Emblem
+      const masteryRow = document.createElement('div');
+      masteryRow.className = `ch-hull-mastery-row${masteryProg.isMaxLevel ? ' is-master' : ''}`;
+      masteryRow.setAttribute(
+        'data-tip',
+        `战舰专精 Lv.${masteryProg.level}/${HULL_MASTERY_MAX_LEVEL}|常驻伤害 +${(masteryBonuses.damageBonus * 100).toFixed(1)}%|Lv.3 初始相位盾+1 · Lv.5 过载+15%/反击+25% · Lv.8 初始碎屑+60 · Lv.10 宗师徽记+重随+1`,
+      );
+
+      const masteryHead = document.createElement('div');
+      masteryHead.className = 'ch-hull-mastery-head';
+
+      const masteryLvEl = document.createElement('span');
+      masteryLvEl.className = 'ch-hull-mastery-lv';
+      masteryLvEl.textContent = `MASTERY Lv.${masteryProg.level}/${HULL_MASTERY_MAX_LEVEL}`;
+      if (masteryProg.isMaxLevel) {
+        const masterBadge = document.createElement('span');
+        masterBadge.className = 'ch-hull-master-badge';
+        masterBadge.textContent = '★ 黄金宗师';
+        masteryLvEl.appendChild(masterBadge);
+      }
+
+      const masteryBonusEl = document.createElement('span');
+      masteryBonusEl.className = 'ch-hull-mastery-bonus';
+      masteryBonusEl.textContent = masteryProg.isMaxLevel
+        ? `MAX · 伤害 +${(masteryBonuses.damageBonus * 100).toFixed(1)}%`
+        : `伤害 +${(masteryBonuses.damageBonus * 100).toFixed(1)}% · ${masteryProg.currentLevelXp}/${masteryProg.requiredXp} XP`;
+
+      masteryHead.append(masteryLvEl, masteryBonusEl);
+
+      const masteryTrack = document.createElement('div');
+      masteryTrack.className = 'ch-hull-mastery-track';
+      const masteryFill = document.createElement('div');
+      masteryFill.className = 'ch-hull-mastery-fill';
+      masteryFill.style.width = `${masteryProg.pct}%`;
+      masteryTrack.appendChild(masteryFill);
+
+      masteryRow.append(masteryHead, masteryTrack);
+
+      // Exclusive Signature Overdrive Spec
+      const odBar = document.createElement('div');
+      odBar.className = 'ch-hull-od-bar';
+      odBar.style.setProperty('--od-c', odSpec.accentColor);
+
+      const odHead = document.createElement('div');
+      odHead.className = 'ch-hull-od-head';
+
+      const odTitle = document.createElement('span');
+      odTitle.className = 'ch-hull-od-title';
+      odTitle.append(
+        createIconElement('overdrive'),
+        document.createTextNode(`终极过载 · ${odSpec.name}`),
+      );
+
+      const odTag = document.createElement('span');
+      odTag.className = 'ch-hull-od-tag';
+      odTag.textContent = 'KEY T';
+
+      odHead.append(odTitle, odTag);
+
+      const odDesc = document.createElement('div');
+      odDesc.className = 'ch-hull-od-desc';
+      setRichText(odDesc, odSpec.summary);
+
+      odBar.append(odHead, odDesc);
+
       // Rich-text structured trait bullet lines
       const traitList = document.createElement('ul');
       traitList.className = 'ch-bullet-list';
@@ -3492,7 +3700,7 @@ export class ChallengeModal {
         bars.appendChild(item);
       }
 
-      card.append(top, weaponBar, traitList, bars);
+      card.append(top, weaponBar, masteryRow, odBar, traitList, bars);
 
       if (!isUnlocked) {
         const unlockRow = document.createElement('div');

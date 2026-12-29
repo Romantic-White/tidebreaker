@@ -201,42 +201,54 @@ export function renderDamageOverlayToContext(
       const fontPx = Math.round(13.5 * scales[i] * pop * zoomScale);
 
       let fill: string;
-      let stroke = 'rgba(5, 7, 14, 0.94)';
+      let stroke = 'rgba(5, 10, 22, 0.95)';
       let strokeW = 3.0; // ~1.5px visible outer halo with round stroke before fill
       let text: string;
 
       switch (kind) {
         case DMG_NUM_CRIT:
-          fill = '#ffd452';
-          strokeW = 3.4;
+          // 暴击: 耀眼琥珀金
+          fill = '#ffcf40';
+          stroke = 'rgba(26, 12, 2, 0.96)';
+          strokeW = 3.5;
           text = `${val}!`;
           break;
         case DMG_NUM_SHIELD_BREAK:
-          fill = '#5cf2ff';
-          stroke = 'rgba(4, 16, 28, 0.96)';
+          // 破盾: 电紫
+          fill = '#c074ff';
+          stroke = 'rgba(16, 4, 30, 0.96)';
           strokeW = 3.6;
           text = val > 0 ? `破盾 ${val}` : '破盾';
           break;
         case DMG_NUM_HEAL:
-          fill = '#4ade80';
+          // 治疗: 翡翠绿
+          fill = '#34eb8b';
+          stroke = 'rgba(3, 22, 12, 0.95)';
           text = `+${val}`;
           break;
         case DMG_NUM_GRAZE:
-          fill = '#c4b5fd';
+          // 擦弹/吸收: 星青
+          fill = '#46f2ff';
+          stroke = 'rgba(3, 18, 28, 0.96)';
+          strokeW = 3.2;
           text = val > 0 ? `擦弹 +${val}` : '擦弹';
           break;
         case DMG_NUM_EXECUTE:
-          fill = '#ff4d72';
-          stroke = 'rgba(24, 4, 12, 0.98)';
+          // 处决: 炽猩红
+          fill = '#ff335c';
+          stroke = 'rgba(28, 3, 10, 0.98)';
           strokeW = 4.0;
           text = val > 0 ? `处决 ${val}!` : '处决!';
           break;
         case DMG_NUM_SHARD:
-          fill = theme.css.shard || '#fbbf24';
+          // 碎屑/潮晶: 柔金
+          fill = '#f7d374';
+          stroke = 'rgba(22, 14, 3, 0.94)';
           text = `+${val} ◈`;
           break;
         default:
-          fill = '#f2f7ff';
+          // 普通伤害: 冰白微蓝
+          fill = '#dceeff';
           text = `${val}`;
           break;
       }

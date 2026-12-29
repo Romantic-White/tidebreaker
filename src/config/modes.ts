@@ -10,9 +10,9 @@ import {
 } from './challenges.ts';
 import { RELIC_BY_RARITY, type RelicId } from './relics.ts';
 
-/* ==================== 4 Permanent Game Modes (4 大常驻模式) ==================== */
+/* ==================== 5 Permanent Game Modes (5 大常驻模式) ==================== */
 
-export type GameModeId = 'campaign' | 'endless' | 'bossRush' | 'daily';
+export type GameModeId = 'campaign' | 'endless' | 'bossRush' | 'daily' | 'sandbox';
 
 export interface GameModeRules {
   readonly startLevel: number;
@@ -34,6 +34,9 @@ export interface GameModeRules {
   readonly forcedLoadout: boolean;
   readonly allowsCustomHull: boolean;
   readonly allowsCustomChallenges: boolean;
+  readonly countsForLeaderboard: boolean;
+  readonly countsForAchievements: boolean;
+  readonly isSandbox: boolean;
 }
 
 export interface GameModeDef {
@@ -80,6 +83,9 @@ export const GAME_MODES: readonly GameModeDef[] = [
       forcedLoadout: false,
       allowsCustomHull: true,
       allowsCustomChallenges: true,
+      countsForLeaderboard: true,
+      countsForAchievements: true,
+      isSandbox: false,
     },
   },
   {
@@ -112,6 +118,9 @@ export const GAME_MODES: readonly GameModeDef[] = [
       forcedLoadout: false,
       allowsCustomHull: true,
       allowsCustomChallenges: true,
+      countsForLeaderboard: true,
+      countsForAchievements: true,
+      isSandbox: false,
     },
   },
   {
@@ -144,6 +153,9 @@ export const GAME_MODES: readonly GameModeDef[] = [
       forcedLoadout: false,
       allowsCustomHull: true,
       allowsCustomChallenges: true,
+      countsForLeaderboard: true,
+      countsForAchievements: true,
+      isSandbox: false,
     },
   },
   {
@@ -176,6 +188,45 @@ export const GAME_MODES: readonly GameModeDef[] = [
       forcedLoadout: true,
       allowsCustomHull: false,
       allowsCustomChallenges: false,
+      countsForLeaderboard: true,
+      countsForAchievements: true,
+      isSandbox: false,
+    },
+  },
+  {
+    id: 'sandbox',
+    name: '棱镜演武场',
+    shortName: '演武场',
+    enName: 'SANDBOX // 棱镜演武场',
+    subtitle: '自由沙盒试炼，实装全神装、融合技、双极弹幕与指定首领',
+    glyph: '⊞',
+    accentColor: '#36f2b4',
+    description: '独立于排行榜与成就体系的零负担演武靶场。随时拉满全套协议、铸造融合、召唤任意首领、开启无限过载并演练双极弹幕。',
+    ruleBullets: [
+      '开放沙盒控制台：自由拉满全部 [协议]、[融合]、[奇物] 与主炮分支进化',
+      '支持一键召唤指定巨核首领、切换无限 [过载] 与双极弹幕压测演示',
+      '不计入排行榜与成就进度（[潮晶] 结算 {×0}），零压力测试极限流派',
+    ],
+    rules: {
+      startLevel: 5,
+      starterDraftPicks: 0,
+      starterRelicCount: 0,
+      victoryWave: null,
+      allowContinueAfterVictory: true,
+      // Sandbox spawns bosses manually from the arena panel; keep safe positive fallback.
+      bossEveryNWaves: 999,
+      waveDurationMult: 1.0,
+      enemyHpMult: 1.0,
+      enemyDensityMult: 0.65,
+      shardRewardMult: 0,
+      shopEveryNWaves: 1,
+      forcedSeed: false,
+      forcedLoadout: false,
+      allowsCustomHull: true,
+      allowsCustomChallenges: true,
+      countsForLeaderboard: false,
+      countsForAchievements: false,
+      isSandbox: true,
     },
   },
 ];

@@ -61,6 +61,9 @@ import {
   PARTICLE_SPARK,
   ParticlePool,
   PickupPool,
+  POLARITY_ASTRAL,
+  POLARITY_NONE,
+  POLARITY_SOLAR,
   ShockwavePool,
   WEAPON_REFRACT_BEAM,
 } from './pools.ts';
@@ -76,6 +79,8 @@ export interface StartRunOptions {
   readonly walletShards?: number;
   readonly hullId?: import('../config/challenges.ts').HullId;
   readonly challengeIds?: readonly import('../config/challenges.ts').ChallengeId[];
+  readonly hullMasteryLevel?: number;
+  readonly autoCruiseRoutes?: boolean;
 }
 
 export interface ShopOfferState {
@@ -241,6 +246,8 @@ export interface ArenaFeatureHost {
   readonly relicAgg: RelicAggregateEffects;
   readonly curseAgg: CurseAggregateEffects;
   readonly damageMult: number;
+  readonly refractDamageMult?: number;
+  readonly polarityStormActive?: boolean;
   readonly awardAetherDust: (baseAmount: number, worldX: number, worldY: number) => number;
   readonly onBeaconCaptured: (x: number, y: number, radius: number) => void;
   readonly onRiftDestroyed: (x: number, y: number, bonusShards: number) => void;
@@ -538,8 +545,10 @@ export function updateArenaFeatures(dt: number, host: ArenaFeatureHost): void {
         if (!isDemo) {
           const orbSpd = 230 * host.challengeMods.enemyBulletSpeedMult;
           const orbDmg = 9 + Math.floor(host.wave * 0.45);
+          const usePolarity = Boolean(host.polarityStormActive);
           for (let k = 0; k < 6; k++) {
             const a = (k / 6) * TWO_PI + pool.timer[i];
+            const pol = usePolarity ? ((k & 1) === 0 ? POLARITY_SOLAR : POLARITY_ASTRAL) : POLARITY_NONE;
             host.enemyBullets.spawn(
               fx + Math.cos(a) * 18,
               fy + Math.sin(a) * 18,
@@ -549,6 +558,7 @@ export function updateArenaFeatures(dt: number, host: ArenaFeatureHost): void {
               orbDmg,
               2.5,
               ENEMY_BULLET_BOSS_ORB,
+              pol,
             );
           }
           host.shockwaves.spawn(fx, fy, 12, 118, 10, 0.3, 0.96, 0.22, 0.62, 0.9);
@@ -672,7 +682,8 @@ export function handlePlayerBulletVsFeatures(
       const baseAngle = b.angle[bIdx];
       const speed = Math.max(980, Math.hypot(b.vx[bIdx], b.vy[bIdx]) * 1.15);
       const bonus = host.activeAnomaly ? host.activeAnomaly.effects.prismWallRefractDmgBonus : 0;
-      const dmg = b.damage[bIdx] * (1.25 + bonus);
+      const routeRefractMult = host.refractDamageMult ?? 1.0;
+      const dmg = b.damage[bIdx] * (1.25 + bonus) * routeRefractMult;
       const coreBonus = b.coreBonus[bIdx];
       const pierce = Math.max(3, b.pierceLeft[bIdx] + 2);
       const px = features.x[pillarIdx];

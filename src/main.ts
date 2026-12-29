@@ -14,6 +14,18 @@ import {
   syncMilestoneUnlockedHulls,
   type WeaponModId,
 } from './config/challenges.ts';
+import {
+  getEncounterChoiceTone,
+  getEncounterDef,
+  getSectorChapterForWave,
+  getSectorRouteNodeDef,
+  type EncounterId,
+  type SectorRouteNodeId,
+} from './config/encounters.ts';
+import {
+  getTacticalContractDef,
+  getWeaponEvolutionDef,
+} from './config/evolutions.ts';
 import type { MetaUpgradeId } from './config/metaUpgrades.ts';
 import {
   buildDailyConfig,
@@ -25,6 +37,7 @@ import {
   ALL_SYNERGY_IDS,
   type CurseId,
   type ForgeActionId,
+  getCurseDef,
   RELIC_MAP,
   type RelicId,
   type ShopItemId,
@@ -80,6 +93,17 @@ import {
   setSelectedWeaponMod,
 } from './storage/loadouts.ts';
 import {
+  calcRunMasteryXp,
+  getHullMasteryProgress,
+  grantHullMasteryXp,
+  HULL_MASTERY_MAX_LEVEL,
+  loadMasteryState,
+  recordEncounterSeen,
+  setAutoCruiseRoutes,
+  type GrantHullMasteryXpResult,
+  type MasteryStoreState,
+} from './storage/mastery.ts';
+import {
   commitRunToMeta,
   computeMetaBonuses,
   getMetaTotalProgress,
@@ -111,6 +135,8 @@ import {
   type ChallengeModalState,
 } from './ui/challengeModal.ts';
 import { CodexModal } from './ui/codexModal.ts';
+import { EncounterModal, type EncounterView } from './ui/encounterModal.ts';
+import { EvolutionModal } from './ui/evolutionModal.ts';
 import {
   formatNumber,
   formatTime,
@@ -124,8 +150,15 @@ import { ARCHETYPE_ICON_MAP, createIconElement } from './ui/icons.ts';
 import { LeaderboardModalController } from './ui/leaderboardModal.ts';
 import { RelicModal } from './ui/relicModal.ts';
 import { setRichText } from './ui/richText.ts';
+import { SectorRouteModal, type SectorRouteOptionView } from './ui/sectorRouteModal.ts';
 import { SettingsModal, type SettingsTabId } from './ui/settingsModal.ts';
 import { ShopModal, type ShopModalSnapshot, type ShopOfferView } from './ui/shopModal.ts';
+import {
+  TacticalOverviewModal,
+  type TacticalItemView,
+  type TacticalOverviewSnapshot,
+  type TacticalSynergyView,
+} from './ui/tacticalOverviewModal.ts';
 import { initGameTooltips } from './ui/tooltip.ts';
 import {
   isFullscreenActive,
@@ -145,6 +178,7 @@ function main(): void {
   let visualSettings: VisualSettings = loadVisualSettings();
   let achievementState: AchievementStoreState = loadAchievementState();
   let loadoutPrefs = loadLoadoutPrefs();
+  let masteryState: MasteryStoreState = loadMasteryState();
 
   let themeIndex = records.themeIndex;
   let currentTheme = THEMES[themeIndex] ?? THEMES[0];
@@ -179,6 +213,7 @@ function main(): void {
   const metaHub = new MetaHubController();
   const leaderboardModal = new LeaderboardModalController();
   let autoPausedByModal = false;
+  let autoPausedByTactical = false;
   let syncOverlaysRef = (): void => {};
 
   const codexModal = new CodexModal({
@@ -364,6 +399,271 @@ function main(): void {
     onHover: () => audio.playCardHover(),
   });
 
+  // Phase 2 Interactive Modals: Sector Fork Routes, Deep-Space Encounters, Primary Evolutions & Tactical Overview
+  const sectorRouteModal = new SectorRouteModal({
+    onSelect: (routeId) => {
+      audio.unlock();
+      sim.selectSectorRoute(routeId as SectorRouteNodeId);
+      syncOverlaysRef();
+    },
+    onToggleAutoCruise: (enabled) => {
+      audio.unlock();
+      masteryState = setAutoCruiseRoutes(enabled);
+      sim.setAutoCruiseRoutes(enabled);
+      showToast(enabled ? '已开启星图自动巡航（波间自动折跃）' : '已关闭自动巡航（波间手动择路）');
+    },
+    onHover: () => audio.playCardHover(),
+  });
+
+  function openEncounterModalById(encounterId: EncounterId): void {
+    const def = getEncounterDef(encounterId);
+    const view: EncounterView = {
+      id: def.id,
+      code: def.code,
+      title: def.title,
+      sectorTag: def.sectorTag,
+      situation: def.situation,
+      choices: def.choices.map((c, idx) => ({
+        index: idx,
+        label: c.label,
+        hint: c.hint,
+        tone: getEncounterChoiceTone(c.riskTag),
+      })),
+    };
+    encounterModal.open(view);
+  }
+
+  const encounterModal = new EncounterModal({
+    onChoose: (choiceIndex) => {
+      audio.unlock();
+      const encId = sim.pendingEncounterId;
+      const outcome = sim.resolveEncounterChoice(choiceIndex);
+      if (outcome.summary.trim().length > 0) {
+        showToast(outcome.summary.trim());
+      } else if (encId) {
+        const fallbackText = getEncounterDef(encId).choices[choiceIndex]?.outcomeText;
+        if (fallbackText) showToast(fallbackText);
+      }
+      if (!outcome.ok && sim.mode === 'encounter' && sim.pendingEncounterId) {
+        openEncounterModalById(sim.pendingEncounterId);
+      }
+      syncOverlaysRef();
+    },
+    onHover: () => audio.playCardHover(),
+  });
+
+  const evolutionModal = new EvolutionModal({
+    onPick: (id) => {
+      audio.unlock();
+      sim.pickWeaponEvolution(id);
+      const evoDef = getWeaponEvolutionDef(id);
+      showToast(`主炮形态进化：${evoDef.name}`);
+      syncOverlaysRef();
+    },
+    onHover: () => audio.playCardHover(),
+  });
+
+  function buildTacticalSnapshot(): TacticalOverviewSnapshot {
+    const modeDef = getGameModeDef(sim.activeMode);
+    const reduce = sim.relicAgg.synergyThresholdReduce;
+
+    const evolutions: TacticalItemView[] = sim.ownedEvolutions.map((evoId) => {
+      const def = getWeaponEvolutionDef(evoId);
+      return {
+        name: def.name,
+        tag: def.code,
+        desc: def.summary,
+      };
+    });
+
+    const synergies: TacticalSynergyView[] = ALL_SYNERGY_IDS.map((synId) => {
+      const def = SYNERGY_MAP[synId];
+      const points = sim.synergyPoints[synId];
+      const tier = sim.synergyBonuses.tiers[synId];
+      const nextTierDef =
+        tier === 0 ? def.tiers[0] : tier === 1 ? def.tiers[1] : tier === 2 ? def.tiers[2] : null;
+      const nextThreshold = nextTierDef ? Math.max(1, nextTierDef.threshold - reduce) : points;
+      return {
+        id: synId,
+        name: def.archetype,
+        points,
+        tier,
+        nextThreshold,
+      };
+    });
+
+    const relics: TacticalItemView[] = sim.ownedRelics.map((rid) => {
+      const def = RELIC_MAP[rid];
+      return {
+        name: def?.name ?? rid,
+        tag: def?.rarity === 'abyssal' ? '圣渊' : def?.rarity === 'rare' ? '稀有' : '常规',
+        desc: def?.summary ?? '',
+        rarity: def?.rarity ?? 'common',
+      };
+    });
+
+    const curses: TacticalItemView[] = sim.activeCurses.map((cid) => {
+      const def = getCurseDef(cid);
+      return {
+        name: def?.name ?? cid,
+        tag: '契约',
+        desc: def ? `收益：${def.upsideText} | 代价：${def.downsideText}` : '',
+        rarity: 'curse',
+      };
+    });
+
+    const upgrades: { name: string; level: number; isFusion?: boolean }[] = [];
+    for (let i = 0; i < UPGRADE_DEFS.length; i++) {
+      const u = UPGRADE_DEFS[i];
+      const lv = sim.build[u.id];
+      if (lv > 0) {
+        upgrades.push({
+          name: u.name,
+          level: lv,
+          isFusion: Boolean(u.isFusion),
+        });
+      }
+    }
+
+    return {
+      wave: sim.wave,
+      modeLabel: modeDef.name,
+      isSandbox: modeDef.rules.isSandbox,
+      hullName: sim.activeHullDef.name,
+      hullMasteryLevel: sim.hullMasteryLevel,
+      weaponName: sim.activeHullDef.weaponName,
+      weaponModName: sim.activeWeaponModDef.name,
+      polarityLabel: sim.playerPolarity === 1 ? '阳极·炽光相 (Q 切换)' : '阴极·寒晶相 (Q 切换)',
+      totalDamage: sim.totalRunDamage,
+      runTimeSec: sim.runTime,
+      kills: sim.kills,
+      grazeCount: sim.grazeCount,
+      polarityAbsorbs: sim.polarityAbsorbCount,
+      evolutions,
+      synergies,
+      dpsSources: sim.getDpsBreakdown(10),
+      relics,
+      curses,
+      upgrades,
+    };
+  }
+
+  function closeTacticalForAction(resumeToPlaying: boolean): void {
+    tacticalModal.close();
+    if (resumeToPlaying) {
+      if (autoPausedByTactical && sim.mode === 'paused') {
+        sim.mode = 'playing';
+      }
+      autoPausedByTactical = false;
+    } else {
+      autoPausedByTactical = false;
+    }
+  }
+
+  const tacticalModal = new TacticalOverviewModal({
+    onClose: () => {
+      if (autoPausedByTactical && sim.mode === 'paused') {
+        autoPausedByTactical = false;
+        sim.mode = 'playing';
+      }
+      syncOverlaysRef();
+    },
+    sandbox: {
+      onGrantLevels: () => {
+        audio.unlock();
+        sim.sandboxGrantLevels();
+        if (sim.mode === 'evolutionPick' || sim.mode === 'levelup') {
+          closeTacticalForAction(false);
+          syncOverlaysRef();
+        } else {
+          tacticalModal.update(buildTacticalSnapshot());
+          showToast('演武控制台：全部协议与主炮火力提升');
+        }
+      },
+      onSpawnBoss: () => {
+        audio.unlock();
+        closeTacticalForAction(true);
+        sim.sandboxSpawnBoss();
+        showToast('演武控制台：已召唤随机巨核首领');
+        syncOverlaysRef();
+      },
+      onOpenRelicPick: () => {
+        audio.unlock();
+        sim.sandboxOpenRelicPick();
+        closeTacticalForAction(sim.mode === 'paused');
+        syncOverlaysRef();
+      },
+      onOpenShop: () => {
+        audio.unlock();
+        sim.sandboxOpenShop();
+        closeTacticalForAction(sim.mode === 'paused');
+        syncOverlaysRef();
+      },
+      onTriggerEncounter: () => {
+        audio.unlock();
+        sim.sandboxTriggerEncounter();
+        closeTacticalForAction(sim.mode === 'paused');
+        syncOverlaysRef();
+      },
+      onTriggerEvolution: () => {
+        audio.unlock();
+        sim.sandboxTriggerEvolution();
+        closeTacticalForAction(sim.mode === 'paused');
+        syncOverlaysRef();
+      },
+      onRefillAll: () => {
+        audio.unlock();
+        sim.sandboxRefillAll();
+        closeTacticalForAction(true);
+        showToast('演武控制台：生命、相位盾与终极过载已补满');
+        syncOverlaysRef();
+      },
+      onSpawnPolarityWave: () => {
+        audio.unlock();
+        closeTacticalForAction(true);
+        sim.sandboxSpawnPolarityWave();
+        showToast('演武控制台：已释放双极弹幕测试波 · 按 Q 切相吸收');
+        syncOverlaysRef();
+      },
+    },
+  });
+
+  function toggleTacticalOverview(): void {
+    audio.unlock();
+    if (tacticalModal.isOpen()) {
+      tacticalModal.close();
+      if (autoPausedByTactical && sim.mode === 'paused') {
+        autoPausedByTactical = false;
+        sim.mode = 'playing';
+      }
+      syncOverlays();
+      return;
+    }
+    if (sim.mode !== 'playing' && sim.mode !== 'paused') return;
+    if (
+      isConfirmOpen() ||
+      settingsModal.isOpen() ||
+      codexModal.isOpen() ||
+      archiveModal.isOpen() ||
+      challengeModal.isOpen() ||
+      leaderboardModal.isOpen() ||
+      metaHub.isMetaModalOpen() ||
+      relicModal.isOpen() ||
+      shopModal.isOpen() ||
+      sectorRouteModal.isOpen() ||
+      encounterModal.isOpen() ||
+      evolutionModal.isOpen()
+    ) {
+      return;
+    }
+    if (sim.mode === 'playing') {
+      autoPausedByTactical = true;
+      sim.mode = 'paused';
+    }
+    tacticalModal.open(buildTacticalSnapshot());
+    syncOverlays();
+  }
+
   initGameTooltips();
 
   // ==================== Toast & Discovery Notifications ====================
@@ -430,6 +730,7 @@ function main(): void {
   const titleLoadoutPlate = document.getElementById('title-loadout-plate')!;
   const titleHullEmblem = document.getElementById('title-hull-emblem')!;
   const titleHullName = document.getElementById('title-hull-name')!;
+  const titleHullMasteryEl = document.getElementById('title-hull-mastery');
   const titleWeaponModEl = document.getElementById('title-weapon-mod')!;
   const titleChallengeTag = document.getElementById('title-challenge-tag')!;
   const titleChallengeSummary = document.getElementById('title-challenge-summary')!;
@@ -481,16 +782,28 @@ function main(): void {
     const hull = getHullDef(displayHullId);
     const wMod = getWeaponModDef(displayWeaponModId);
     const mods = computeChallengeModifiers(displayChallenges);
+    const isSandbox = modeDef.rules.isSandbox;
     const totalMult = Number((mods.shardBonusMult * modeDef.rules.shardRewardMult).toFixed(2));
+    masteryState = loadMasteryState();
+    const masteryRec = masteryState.hulls[displayHullId];
+    const masteryLv = masteryRec?.level ?? 1;
+    const isMaster = masteryLv >= HULL_MASTERY_MAX_LEVEL;
 
     // Current Sortie Nameplate
     titleHullEmblem.textContent = '';
     titleHullEmblem.appendChild(buildHullEmblemSvg(hull));
     titleHullName.textContent = isDaily ? `${hull.name} [每日指定]` : hull.name;
+    if (titleHullMasteryEl) {
+      titleHullMasteryEl.textContent = isMaster ? '★ 宗师 Lv.10' : `Lv.${masteryLv}`;
+      titleHullMasteryEl.classList.toggle('is-master', isMaster);
+    }
     titleWeaponModEl.textContent = `主炮：${wMod.name}`;
-    titleChallengeTag.textContent = `×${totalMult.toFixed(2)}`;
-    titleChallengeSummary.textContent =
-      mods.activeCount > 0 ? `${mods.difficultyTierLabel} · ${mods.activeCount} 协议` : '标准协议';
+    titleChallengeTag.textContent = isSandbox ? 'SANDBOX' : `×${totalMult.toFixed(2)}`;
+    titleChallengeSummary.textContent = isSandbox
+      ? '自由靶场 · 演武控制台'
+      : mods.activeCount > 0
+        ? `${mods.difficultyTierLabel} · ${mods.activeCount} 协议`
+        : '标准协议';
 
     // Secondary Challenge button label & badge
     btnChallengeLabel.textContent =
@@ -503,7 +816,7 @@ function main(): void {
       btnChallengeBadge.classList.add('hidden');
     }
 
-    // 4-Mode Switcher & Brief
+    // 5-Mode Switcher & Brief
     const modeBtns = titleModeSwitcher.querySelectorAll<HTMLButtonElement>('.mode-seg-btn');
     modeBtns.forEach((btn) => {
       const m = btn.dataset.mode as GameModeId | undefined;
@@ -513,15 +826,18 @@ function main(): void {
     });
 
     titleModeDesc.textContent = modeDef.subtitle;
-    titleModeMult.textContent = `潮晶 ×${modeDef.rules.shardRewardMult.toFixed(2)}`;
+    titleModeMult.textContent = isSandbox
+      ? '演武靶场 · 免计榜单'
+      : `潮晶 ×${modeDef.rules.shardRewardMult.toFixed(2)}`;
 
-    const startLabels: Record<GameModeId, string> = {
+    const MODE_CTA_LABELS: Record<GameModeId, string> = {
       campaign: '开始突围',
       endless: '潜入无尽深渊',
       bossRush: '开启首领连战',
       daily: '执行每日协议',
+      sandbox: '进入演武沙盒',
     };
-    btnStartLabel.textContent = startLabels[selectedMode];
+    btnStartLabel.textContent = MODE_CTA_LABELS[selectedMode];
 
     if (daily) {
       const rec = achievementState.dailyHistory[daily.dateKey];
@@ -623,7 +939,23 @@ function main(): void {
   const endEyebrow = document.getElementById('end-eyebrow')!;
   const endTitle = document.getElementById('end-title')!;
   const endDesc = document.getElementById('end-desc')!;
+  const endShardsLabel = document.getElementById('end-shards-label');
   const endStats = document.getElementById('end-stats')!;
+  const endRunTitleBadge = document.getElementById('end-run-title-badge');
+  const endRunTitleGlyph = document.getElementById('end-run-title-glyph');
+  const endRunTitleName = document.getElementById('end-run-title-name');
+  const endRunTitleEn = document.getElementById('end-run-title-en');
+  const endRunTitleSub = document.getElementById('end-run-title-sub');
+  const endDpsSection = document.getElementById('end-dps-section');
+  const endDpsTotal = document.getElementById('end-dps-total');
+  const endDpsList = document.getElementById('end-dps-list');
+  const endMasterySection = document.getElementById('end-mastery-section');
+  const endMasteryHull = document.getElementById('end-mastery-hull');
+  const endMasteryXpGain = document.getElementById('end-mastery-xp-gain');
+  const endMasteryLevel = document.getElementById('end-mastery-level');
+  const endMasteryLevelup = document.getElementById('end-mastery-levelup');
+  const endMasteryFill = document.getElementById('end-mastery-fill');
+  const endMasteryNote = document.getElementById('end-mastery-note');
   const btnEndless = document.getElementById('btn-endless')!;
   const btnPauseAutoAim = document.getElementById('btn-pause-autoaim')!;
 
@@ -658,6 +990,7 @@ function main(): void {
     dashPressed: false,
     overdrivePressed: false,
     primaryActionPressed: false,
+    polarityShiftPressed: false,
     mouseDown: false,
   };
   let touchMoveX = 0;
@@ -669,6 +1002,9 @@ function main(): void {
       sim.mode === 'levelup' ||
       sim.mode === 'relicPick' ||
       sim.mode === 'shop' ||
+      sim.mode === 'routePick' ||
+      sim.mode === 'encounter' ||
+      sim.mode === 'evolutionPick' ||
       metaHub.isMetaModalOpen() ||
       leaderboardModal.isOpen() ||
       codexModal.isOpen() ||
@@ -677,6 +1013,10 @@ function main(): void {
       challengeModal.isOpen() ||
       relicModal.isOpen() ||
       shopModal.isOpen() ||
+      sectorRouteModal.isOpen() ||
+      encounterModal.isOpen() ||
+      evolutionModal.isOpen() ||
+      tacticalModal.isOpen() ||
       isConfirmOpen();
     audio.setMusicMuffled(anyModalOpen);
   }
@@ -757,13 +1097,23 @@ function main(): void {
   function syncOverlays(): void {
     const m = sim.mode;
     const hidePauseForSubModal =
-      settingsModal.isOpen() || codexModal.isOpen() || archiveModal.isOpen();
+      settingsModal.isOpen() ||
+      codexModal.isOpen() ||
+      archiveModal.isOpen() ||
+      tacticalModal.isOpen();
     overlayTitle.classList.toggle('hidden', m !== 'title');
     overlayLevelUp.classList.toggle('hidden', m !== 'levelup');
     overlayPause.classList.toggle('hidden', m !== 'paused' || hidePauseForSubModal);
     overlayEnd.classList.toggle('hidden', m !== 'victory' && m !== 'gameover');
     if (m !== 'relicPick' && relicModal.isOpen()) relicModal.close();
     if (m !== 'shop' && shopModal.isOpen()) shopModal.close();
+    if (m !== 'routePick' && sectorRouteModal.isOpen()) sectorRouteModal.close();
+    if (m !== 'encounter' && encounterModal.isOpen()) encounterModal.close();
+    if (m !== 'evolutionPick' && evolutionModal.isOpen()) evolutionModal.close();
+    if (m !== 'paused' && m !== 'playing' && tacticalModal.isOpen()) {
+      autoPausedByTactical = false;
+      tacticalModal.close();
+    }
     hud.setVisible(m !== 'title');
     syncTouchLayerVisibility();
     syncAudioMuffle();
@@ -820,6 +1170,7 @@ function main(): void {
   }
 
   function evaluateProgressRewards(isRunEnd: boolean, won: boolean): void {
+    if (getGameModeDef(sim.activeMode).rules.isSandbox) return;
     // 1. Codex Milestones (25% / 50% / 75% / 100%)
     const codexProg = getCodexProgress();
     const milestoneRes = claimCodexMilestones(codexProg.discovered);
@@ -986,10 +1337,13 @@ function main(): void {
   // ==================== Active Run Settlement & Start ====================
   let activeRunClaimedShards = 0;
   let activeRunClaimedBonusShards = 0;
+  let activeRunClaimedMasteryXp = 0;
   let activeRunId = createRunId();
   let lastSettledEntry: LeaderboardRunEntry | null = null;
+  let lastMasteryResult: GrantHullMasteryXpResult | null = null;
 
   function buildCurrentRunEntry(won: boolean): LeaderboardRunEntry {
+    const runTitle = sim.computeCurrentRunTitle();
     return {
       id: activeRunId,
       timestamp: Date.now(),
@@ -1018,11 +1372,17 @@ function main(): void {
       relicIds: [...sim.ownedRelics],
       curseIds: [...sim.activeCurses],
       dailyDateKey: sim.dailyDateKey ?? undefined,
-    };
+      ...(runTitle ? { runTitle: runTitle.title, runTitleColor: runTitle.accentColor } : {}),
+    } as LeaderboardRunEntry;
   }
 
   function settleActiveRun(won = false): number {
     if (sim.mode === 'title') return 0;
+    const modeRules = getGameModeDef(sim.activeMode).rules;
+    if (modeRules.isSandbox) {
+      lastMasteryResult = null;
+      return 0;
+    }
     if (sim.kills === 0 && sim.bossesDefeated === 0 && sim.wave <= 1 && !won) {
       return 0;
     }
@@ -1058,6 +1418,26 @@ function main(): void {
       metaState = grantMetaShards(metaState, newBonus);
     }
 
+    const totalMasteryXp = calcRunMasteryXp({
+      wave: sim.wave,
+      kills: sim.kills,
+      bossesDefeated: sim.bossesDefeated,
+      absorbs: sim.polarityAbsorbCount,
+      won,
+    });
+    const newMasteryXp = Math.max(0, totalMasteryXp - activeRunClaimedMasteryXp);
+    const isFirstMasteryCommit = activeRunClaimedMasteryXp === 0;
+    activeRunClaimedMasteryXp += newMasteryXp;
+    lastMasteryResult = grantHullMasteryXp(sim.selectedHullId, newMasteryXp, {
+      wave: sim.wave,
+      kills: sim.kills,
+      bossesDefeated: sim.bossesDefeated,
+      absorbs: sim.polarityAbsorbCount,
+      won,
+      countRun: isFirstMasteryCommit,
+    });
+    masteryState = lastMasteryResult.state;
+
     const syncedHulls = syncMilestoneUnlockedHulls({
       totalKills: records.totalKills,
       bestKills: metaState.bestKills,
@@ -1074,15 +1454,19 @@ function main(): void {
       achievementState = dailyRes.state;
     }
 
-    evaluateProgressRewards(true, won);
+    if (modeRules.countsForAchievements) {
+      evaluateProgressRewards(true, won);
+    }
     flushCodex();
     metaHub.syncTitleHub(metaState);
     syncCodexTitleBadge();
     syncChallengeAndLoadoutUi();
 
-    const entry = buildCurrentRunEntry(won);
-    recordLeaderboardRun(entry);
-    lastSettledEntry = entry;
+    if (modeRules.countsForLeaderboard) {
+      const entry = buildCurrentRunEntry(won);
+      recordLeaderboardRun(entry);
+      lastSettledEntry = entry;
+    }
     return settled.shardsEarned + newBonus;
   }
 
@@ -1096,26 +1480,38 @@ function main(): void {
     challengeModal.close();
     relicModal.close();
     shopModal.close();
+    sectorRouteModal.close();
+    encounterModal.close();
+    evolutionModal.close();
+    tacticalModal.close();
     currentShopCurseOffers = [];
     banishModeActive = false;
     autoPausedByModal = false;
+    autoPausedByTactical = false;
     activeRunClaimedShards = 0;
     activeRunClaimedBonusShards = 0;
+    activeRunClaimedMasteryXp = 0;
     resetSubmittedRunAdd();
     activeRunId = createRunId();
     lastSettledEntry = null;
+    lastMasteryResult = null;
     hud.reset();
 
+    masteryState = loadMasteryState();
     const bonuses = computeMetaBonuses(metaState);
     if (selectedMode === 'daily') {
       const daily = buildDailyConfig(getDailyDateKey());
+      const dailyMasteryLv = masteryState.hulls[daily.hullId]?.level ?? 1;
       sim.startNewRun({
         mode: 'daily',
         dailyDateKey: daily.dateKey,
         metaBonuses: bonuses,
         walletShards: metaState.shards,
+        hullMasteryLevel: dailyMasteryLv,
+        autoCruiseRoutes: masteryState.autoCruiseRoutes,
       });
     } else {
+      const hullMasteryLv = masteryState.hulls[selectedHull]?.level ?? 1;
       sim.startNewRun({
         mode: selectedMode,
         weaponModId: selectedWeaponMod,
@@ -1123,16 +1519,20 @@ function main(): void {
         walletShards: metaState.shards,
         hullId: selectedHull,
         challengeIds: activeChallenges,
+        hullMasteryLevel: hullMasteryLv,
+        autoCruiseRoutes: masteryState.autoCruiseRoutes,
       });
     }
 
-    if (recordHullUsed(sim.selectedHullId)) {
-      const label = getCodexEntryLabel('hull', sim.selectedHullId);
-      if (label) showDiscoveryToast(label);
-      syncCodexTitleBadge();
-    }
-    for (const rid of sim.ownedRelics) {
-      handleRelicDiscovered(rid);
+    if (!getGameModeDef(sim.activeMode).rules.isSandbox) {
+      if (recordHullUsed(sim.selectedHullId)) {
+        const label = getCodexEntryLabel('hull', sim.selectedHullId);
+        if (label) showDiscoveryToast(label);
+        syncCodexTitleBadge();
+      }
+      for (const rid of sim.ownedRelics) {
+        handleRelicDiscovered(rid);
+      }
     }
 
     syncOverlays();
@@ -1265,6 +1665,7 @@ function main(): void {
     visualSettings = applied.visualSettings ?? loadVisualSettings();
     achievementState = loadAchievementState();
     loadoutPrefs = loadLoadoutPrefs();
+    masteryState = loadMasteryState();
     selectedMode = loadoutPrefs.selectedMode;
     selectedWeaponMod = loadoutPrefs.selectedWeaponMod;
     selectedHull = loadSelectedHull();
@@ -1294,9 +1695,16 @@ function main(): void {
     if (sim.mode !== 'title') {
       activeRunClaimedShards = 0;
       activeRunClaimedBonusShards = 0;
+      activeRunClaimedMasteryXp = 0;
       resetSubmittedRunAdd();
       lastSettledEntry = null;
+      lastMasteryResult = null;
       autoPausedByModal = false;
+      autoPausedByTactical = false;
+      tacticalModal.close();
+      sectorRouteModal.close();
+      encounterModal.close();
+      evolutionModal.close();
       hud.reset();
       sim.startTitleDemo();
       syncOverlays();
@@ -1349,6 +1757,7 @@ function main(): void {
 
       const chip = document.createElement('span');
       chip.className = `draft-syn-chip${tier > 0 ? ' active' : ''}${isNearNext ? ' near-tier' : ''}`;
+      chip.dataset.archetype = def.archetype;
       chip.style.setProperty('--syn-c', def.accentColor);
       chip.appendChild(createIconElement(ARCHETYPE_ICON_MAP[def.archetype]));
 
@@ -1462,6 +1871,7 @@ function main(): void {
           : fusionHint
             ? 'draft-card draft-card-synergy-ready'
             : 'draft-card';
+      card.dataset.archetype = def.archetype;
       card.style.setProperty('--card-accent', def.accentColor);
       card.style.setProperty('--card-index', String(i));
 
@@ -1597,11 +2007,30 @@ function main(): void {
     metaHub.syncEndSettlement(metaState, shardsEarned);
 
     const modeDef = getGameModeDef(sim.activeMode);
+    const isSandbox = modeDef.rules.isSandbox;
     const hullSummary = `${sim.activeHullDef.name} · ${modeDef.shortName}${
       sim.challengeMods.activeCount > 0
         ? ` · ${sim.challengeMods.difficultyTierLabel} ×${sim.getRunShardMultiplier().toFixed(2)}`
         : ''
     }`;
+
+    if (endShardsLabel) {
+      endShardsLabel.textContent = isSandbox ? '演武沙盒（不计入潮晶与榜单）' : '本局收获潮晶';
+    }
+
+    // 1. Exclusive Post-Run Tactical Title Seal
+    const runTitle = sim.computeCurrentRunTitle();
+    if (endRunTitleBadge && runTitle) {
+      endRunTitleBadge.classList.remove('hidden');
+      endRunTitleBadge.dataset.tier = runTitle.tier;
+      endRunTitleBadge.style.setProperty('--rt-c', runTitle.accentColor);
+      if (endRunTitleGlyph) endRunTitleGlyph.textContent = runTitle.glyph;
+      if (endRunTitleName) endRunTitleName.textContent = runTitle.title;
+      if (endRunTitleEn) endRunTitleEn.textContent = runTitle.enTitle;
+      if (endRunTitleSub) endRunTitleSub.textContent = runTitle.subtitle;
+    } else {
+      endRunTitleBadge?.classList.add('hidden');
+    }
 
     if (won) {
       endEyebrow.textContent = `SORTIE COMPLETE // ${hullSummary}`;
@@ -1612,9 +2041,9 @@ function main(): void {
           : `已击破第 ${CAMPAIGN_FINAL_WAVE} 波终焉帝核 · 棱镜圣渊。可返回星港升级科技树，或继续潜入无尽深渊。`;
       btnEndless.classList.toggle('hidden', !modeDef.rules.allowContinueAfterVictory);
     } else {
-      endEyebrow.textContent = `${sim.endless ? 'ENDLESS TERMINATED' : 'HULL BREACH'} // ${hullSummary}`;
-      endTitle.textContent = '突围终止';
-      endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领，携带 ${sim.ownedRelics.length} 件奇物。`;
+      endEyebrow.textContent = `${sim.endless ? 'ENDLESS TERMINATED' : isSandbox ? 'SANDBOX COMPLETE' : 'HULL BREACH'} // ${hullSummary}`;
+      endTitle.textContent = isSandbox ? '演武结束' : '突围终止';
+      endDesc.textContent = `止步于第 ${sim.wave} 波，共击破 ${sim.bossesDefeated} 位巨型首领，相位吸收 ${formatNumber(sim.polarityAbsorbCount)} 次，携带 ${sim.ownedRelics.length} 件奇物。`;
       btnEndless.classList.add('hidden');
     }
 
@@ -1639,6 +2068,138 @@ function main(): void {
       endStats.appendChild(box);
     }
 
+    // 2. Top 5 DPS Breakdown Bars
+    const topDps = sim.getDpsBreakdown(5);
+    if (endDpsSection && endDpsList) {
+      endDpsList.textContent = '';
+      if (topDps.length > 0) {
+        endDpsSection.classList.remove('hidden');
+        if (endDpsTotal) {
+          endDpsTotal.textContent = `TOTAL ${formatNumber(sim.totalRunDamage)}`;
+        }
+        topDps.forEach((src, idx) => {
+          const row = document.createElement('div');
+          row.className = 'end-dps-row';
+          row.style.setProperty('--dps-c', src.color || 'var(--accent-bright)');
+
+          const head = document.createElement('div');
+          head.className = 'end-dps-row-head';
+
+          const nameWrap = document.createElement('span');
+          nameWrap.className = 'end-dps-name-wrap';
+
+          const rankEl = document.createElement('span');
+          rankEl.className = 'end-dps-rank';
+          rankEl.textContent = `0${idx + 1}`;
+
+          const dot = document.createElement('span');
+          dot.className = 'end-dps-dot';
+
+          const nm = document.createElement('span');
+          nm.className = 'end-dps-name';
+          nm.textContent = src.name;
+
+          nameWrap.append(rankEl, dot, nm);
+          if (idx === 0) {
+            const mvp = document.createElement('span');
+            mvp.className = 'end-dps-mvp';
+            mvp.textContent = 'MVP';
+            nameWrap.appendChild(mvp);
+          }
+
+          const nums = document.createElement('span');
+          nums.className = 'end-dps-nums';
+
+          const pctEl = document.createElement('span');
+          pctEl.className = 'end-dps-pct';
+          const clampedPct = Math.max(0, Math.min(100, src.pct));
+          pctEl.textContent = `${clampedPct.toFixed(1)}%`;
+
+          const dmgEl = document.createElement('span');
+          dmgEl.className = 'end-dps-dmg';
+          dmgEl.textContent = formatNumber(src.damage);
+
+          nums.append(pctEl, dmgEl);
+          head.append(nameWrap, nums);
+
+          const track = document.createElement('div');
+          track.className = 'end-dps-track';
+          const fill = document.createElement('div');
+          fill.className = 'end-dps-fill';
+          fill.style.width = `${Math.max(2, clampedPct).toFixed(1)}%`;
+          track.appendChild(fill);
+
+          row.append(head, track);
+          endDpsList.appendChild(row);
+        });
+      } else {
+        endDpsSection.classList.add('hidden');
+      }
+    }
+
+    // 3. Hull Mastery XP Growth Bar
+    if (endMasterySection) {
+      endMasterySection.classList.remove('hidden');
+      if (endMasteryHull) {
+        endMasteryHull.textContent = `${sim.activeHullDef.name} · 战舰专精`;
+      }
+      if (isSandbox) {
+        const rec = loadMasteryState().hulls[sim.selectedHullId];
+        const prog = getHullMasteryProgress(rec);
+        if (endMasteryXpGain) endMasteryXpGain.textContent = 'SANDBOX 免计';
+        if (endMasteryLevel) {
+          endMasteryLevel.textContent = prog.isMaxLevel
+            ? `★ 黄金宗师 Lv.${HULL_MASTERY_MAX_LEVEL}`
+            : `MASTERY Lv.${prog.level} / ${HULL_MASTERY_MAX_LEVEL}`;
+          endMasteryLevel.classList.toggle('is-master', prog.isMaxLevel);
+        }
+        endMasteryLevelup?.classList.add('hidden');
+        if (endMasteryFill) {
+          endMasteryFill.style.width = `${prog.pct}%`;
+          endMasteryFill.classList.toggle('is-master', prog.isMaxLevel);
+        }
+        if (endMasteryNote) {
+          endMasteryNote.textContent = '演武沙盒不计入专精经验、排行榜与成就统计。';
+        }
+      } else {
+        const res = lastMasteryResult;
+        const prog = res
+          ? res.progress
+          : getHullMasteryProgress(loadMasteryState().hulls[sim.selectedHullId]);
+        const xpGained = res ? res.xpGained : 0;
+        const leveledUp = Boolean(res?.leveledUp);
+        if (endMasteryXpGain) endMasteryXpGain.textContent = `+${formatNumber(xpGained)} XP`;
+        if (endMasteryLevel) {
+          endMasteryLevel.textContent = prog.isMaxLevel
+            ? `★ 黄金宗师 Lv.${HULL_MASTERY_MAX_LEVEL}`
+            : `MASTERY Lv.${prog.level} / ${HULL_MASTERY_MAX_LEVEL}`;
+          endMasteryLevel.classList.toggle('is-master', prog.isMaxLevel);
+        }
+        if (endMasteryLevelup) {
+          endMasteryLevelup.classList.toggle('hidden', !leveledUp);
+          if (leveledUp && res) {
+            endMasteryLevelup.textContent = `LEVEL UP! Lv.${res.oldLevel} → Lv.${res.newLevel}`;
+          }
+        }
+        if (endMasteryFill) {
+          endMasteryFill.style.width = `${prog.pct}%`;
+          endMasteryFill.classList.toggle('is-master', prog.isMaxLevel);
+        }
+        if (endMasteryNote) {
+          if (res && res.unlockedMilestones.length > 0) {
+            const ms = res.unlockedMilestones
+              .map((m) => `${m.badge}「${m.title}」(${m.summary})`)
+              .join(' · ');
+            endMasteryNote.textContent = `新解锁里程碑：${ms}`;
+          } else if (prog.isMaxLevel) {
+            endMasteryNote.textContent = `已达最高专精 · 全伤害 +22.5%、初始相位盾+1、初始碎屑+60、重随+1`;
+          } else {
+            endMasteryNote.textContent = `当前进度 ${prog.currentLevelXp} / ${prog.requiredXp} XP · 距 Lv.${prog.level + 1} 还差 ${prog.xpToNextLevel} XP`;
+          }
+        }
+      }
+    }
+
     syncOverlays();
   }
 
@@ -1660,6 +2221,49 @@ function main(): void {
     currentShopCurseOffers = curseOffer ? [curseOffer] : [];
     shopModal.open(buildShopSnapshot());
     syncOverlays();
+  };
+  sim.onRouteChoices = (nextWave, choices) => {
+    const chapter = getSectorChapterForWave(nextWave);
+    const views: SectorRouteOptionView[] = choices.map((id) => {
+      const def = getSectorRouteNodeDef(id);
+      return {
+        id: def.id,
+        name: def.name,
+        subtitle: `${def.code} // ${def.badgeText}`,
+        risk: def.uiRisk,
+        rewardTag: def.rewardTag,
+        description: def.detailLines.join('；'),
+        accentColor: def.accentColor,
+      };
+    });
+    sectorRouteModal.open(nextWave, `${chapter.code} · ${chapter.name}`, views, masteryState.autoCruiseRoutes);
+    syncOverlays();
+  };
+  sim.onEncounterTriggered = (encounterId: EncounterId) => {
+    if (!getGameModeDef(sim.activeMode).rules.isSandbox) {
+      const seenRes = recordEncounterSeen(encounterId);
+      masteryState = seenRes.state;
+    }
+    openEncounterModalById(encounterId);
+    syncOverlays();
+  };
+  sim.onEvolutionChoices = (choices) => {
+    evolutionModal.open(choices, {
+      hullName: sim.activeHullDef.name,
+      weaponName: sim.activeHullDef.weaponName,
+      triggerLevel: sim.level,
+      ownedCount: sim.ownedEvolutions.length,
+    });
+    syncOverlays();
+  };
+  sim.onContractCompleted = (contractId, rewardText) => {
+    const def = getTacticalContractDef(contractId);
+    showToast(`限时悬赏达成 · ${def.name}（${rewardText || def.rewardText}）`);
+  };
+  sim.onPolarityChanged = () => {
+    if (tacticalModal.isOpen()) {
+      tacticalModal.update(buildTacticalSnapshot());
+    }
   };
   sim.onCurseAccepted = (curseId) => {
     if (recordCurseAccepted(curseId)) {
@@ -1795,6 +2399,19 @@ function main(): void {
   document.getElementById('btn-autoaim')!.addEventListener('click', toggleAutoAim);
   btnPauseAutoAim.addEventListener('click', toggleAutoAim);
 
+  document.getElementById('btn-tactical')?.addEventListener('click', () => {
+    toggleTacticalOverview();
+  });
+  document.getElementById('hud-sandbox-pill')?.addEventListener('click', () => {
+    toggleTacticalOverview();
+  });
+  document.getElementById('hud-polarity-slot')?.addEventListener('click', () => {
+    audio.unlock();
+    if (sim.mode === 'playing') {
+      input.polarityShiftPressed = true;
+    }
+  });
+
   document.getElementById('btn-pause')!.addEventListener('click', () => {
     if (sim.mode === 'playing') {
       sim.mode = 'paused';
@@ -1917,10 +2534,45 @@ function main(): void {
       return;
     }
 
+    if (evolutionModal.isOpen()) {
+      if (evolutionModal.handleKey(code)) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (encounterModal.isOpen()) {
+      if (encounterModal.handleKey(code)) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (sectorRouteModal.isOpen()) {
+      if (sectorRouteModal.handleKey(code)) {
+        e.preventDefault();
+      }
+      return;
+    }
+
     if (relicModal.isOpen()) {
       if (relicModal.handleKey(code)) {
         e.preventDefault();
       }
+      return;
+    }
+
+    if (tacticalModal.isOpen()) {
+      if (code === 'Tab' || code === 'Escape') {
+        e.preventDefault();
+        tacticalModal.handleKey(e.key);
+      }
+      return;
+    }
+
+    if (code === 'Tab' && (sim.mode === 'playing' || sim.mode === 'paused')) {
+      e.preventDefault();
+      toggleTacticalOverview();
       return;
     }
 
@@ -2003,6 +2655,9 @@ function main(): void {
       } else if (code === 'KeyE') {
         e.preventDefault();
         input.primaryActionPressed = true;
+      } else if (code === 'KeyQ') {
+        e.preventDefault();
+        input.polarityShiftPressed = true;
       }
     }
 
@@ -2031,12 +2686,25 @@ function main(): void {
 
   canvas.addEventListener('mousedown', (e) => {
     audio.unlock();
+    if (e.button === 1) {
+      e.preventDefault();
+      if (sim.mode === 'playing') {
+        input.polarityShiftPressed = true;
+      }
+      return;
+    }
     if (sim.mode !== 'playing') return;
     if (e.button === 0) {
       input.mouseDown = true;
       input.primaryActionPressed = true;
     } else if (e.button === 2) {
       input.dashPressed = true;
+    }
+  });
+
+  canvas.addEventListener('auxclick', (e) => {
+    if (e.button === 1) {
+      e.preventDefault();
     }
   });
 
@@ -2057,6 +2725,7 @@ function main(): void {
   const stickKnob = document.getElementById('touch-stick-knob')!;
   const touchDashBtn = document.getElementById('touch-dash')!;
   const touchPulseBtn = document.getElementById('touch-pulse');
+  const touchPolarityBtn = document.getElementById('touch-polarity');
   const touchOdBtn = document.getElementById('touch-od')!;
 
   let stickPointerId: number | null = null;
@@ -2078,7 +2747,11 @@ function main(): void {
       leaderboardModal.isOpen() ||
       metaHub.isMetaModalOpen() ||
       relicModal.isOpen() ||
-      shopModal.isOpen()
+      shopModal.isOpen() ||
+      sectorRouteModal.isOpen() ||
+      encounterModal.isOpen() ||
+      evolutionModal.isOpen() ||
+      tacticalModal.isOpen()
     );
   }
 
@@ -2232,6 +2905,13 @@ function main(): void {
     e.preventDefault();
     e.stopPropagation();
     if (sim.mode === 'playing') input.primaryActionPressed = true;
+  });
+
+  touchPolarityBtn?.addEventListener('pointerdown', (e) => {
+    audio.unlock();
+    e.preventDefault();
+    e.stopPropagation();
+    if (sim.mode === 'playing') input.polarityShiftPressed = true;
   });
 
   touchOdBtn.addEventListener('pointerdown', (e) => {
@@ -2542,9 +3222,17 @@ function main(): void {
     input.dashPressed = false;
     input.overdrivePressed = false;
     input.primaryActionPressed = false;
+    input.polarityShiftPressed = false;
 
     renderer.render(sim, currentTheme, input);
     hud.update(sim.getHudSnapshot(), dt, sim.getExtendedHudState());
+    hud.syncTacticalTelemetry(
+      sim.playerPolarity,
+      sim.polarityShiftCooldown,
+      sim.polarityAbsorbCount,
+      sim.activeContract,
+      sim.activeMode === 'sandbox',
+    );
 
     requestAnimationFrame(frame);
   }

@@ -1,5 +1,6 @@
 import { type AchievementStatKey } from '../config/achievements.ts';
 import {
+  ALL_HULL_IDS,
   ChallengeId,
   HullId,
   isChallengeId,
@@ -53,6 +54,16 @@ import {
   saveLoadoutPrefs,
 } from './loadouts.ts';
 import {
+  createEmptyMasteryState,
+  type HullMasteryRecord,
+  isDefaultHullMasteryRecord,
+  loadMasteryState,
+  MASTERY_STORAGE_KEY,
+  type MasteryStoreState,
+  sanitizeMasteryState,
+  saveMasteryState,
+} from './mastery.ts';
+import {
   createDefaultMetaState,
   getMetaTotalProgress,
   loadMeta,
@@ -88,6 +99,7 @@ export const SAVE_STORAGE_KEYS = {
   selectedWeaponMod: 'tidebreaker_v06_selected_weapon_mod',
   achievements: ACHIEVEMENTS_STORAGE_KEY,
   loadouts: LOADOUT_STORAGE_KEY,
+  mastery: MASTERY_STORAGE_KEY,
 } as const;
 
 export interface SaveSummary {
@@ -110,6 +122,7 @@ export interface SavePayloadData {
   readonly activeChallenges?: ChallengeId[];
   readonly achievements?: AchievementStoreState;
   readonly loadoutPrefs?: LoadoutPrefs;
+  readonly mastery?: MasteryStoreState;
 }
 
 export interface SaveEnvelope {
@@ -208,6 +221,19 @@ interface SlimLoadoutPrefsV2 {
   wm?: WeaponModId;
 }
 
+/**
+ * Compact non-default hull mastery tuple:
+ * `[xp, runs, wins, bestWave, totalKills, totalAbsorbs]`
+ * (`level` is deterministically reconstructed from `xp` on hydration).
+ */
+type SlimHullMasteryTuple = [number, number, number, number, number, number];
+
+interface SlimMasteryV2 {
+  h?: Partial<Record<HullId, SlimHullMasteryTuple>>;
+  e?: Record<string, number>;
+  ac?: 1;
+}
+
 interface SlimSaveV2 {
   app: typeof SAVE_APP_ID;
   v: 2;
@@ -241,6 +267,7 @@ interface SlimSaveV2 {
   ch?: ChallengeId[];
   ac?: SlimAchievementsV2;
   lp?: SlimLoadoutPrefsV2;
+  hm?: SlimMasteryV2;
 }
 
 /**
@@ -585,6 +612,7 @@ export function readCurrentSaveData(): SavePayloadData {
     activeChallenges: loadActiveChallenges(),
     achievements: loadAchievementState(),
     loadoutPrefs: loadLoadoutPrefs(),
+    mastery: loadMasteryState(),
   };
 }
 
@@ -603,6 +631,7 @@ export function buildSaveEnvelope(
     ...(data.activeChallenges ? { activeChallenges: sanitizeOptionalChallengeList(data.activeChallenges) ?? [] } : {}),
     ...(data.achievements ? { achievements: sanitizeAchievementState(data.achievements) } : {}),
     ...(data.loadoutPrefs ? { loadoutPrefs: sanitizeLoadoutPrefs(data.loadoutPrefs) } : {}),
+    ...(data.mastery ? { mastery: sanitizeMasteryState(data.mastery) } : {}),
   };
   const checksum = computeFnv1aHex(canonicalStringify(cleanData));
   return {
@@ -871,6 +900,49 @@ function buildSlimV2Payload(envelope: SaveEnvelope): SlimSaveV2 {
     }
   }
 
+  // Hull mastery & deep-space encounters: omit default hull records, empty encounter map & default false auto-cruise
+  if (d.mastery) {
+    const hm: SlimMasteryV2 = {};
+    const nonDefaultHulls: Partial<Record<HullId, SlimHullMasteryTuple>> = {};
+    for (let i = 0; i < ALL_HULL_IDS.length; i++) {
+      const hullId = ALL_HULL_IDS[i];
+      const rec = d.mastery.hulls[hullId];
+      if (rec && !isDefaultHullMasteryRecord(rec)) {
+        nonDefaultHulls[hullId] = [
+          rec.xp,
+          rec.runs,
+          rec.wins,
+          rec.bestWave,
+          rec.totalKills,
+          rec.totalAbsorbs,
+        ];
+      }
+    }
+    if (Object.keys(nonDefaultHulls).length > 0) {
+      hm.h = nonDefaultHulls;
+    }
+
+    const seenEntries = Object.entries(d.mastery.seenEncounters);
+    if (seenEntries.length > 0) {
+      const packedSeen: Record<string, number> = {};
+      for (const [id, count] of seenEntries) {
+        const cleanCount = sanitizeNonNegInt(count, 0);
+        if (cleanCount > 0) packedSeen[id] = cleanCount;
+      }
+      if (Object.keys(packedSeen).length > 0) {
+        hm.e = packedSeen;
+      }
+    }
+
+    if (d.mastery.autoCruiseRoutes) {
+      hm.ac = 1;
+    }
+
+    if (hm.h || hm.e || hm.ac) {
+      slim.hm = hm;
+    }
+  }
+
   return slim;
 }
 
@@ -1094,6 +1166,30 @@ function hydrateSlimV2ToEnvelope(
     });
   }
 
+  let hydratedMastery: MasteryStoreState | undefined;
+  if (obj.hm && typeof obj.hm === 'object' && !Array.isArray(obj.hm)) {
+    const hm = obj.hm as SlimMasteryV2;
+    const rawHulls: Partial<Record<HullId, Partial<HullMasteryRecord>>> = {};
+    if (hm.h && typeof hm.h === 'object' && !Array.isArray(hm.h)) {
+      for (const [hullId, tuple] of Object.entries(hm.h)) {
+        if (!isHullId(hullId) || !Array.isArray(tuple)) continue;
+        rawHulls[hullId] = {
+          xp: sanitizeNonNegInt(tuple[0], 0),
+          runs: sanitizeNonNegInt(tuple[1], 0),
+          wins: sanitizeNonNegInt(tuple[2], 0),
+          bestWave: sanitizeNonNegInt(tuple[3], 0),
+          totalKills: sanitizeNonNegInt(tuple[4], 0),
+          totalAbsorbs: sanitizeNonNegInt(tuple[5], 0),
+        };
+      }
+    }
+    hydratedMastery = sanitizeMasteryState({
+      hulls: rawHulls,
+      seenEncounters: hm.e && typeof hm.e === 'object' && !Array.isArray(hm.e) ? hm.e : {},
+      autoCruiseRoutes: hm.ac === 1 || (hm.ac as unknown) === true,
+    });
+  }
+
   const cleanData: SavePayloadData = {
     meta,
     records,
@@ -1105,6 +1201,7 @@ function hydrateSlimV2ToEnvelope(
     activeChallenges: sanitizeOptionalChallengeList(Array.isArray(obj.ch) ? obj.ch : []) ?? [],
     achievements: hydratedAchievements ?? createEmptyAchievementState(),
     loadoutPrefs: hydratedLoadoutPrefs ?? createDefaultLoadoutPrefs(),
+    mastery: hydratedMastery ?? createEmptyMasteryState(),
   };
 
   const tNum = Number(obj.t);
@@ -1266,6 +1363,7 @@ function parseV1JsonEnvelope(
     ...(rawData.loadoutPrefs
       ? { loadoutPrefs: sanitizeLoadoutPrefs(rawData.loadoutPrefs) }
       : {}),
+    ...(rawData.mastery ? { mastery: sanitizeMasteryState(rawData.mastery) } : {}),
   };
 
   const exportedAt =
@@ -1434,6 +1532,11 @@ export function applyImportedSave(envelope: SaveEnvelope): SavePayloadData {
       ? sanitizeLoadoutPrefs(envelope.data.loadoutPrefs)
       : createDefaultLoadoutPrefs(),
   );
+  saveMasteryState(
+    envelope.data.mastery
+      ? sanitizeMasteryState(envelope.data.mastery)
+      : createEmptyMasteryState(),
+  );
 
   // Derived backfills for legacy/partial saves
   seedCodexFromLeaderboard(cleanLeaderboard);
@@ -1504,6 +1607,7 @@ export function resetAllLocalSaveData(): SavePayloadData {
   saveActiveChallenges([]);
   saveAchievementState(createEmptyAchievementState());
   saveLoadoutPrefs(createDefaultLoadoutPrefs());
+  saveMasteryState(createEmptyMasteryState());
 
   return readCurrentSaveData();
 }

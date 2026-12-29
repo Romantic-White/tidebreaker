@@ -1,3 +1,4 @@
+import { getSectorChapterIndex, SECTOR_CHAPTERS } from '../config/encounters.ts';
 import { ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
@@ -54,10 +55,14 @@ import {
   PARTICLE_GLOW,
   PARTICLE_SHARD,
   PARTICLE_SPARK,
+  POLARITY_ASTRAL,
+  POLARITY_NONE,
+  POLARITY_SOLAR,
   TETHER_TWIN,
   WEAPON_BLADE_WAVE,
   WEAPON_BOOMERANG,
   WEAPON_CANNON,
+  WEAPON_COUNTER_LANCE,
   WEAPON_REFRACT_BEAM,
   WEAPON_SCATTER,
 } from '../sim/pools.ts';
@@ -121,13 +126,14 @@ export interface RenderableEnemyBullets {
   readonly kind?: Uint8Array;
   readonly grazed?: Uint8Array;
   readonly reflected?: Uint8Array;
+  readonly polarity?: Uint8Array;
   readonly r?: Float32Array;
   readonly g?: Float32Array;
   readonly b?: Float32Array;
 }
 
 /**
- * Shared Wave 2A render extras contract (also defensively read directly from `sim`).
+ * Shared Wave 2A/V2 render extras contract (also defensively read directly from `sim`).
  */
 export interface RenderExtras {
   readonly enemyTelegraphs?: RenderableTelegraphs | null;
@@ -144,6 +150,9 @@ export interface RenderExtras {
   readonly phaseShieldLayers?: number;
   readonly grazeFlashTimer?: number;
   readonly musicBeatPhase?: number;
+  readonly playerPolarity?: number;
+  readonly polarityShiftFlashTimer?: number;
+  readonly activeChapterIndex?: number;
 }
 
 type SimulationWithRenderExtras = GameSimulation & {
@@ -161,6 +170,9 @@ type SimulationWithRenderExtras = GameSimulation & {
   phaseShieldLayers?: number;
   grazeFlashTimer?: number;
   musicBeatPhase?: number;
+  playerPolarity?: number;
+  polarityShiftFlashTimer?: number;
+  activeChapterIndex?: number;
 };
 
 type VisualSettingsWithDamageToggle = VisualSettings & {
@@ -368,6 +380,8 @@ uniform vec4 u_overdriveColor;
 uniform vec3 u_waveColA;
 uniform vec3 u_waveColB;
 uniform vec3 u_waveColC;
+uniform vec3 u_chapterTint;
+uniform vec3 u_chapterAdd;
 uniform int u_impulseCount;
 uniform vec4 u_impulses[16];      // x, y, radius, strength
 uniform vec4 u_impulseColors[16]; // r, g, b, mode (<0 blackhole pull, >0 outward ripple)
@@ -421,13 +435,15 @@ void main() {
   float screenR = length(v_ndc * vec2(1.0, u_viewHalf.y / max(u_viewHalf.x, 1.0)));
 
   float warpGain = u_vfxIntensity;
-  float clarityScale = u_threatClarity > 0.5 ? 0.68 : 1.0;
-  float opticalGain = u_vfxBrightness * (0.35 + 0.65 * u_vfxOpacity) * clarityScale;
-  float backdropGain = (0.68 + 0.32 * u_lightWaveStrength) * (u_threatClarity > 0.5 ? 0.84 : 1.0);
+  float clarityScale = u_threatClarity > 0.5 ? 0.84 : 1.0;
+  float opticalGain = u_vfxBrightness * (0.42 + 0.58 * u_vfxOpacity) * clarityScale;
+  float backdropGain = (0.74 + 0.26 * u_lightWaveStrength) * (u_threatClarity > 0.5 ? 0.92 : 1.0);
 
-  // ==================== LAYER 0 (0.18x PARALLAX): Deep-Space Optical Sanctuary ====================
+  // ==================== LAYER 0 (0.18x PARALLAX): Deep-Space Optical Sanctuary + 5 Sector Chapter Atmosphere ====================
   vec2 pDeep = u_camPos * 0.18 + screenOffset;
   vec3 col = mix(u_bgInner.rgb, u_bgOuter.rgb, clamp(screenR * 1.12, 0.0, 1.0));
+  // Smooth 5-chapter atmospheric color evolution (keeps backdrop dark & jewel-contrasting)
+  col = max(vec3(0.0), col * u_chapterTint + u_chapterAdd * (0.55 + 0.45 * (1.0 - clamp(screenR, 0.0, 1.0))));
 
   // 2-Octave Domain-Warped Deep Nebula Veil
   vec2 nebUv = pDeep * 0.00115;
@@ -438,17 +454,17 @@ void main() {
   );
   float neb = fbm2(nebUv + qWarp * 1.15);
   float nebBand = smoothstep(0.28, 0.88, neb);
-  vec3 nebCol = mix(u_bgInner.rgb * 1.65, mix(u_waveColA, u_waveColB, qWarp.x), 0.34);
-  col += nebCol * (nebBand * 0.17 * backdropGain);
+  vec3 nebCol = mix(u_bgInner.rgb * 1.65, mix(u_waveColA, u_waveColB, qWarp.x), 0.38) * u_chapterTint + u_chapterAdd * 1.6;
+  col += nebCol * (nebBand * 0.19 * backdropGain);
 
-  // 4 Theme-Distinct Monumental Deep-Space Backdrops (0.18x parallax)
+  // 4 Theme-Distinct Monumental Deep-Space Backdrops (0.18x parallax, harmonized with active Sector Chapter)
   if (u_styleMode < 0.5) {
     // 01 BLOOM: Sweeping Silk Neon Aurora Curtains
     float curWave = sin(pDeep.x * 0.0022 + qWarp.y * 3.4 + u_time * 0.24)
                   + 0.55 * sin(pDeep.x * 0.0048 - pDeep.y * 0.0014 + u_time * 0.16);
     float curtain = exp(-abs(curWave) * 2.4) * smoothstep(0.24, 0.82, fbm2(pDeep * 0.0014 + vec2(0.0, u_time * 0.05)));
-    vec3 auroraCol = mix(u_waveColA, u_waveColB, clamp(0.5 + 0.5 * sin(pDeep.x * 0.0015 + qWarp.x * 2.0), 0.0, 1.0));
-    col += auroraCol * (curtain * 0.16 * backdropGain);
+    vec3 auroraCol = mix(u_waveColA, u_waveColB, clamp(0.5 + 0.5 * sin(pDeep.x * 0.0015 + qWarp.x * 2.0), 0.0, 1.0)) * u_chapterTint;
+    col += auroraCol * (curtain * 0.18 * backdropGain);
   } else if (u_styleMode < 1.5) {
     // 02 CORONA: Colossal Solar Corona Radiation Vault & Prominence Arcs
     float deepR = length(pDeep);
@@ -456,8 +472,8 @@ void main() {
     float solarPlume = pow(max(0.0001, 0.5 + 0.5 * sin(deepAng * 9.0 + qWarp.x * 2.6 + u_time * 0.14)), 4.0);
     float coronaArc = exp(-abs(fract(deepR / 580.0 - u_time * 0.012) - 0.5) * 9.0);
     float radialFade = exp(-deepR * 0.00055);
-    vec3 coronaCol = mix(u_waveColB, u_waveColA, clamp(0.35 + 0.65 * nebBand, 0.0, 1.0));
-    col += coronaCol * ((solarPlume * 0.11 + coronaArc * 0.09) * (0.45 + 0.55 * radialFade) * backdropGain);
+    vec3 coronaCol = mix(u_waveColB, u_waveColA, clamp(0.35 + 0.65 * nebBand, 0.0, 1.0)) * u_chapterTint;
+    col += coronaCol * ((solarPlume * 0.12 + coronaArc * 0.10) * (0.45 + 0.55 * radialFade) * backdropGain);
   } else if (u_styleMode < 2.5) {
     // 03 UMBRA: Monumental Inclined Obsidian-Gold Architectural Megastructure Columns + Eclipsed Halo
     vec2 slant = mat2(0.848, -0.53, 0.53, 0.848) * pDeep;
@@ -467,9 +483,9 @@ void main() {
                    + smoothstep(0.022, 0.004, abs(colPhase - 0.73)) * 0.65;
     float flute = 0.55 + 0.45 * sin(slant.y * 0.006 + u_time * 0.12);
     float eclipseR = length(pDeep);
-    float eclipseHalo = exp(-abs(eclipseR - 460.0) * 0.012) * 0.16;
+    float eclipseHalo = exp(-abs(eclipseR - 460.0) * 0.012) * 0.17;
     col *= (1.0 - pillarBody * 0.22);
-    col += u_waveColA * (goldEdge * 0.095 * flute + eclipseHalo) * backdropGain;
+    col += (u_waveColA * u_chapterTint) * (goldEdge * 0.105 * flute + eclipseHalo) * backdropGain;
   } else {
     // 04 FIBRE: Deep-Sea Abyssal Optical Caustic Interference Filaments
     vec2 cUv1 = pDeep * 0.0042 + vec2(u_time * 0.09, -u_time * 0.06);
@@ -477,8 +493,8 @@ void main() {
     float w1 = sin(cUv1.x + sin(cUv1.y * 1.4 + qWarp.x * 2.0));
     float w2 = sin(cUv2.x + cos(cUv2.y * 1.3 + qWarp.y * 2.0));
     float caustic = pow(max(0.0001, 1.0 - abs(w1 + w2) * 0.52), 5.0);
-    vec3 causticCol = mix(u_waveColA, u_waveColB, clamp(nebBand * 0.75, 0.0, 1.0));
-    col += causticCol * (caustic * 0.145 * backdropGain);
+    vec3 causticCol = mix(u_waveColA, u_waveColB, clamp(nebBand * 0.75, 0.0, 1.0)) * u_chapterTint;
+    col += causticCol * (caustic * 0.16 * backdropGain);
   }
 
   // Fine Twinkling Deep-Space Starfield Dust (2 sparse parallax scales)
@@ -565,8 +581,8 @@ void main() {
       float wave = exp(-(band * band) / (bandWidth * bandWidth)) * imp.w;
       float disp = min(20.0, wave * 18.0 * warpGain);
       warpOffset -= dir * disp;
-      vec3 waveCol = mix(ic.rgb, vec3(1.0, 0.985, 0.95), wave * 0.28);
-      impulseCaustic += waveCol * wave * 1.35 * warpGain * opticalGain;
+      vec3 waveCol = mix(ic.rgb, vec3(1.0, 0.94, 0.78), wave * 0.22);
+      impulseCaustic += waveCol * wave * 1.18 * warpGain * opticalGain;
       impulseLineBoost += wave * 1.8 * warpGain;
     }
   }
@@ -597,8 +613,8 @@ void main() {
       float echoX = (diff + thick * 0.62) / (thick * 0.24);
       float crispRidge = exp(-(crispX * crispX));
       float echoRidge = exp(-(echoX * echoX)) * 0.48;
-      vec3 hotCrest = mix(crestCol, vec3(1.0, 0.985, 0.95), crispRidge * 0.45);
-      rippleGridCaustic += (hotCrest * crispRidge * 1.48 + crestCol * echoRidge) * strengthFade * warpGain * opticalGain;
+      vec3 hotCrest = mix(crestCol, vec3(1.0, 0.93, 0.76), crispRidge * 0.34);
+      rippleGridCaustic += (hotCrest * crispRidge * 1.32 + crestCol * echoRidge) * strengthFade * warpGain * opticalGain;
       impulseLineBoost += (crispRidge * 2.0 + echoRidge) * strengthFade * warpGain;
     }
   }
@@ -783,6 +799,24 @@ float damageFracture(vec2 uv, float hpFrac, float edgeNorm) {
   return clamp(max(l1, max(l2, l3)) * inside * (0.48 + 0.62 * sev) * shimmer, 0.0, 1.0);
 }
 
+// Luminous hue-shifted tinted core helper: lifts highlights toward a vivid adjacent pastel
+// (warm amber-gold for warm hues, frost aqua for cool hues, rose-orchid for violet/magenta) — NEVER dead white!
+vec3 tintedCore(vec3 col, float lift) {
+  vec3 warmHi = vec3(1.0, 0.91, 0.52);
+  vec3 coolHi = vec3(0.68, 0.98, 1.0);
+  vec3 roseHi = vec3(1.0, 0.74, 0.92);
+  float warmW = clamp(col.r - col.b * 0.75, 0.0, 1.0);
+  float roseW = clamp(min(col.r, col.b) - col.g * 0.6, 0.0, 1.0);
+  vec3 neighbor = mix(coolHi, warmHi, warmW);
+  neighbor = mix(neighbor, roseHi, roseW * 0.85);
+  return mix(col * 1.15, neighbor, clamp(lift, 0.0, 0.52));
+}
+
+// Thin-film spectral rainbow prism interference palette for lasers, spectrum cannons & aurora ribbons
+vec3 spectralPrism(float phase) {
+  return clamp(0.54 + 0.46 * cos(6.2831853 * (phase + vec3(0.0, 0.333, 0.667))), 0.0, 1.0);
+}
+
 void main() {
   float shape = v_meta.x;
   float param = v_meta.y;
@@ -808,8 +842,8 @@ void main() {
       vec3 darkFill = vec3(0.03, 0.03, 0.038) + v_color.rgb * 0.08;
       vec3 brightEdge = v_color.rgb * 1.24 + vec3(0.22) * smoothstep(0.84, 0.94, edge);
       vec3 c = mix(darkFill, brightEdge, clamp(frame + innerLine + pip * 0.78, 0.0, 1.0));
-      c = mix(c, mix(v_color.rgb * 1.4, vec3(1.0, 0.96, 0.88), 0.72), crack * 0.92);
-      c = mix(c, vec3(1.0), flash * 0.88);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.85);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
       float alpha = v_color.a * outerAA * clamp(0.68 + frame * 0.32 + pip * 0.25 + crack * 0.3 + flash * 0.3, 0.0, 1.0);
       fragColor = vec4(c, alpha);
     } else {
@@ -826,9 +860,9 @@ void main() {
 
       vec3 c = fillCol + v_color.rgb * innerBevel * 0.22;
       c = mix(c, pipCol, pip * 0.9);
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
       c = mix(c, strokeCol, stroke);
-      c = mix(c, vec3(1.0), flash * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
       fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
@@ -850,53 +884,140 @@ void main() {
     );
     vec3 fillCol = v_color.rgb * (0.28 + 0.16 * pulse);
     vec3 c = mix(fillCol, v_color.rgb * 1.32 + vec3(0.25), stroke);
-    c += vec3(1.0, 0.88, 0.98) * clamp(coreDiamond * 0.72 + crossHair * 0.45, 0.0, 1.0);
-    c = mix(c, vec3(1.0), flash * 0.65);
+    c += mix(v_color.rgb, vec3(1.0, 0.72, 0.96), 0.52) * clamp(coreDiamond * 0.68 + crossHair * 0.42, 0.0, 1.0);
+    c = mix(c, tintedCore(v_color.rgb, 0.5) * 1.16, flash * 0.56);
     fragColor = vec4(c, v_color.a * outerAA);
     return;
   }
 
   if (shape < 2.5) {
-    // 2: 3-Layer HDR Optical Plasma Beam / Piercing Laser (Incandescent White Core + Saturated Sheath + Prism Edge Rim)
+    // 2: Multi-Mode Artistic Energy Beam / Prism Spectral Ribbon / Jagged Electric Lightning Arc!
+    // param >= 2.7: Jagged Electric Lightning Arc (deep indigo rim -> electric violet -> sky cyan)
+    // param >= 1.5: Prismatic Spectral Beam (flowing internal plasma waves + real thin-film rainbow edges!)
+    // param <  1.5: 3-Band Chromatic Optical Beam (deep rim -> vibrant body -> tinted luminous core!)
     vec2 a = abs(v_uv);
     float taper = pow(max(0.0001, 1.0 - pow(max(0.0001, a.x), 2.8)), 0.55);
     float halfW = max(0.08, taper);
+
+    if (param >= 2.7) {
+      // Jagged high-voltage electric arc with animated sawtooth bolt offset along beam length
+      float jag = 0.19 * sin(v_uv.x * 26.0 + u_time * 52.0)
+                + 0.11 * sin(v_uv.x * 58.0 - u_time * 74.0);
+      float distY = abs(v_uv.y - jag * taper) / halfW;
+      if (distY > 1.0 || a.x > 1.0) discard;
+      float outerHalo = pow(max(0.0001, 1.0 - distY), 1.55);
+      float boltBody = smoothstep(0.68, 0.16, distY);
+      float sparkCore = smoothstep(0.32, 0.02, distY);
+      float pulse = 0.78 + 0.22 * sin(v_uv.x * 34.0 - u_time * 62.0);
+      vec3 deepRim = mix(vec3(0.165, 0.18, 1.0), v_color.rgb * 0.65, 0.35);
+      vec3 skyCore = mix(v_color.rgb, vec3(0.659, 0.941, 1.0), 0.52);
+      vec3 c = deepRim * (outerHalo * 0.95)
+             + v_color.rgb * (boltBody * 1.08 * pulse)
+             + skyCore * (sparkCore * 1.12);
+      float alpha = v_color.a * clamp(outerHalo * 0.88 + boltBody * 0.55, 0.0, 1.0);
+      fragColor = vec4(c, alpha);
+      return;
+    }
+
     float distY = a.y / halfW;
     if (distY > 1.0 || a.x > 1.0) discard;
-    float outerHalo = pow(max(0.0001, 1.0 - distY), 1.4) * (1.0 - a.x * 0.14);
-    float body = smoothstep(0.84, 0.26, distY) * (1.0 - a.x * 0.1);
-    float core = smoothstep(0.48, 0.04, distY) * (1.0 - a.x * 0.18);
-    // Razor high-contrast optical rim strictly derived from the beam's own curated color (ZERO cyan/magenta leak!)
-    float edgeRim = smoothstep(0.56, 0.8, distY) * smoothstep(1.0, 0.84, distY) * (param > 0.5 ? 1.0 : 0.35);
-    vec3 edgeSheen = mix(v_color.rgb * 1.35, vec3(1.0, 0.98, 0.94), v_uv.y >= 0.0 ? 0.38 : 0.16);
-    vec3 c = v_color.rgb * (outerHalo * 1.3 + body * 0.72)
-           + edgeSheen * (edgeRim * 0.78)
-           + vec3(1.0, 0.99, 0.96) * (core * 1.72);
+    float outerHalo = pow(max(0.0001, 1.0 - distY), 1.42) * (1.0 - a.x * 0.12);
+    float body = smoothstep(0.84, 0.24, distY) * (1.0 - a.x * 0.08);
+    float core = smoothstep(0.46, 0.04, distY) * (1.0 - a.x * 0.16);
+    float flowWave = 0.78 + 0.22 * sin(v_uv.x * 18.0 - u_time * 26.0 + distY * 6.0);
+
+    if (param >= 1.5) {
+      // Prismatic Spectral Ribbon: flowing cyan-gold energy interior + iridescent rainbow thin-film dispersion edges!
+      float edgeBand = smoothstep(0.48, 0.76, distY) * smoothstep(1.0, 0.84, distY);
+      float rainbowPhase = v_uv.y * 0.52 + v_uv.x * 0.24 - u_time * 0.85 + (param > 2.2 ? 0.18 : 0.0);
+      vec3 prismEdge = spectralPrism(rainbowPhase);
+      vec3 midGrad = mix(v_color.rgb * 1.06, mix(v_color.rgb, vec3(1.0, 0.84, 0.38), 0.38), body * (0.45 + 0.35 * sin(v_uv.x * 12.0 - u_time * 18.0)));
+      vec3 lumCore = tintedCore(v_color.rgb, 0.44);
+      vec3 c = midGrad * (outerHalo * 0.88 + body * 0.76) * flowWave
+             + prismEdge * (edgeBand * 1.28)
+             + lumCore * (core * 0.96);
+      float alpha = v_color.a * clamp(outerHalo * 0.88 + body * 0.52 + edgeBand * 0.55, 0.0, 1.0);
+      fragColor = vec4(c, alpha);
+      return;
+    }
+
+    // Standard 3-Band Optical Beam (Deep Rim -> Vibrant Body -> Tinted Core, ZERO dead white!)
+    float edgeRim = smoothstep(0.54, 0.78, distY) * smoothstep(1.0, 0.84, distY) * (param > 0.5 ? 0.95 : 0.42);
+    vec3 deepEdge = v_color.rgb * vec3(0.84, 0.72, 1.15);
+    vec3 lumCore = tintedCore(v_color.rgb, 0.42);
+    vec3 c = v_color.rgb * (outerHalo * 0.96 + body * 0.72) * flowWave
+           + deepEdge * (edgeRim * 0.72)
+           + lumCore * (core * 0.92);
     float alpha = v_color.a * clamp(outerHalo * 0.9 + body * 0.5 + edgeRim * 0.35, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape < 3.5) {
-    // 3: Crisp 2-Tone Optical Caustic Shockwave Ring (instance color + white-hot leading ridge, ZERO cheap RGB split)
+    // 3: Multi-Mode Artistic Ring / Shockwave
+    // param < -0.35: Chrono Golden Clock-Dial Tick Ring (12 major + 36 minor golden ticks + sapphire rim)
+    // param < -0.05: Solar Flame Heat-Wave Ring (turbulent wavy crest + crimson rim -> orange -> amber gold)
+    // param >= 0.0:  Crisp Faceted Dual-Color Caustic Ring (deep outer rim -> vibrant mid -> tinted core!)
     float r = length(v_uv);
     if (r > 1.0) discard;
-    float thickness = clamp(param, 0.015, 0.12);
+    float ang = atan(v_uv.y, v_uv.x);
+
+    if (param < -0.35) {
+      // Chrono Golden Clock-Dial Ring
+      float outerBand = smoothstep(0.88, 0.925, r) * smoothstep(1.0, 0.965, r);
+      float innerDial = smoothstep(0.76, 0.79, r) * (1.0 - smoothstep(0.80, 0.83, r)) * 0.72;
+      float tick12 = smoothstep(0.085, 0.02, abs(sin(ang * 6.0))) * smoothstep(0.78, 0.82, r) * smoothstep(0.99, 0.95, r);
+      float tick36 = smoothstep(0.06, 0.015, abs(sin(ang * 18.0))) * smoothstep(0.86, 0.89, r) * smoothstep(0.98, 0.95, r) * 0.68;
+      float ticks = max(tick12, tick36);
+      float alpha = v_color.a * clamp(outerBand + innerDial + ticks * 0.95, 0.0, 1.0);
+      if (alpha < 0.012) discard;
+      vec3 deepBlue = vec3(0.14, 0.22, 0.82);
+      vec3 clockGold = vec3(1.0, 0.89, 0.46);
+      vec3 c = mix(deepBlue, v_color.rgb * 1.12, outerBand) + clockGold * (ticks * 1.18 + innerDial * 0.65);
+      fragColor = vec4(c, alpha);
+      return;
+    }
+
+    if (param < -0.05) {
+      // Solar Rolling Flame Heat-Wave Ring
+      float flameWobble = 0.026 * sin(ang * 10.0 + u_time * 11.0) + 0.014 * cos(ang * 17.0 - u_time * 15.0);
+      float rw = r + flameWobble;
+      float band = smoothstep(0.80, 0.89, rw) * smoothstep(1.0, 0.93, rw);
+      float innerEmber = smoothstep(0.68, 0.76, rw) * (1.0 - smoothstep(0.78, 0.86, rw)) * 0.62;
+      float hotCrest = smoothstep(0.85, 0.91, rw) * smoothstep(0.98, 0.92, rw);
+      float alpha = v_color.a * clamp(band + innerEmber, 0.0, 1.0);
+      if (alpha < 0.012) discard;
+      vec3 crimsonRim = vec3(0.784, 0.094, 0.157);
+      vec3 orangeBody = vec3(1.0, 0.353, 0.094);
+      vec3 amberCore = vec3(1.0, 0.878, 0.4);
+      vec3 c = mix(crimsonRim, orangeBody, band) * (0.95 + 0.25 * sin(ang * 12.0 - u_time * 14.0))
+             + amberCore * (hotCrest * 0.88 + innerEmber * 0.42);
+      fragColor = vec4(c, alpha);
+      return;
+    }
+
+    float thickness = clamp(param, 0.015, 0.14);
+    float facetWave = 0.008 * cos(ang * 12.0 + u_time * 3.0);
+    float rf = r + facetWave;
     float innerEdge = 1.0 - thickness;
     float aa = 0.016;
-    float outerBand = smoothstep(innerEdge - aa, innerEdge + aa * 0.5, r) * smoothstep(1.0, 1.0 - aa * 1.1, r);
-    float hotCore = smoothstep(innerEdge + thickness * 0.25, innerEdge + thickness * 0.55, r) * smoothstep(1.0, innerEdge + thickness * 0.72, r);
-    float echoPos = max(0.25, innerEdge - max(0.042, thickness * 0.72));
-    float echoBand = smoothstep(echoPos - 0.014, echoPos - 0.003, r) * (1.0 - smoothstep(echoPos + 0.003, echoPos + 0.014, r)) * 0.58;
+    float outerBand = smoothstep(innerEdge - aa, innerEdge + aa * 0.5, rf) * smoothstep(1.0, 1.0 - aa * 1.1, rf);
+    float hotCore = smoothstep(innerEdge + thickness * 0.26, innerEdge + thickness * 0.56, rf) * smoothstep(1.0, innerEdge + thickness * 0.74, rf);
+    float echoPos = max(0.25, innerEdge - max(0.044, thickness * 0.72));
+    float echoBand = smoothstep(echoPos - 0.015, echoPos - 0.003, rf) * (1.0 - smoothstep(echoPos + 0.003, echoPos + 0.015, rf)) * 0.62;
     float alpha = v_color.a * clamp(outerBand + echoBand, 0.0, 1.0);
     if (alpha < 0.01) discard;
-    vec3 ringCol = v_color.rgb * (1.38 * outerBand + 0.85 * echoBand) + vec3(1.0, 0.99, 0.96) * (hotCore * 0.92);
+    vec3 deepRim = v_color.rgb * vec3(0.76, 0.68, 1.12);
+    vec3 coreTint = tintedCore(v_color.rgb, 0.44);
+    vec3 ringCol = mix(deepRim, v_color.rgb * 1.18, outerBand) * outerBand
+                 + deepRim * (echoBand * 0.92)
+                 + coreTint * (hotCore * 0.72);
     fragColor = vec4(ringCol, alpha);
     return;
   }
 
   if (shape < 4.5) {
-    // 4: Crisp Directional Chevron Indicator (used for off-screen Core pointer)
+    // 4: Crisp Directional Chevron Indicator
     float x = v_uv.x;
     float ay = abs(v_uv.y);
     float outer = (x + 0.95) * 0.44 + ay - 0.85;
@@ -906,19 +1027,20 @@ void main() {
     float mask = smoothstep(0.06, -0.04, outer) * wingMask * backCap;
     if (mask < 0.02) discard;
     float rim = smoothstep(-0.22, -0.02, outer) * mask;
-    vec3 c = mix(v_color.rgb * 0.88, vec3(1.0), rim * 0.65 + flash * 0.8);
+    vec3 c = mix(v_color.rgb * 0.9, tintedCore(v_color.rgb, 0.48), rim * 0.62 + flash * 0.6);
     fragColor = vec4(c, v_color.a * mask);
     return;
   }
 
   if (shape < 5.5) {
-    // 5: Orbiting Plasma Blade / Diamond Crystal / Wingtip Accent
+    // 5: Faceted Jewel Diamond / Blade Crystal (Rich 3-band facet shading, zero flat white!)
     vec2 a = abs(v_uv);
     float d = a.x * 0.72 + a.y * 1.15;
     if (d > 1.0) discard;
     float mask = smoothstep(1.0, 0.82, d);
-    float core = smoothstep(0.55, 0.1, d);
-    vec3 c = v_color.rgb * 1.15 + vec3(1.0) * core * 0.85;
+    float core = smoothstep(0.52, 0.1, d);
+    float facet = 0.86 + 0.18 * sign(v_uv.x * v_uv.y);
+    vec3 c = v_color.rgb * (1.08 * facet) + tintedCore(v_color.rgb, 0.45) * (core * 0.65);
     fragColor = vec4(c, v_color.a * mask);
     return;
   }
@@ -958,17 +1080,17 @@ void main() {
       vec3 darkFill = vec3(0.03, 0.03, 0.038) + v_color.rgb * 0.09;
       vec3 bright = v_color.rgb * 1.25 + vec3(0.24) * rimHot;
       vec3 c = mix(darkFill, bright, clamp(stroke + chev * 0.85 + spine * 0.6, 0.0, 1.0));
-      c = mix(c, mix(v_color.rgb * 1.42, vec3(1.0, 0.96, 0.88), 0.72), crack * 0.9);
-      c = mix(c, vec3(1.0), flash * 0.88);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
       fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + stroke * 0.28 + chev * 0.22 + crack * 0.25, 0.0, 1.0));
     } else {
       vec3 fillCol = v_color.rgb * (0.2 + 0.12 * (1.0 - hpFrac)) + vec3(0.015, 0.02, 0.03);
       vec3 strokeCol = v_color.rgb * 1.2 + vec3(0.28) * rimHot;
       vec3 chevCol = mix(v_color.rgb * 1.25, vec3(1.0), 0.45);
       vec3 c = mix(fillCol, chevCol, clamp(chev * 0.92 + spine * 0.55, 0.0, 1.0));
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
       c = mix(c, strokeCol, stroke);
-      c = mix(c, vec3(1.0), flash * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
       fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
@@ -1001,8 +1123,8 @@ void main() {
       vec3 bright = v_color.rgb * 1.24 + vec3(0.22) * rimHot;
       float structure = clamp(outerStroke + innerRing * (0.55 + 0.45 * hpFrac) + ribLine * 0.65 + centerCore * 0.85, 0.0, 1.0);
       vec3 c = mix(darkFill, bright, structure);
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.74), crack * 0.94);
-      c = mix(c, vec3(1.0), flash * 0.88);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.88);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
       fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + structure * 0.28 + crack * 0.25, 0.0, 1.0));
     } else {
       vec3 fillCol = v_color.rgb * (0.18 + 0.12 * (1.0 - hpFrac)) + vec3(0.015, 0.02, 0.032);
@@ -1011,9 +1133,9 @@ void main() {
       vec3 c = fillCol;
       c = mix(c, ringCol, clamp(innerRing * 0.92 + ribLine * 0.6, 0.0, 1.0));
       c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.45), centerCore * 0.95);
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.74), crack * 0.94);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.88);
       c = mix(c, armorCol, outerStroke);
-      c = mix(c, vec3(1.0), flash * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
       fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
@@ -1046,17 +1168,17 @@ void main() {
       vec3 bright = v_color.rgb * 1.26 + vec3(0.24) * rimHot;
       float structure = clamp(stroke + seam * 0.82 * seamShimmer + core * 0.9, 0.0, 1.0);
       vec3 c = mix(darkFill, bright, structure);
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
-      c = mix(c, vec3(1.0), flash * 0.88 + core * 0.28);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.16, flash * 0.64 + core * 0.22);
       fragColor = vec4(c, v_color.a * outerAA * clamp(0.72 + structure * 0.28 + crack * 0.24, 0.0, 1.0));
     } else {
       vec3 fillCol = v_color.rgb * (0.21 + 0.11 * (1.0 - hpFrac)) * facet + vec3(0.015, 0.02, 0.03);
       vec3 seamCol = mix(v_color.rgb * 1.25, vec3(1.0), 0.55) * seamShimmer;
       vec3 strokeCol = v_color.rgb * 1.2 + vec3(0.28) * rimHot;
       vec3 c = mix(fillCol, seamCol, clamp(seam * 0.88 + core * 0.92, 0.0, 1.0));
-      c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
+      c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
       c = mix(c, strokeCol, stroke);
-      c = mix(c, vec3(1.0), flash * 0.86);
+      c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
       fragColor = vec4(c, v_color.a * outerAA);
     }
     return;
@@ -1088,9 +1210,9 @@ void main() {
     vec3 pc = darkFill;
     pc = mix(pc, midCol, midRing * 0.88);
     pc = mix(pc, nucCol, nucleus * 0.95);
-    pc = mix(pc, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.9);
+    pc = mix(pc, tintedCore(v_color.rgb, 0.48), crack * 0.86);
     pc = mix(pc, ringCol, outerRing);
-    pc = mix(pc, vec3(1.0), flash * 0.86);
+    pc = mix(pc, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.68 + outerRing * 0.32 + midRing * 0.24 + nucleus * 0.3 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(pc, alpha);
     return;
@@ -1160,16 +1282,18 @@ void main() {
   }
 
   if (shape < 12.5) {
-    // 12: Dynamic Twin Thruster Plasma Plume (nozzle at +X, tapered exhaust tail toward -X)
+    // 12: Dynamic Twin Thruster Plasma Plume (3-band color gradient: deep tail -> vibrant mid -> tinted nozzle core)
     float t = clamp((1.0 - v_uv.x) * 0.5, 0.0, 1.0);
     float flicker = 0.84 + 0.16 * sin(u_time * 42.0 + param * 11.0);
     float halfW = max(0.04, pow(max(0.0001, 1.0 - t), 0.78) * flicker);
     float dy = abs(v_uv.y) / halfW;
     if (dy > 1.0 || abs(v_uv.x) > 1.0) discard;
     float outerFlame = pow(max(0.0001, 1.0 - dy), 1.4) * (1.0 - t * 0.72);
-    float hotCore = smoothstep(0.55, 0.08, dy) * smoothstep(0.75, 0.05, t);
-    vec3 c = v_color.rgb * (outerFlame * 1.25) + vec3(1.0, 0.98, 0.94) * hotCore * 1.15;
-    float alpha = v_color.a * clamp(outerFlame * 0.95 + hotCore * 0.45, 0.0, 1.0);
+    float hotCore = smoothstep(0.52, 0.08, dy) * smoothstep(0.72, 0.05, t);
+    vec3 tailCol = v_color.rgb * vec3(0.86, 0.68, 1.12);
+    vec3 bodyCol = mix(v_color.rgb * 1.12, tailCol, t);
+    vec3 c = bodyCol * outerFlame + tintedCore(v_color.rgb, 0.46) * (hotCore * 0.82);
+    float alpha = v_color.a * clamp(outerFlame * 0.95 + hotCore * 0.42, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -1188,10 +1312,9 @@ void main() {
   }
 
   if (shape > 16.5 && shape < 17.5) {
-    // 17: Velocity-Stretched Light-Needle Spark (blazing leading tip at +X, tapered neon trail toward -X)
+    // 17: Velocity-Stretched Starlight-Firework Spark (Rich Head-to-Tail Warm/Cool Color Gradient — ZERO white snow!)
     float x = v_uv.x;
     float ay = abs(v_uv.y);
-    // Asymmetric longitudinal taper: razor tip near +0.85, sleek vanishing needle tail to -1.0
     float headDist = max(0.0, (x - 0.62) / 0.38);
     float tailFrac = clamp((x + 1.0) / 1.62, 0.0, 1.0);
     float profile = (x > 0.62)
@@ -1201,14 +1324,18 @@ void main() {
     float dy = ay / halfW;
     if (dy > 1.0 || abs(x) > 1.0) discard;
 
-    float boost = max(0.5, param);
-    float outerSheath = pow(max(0.0001, 1.0 - dy), 1.65) * (0.25 + 0.75 * tailFrac);
-    float hotCore = smoothstep(0.36, 0.0, dy) * smoothstep(-0.85, 0.55, x) * (1.0 - headDist * 0.45);
-    float tipGlint = smoothstep(0.55, 0.0, length(vec2((x - 0.58) * 1.6, ay * 2.2)));
+    float boost = clamp(param, 0.5, 1.35);
+    float outerSheath = pow(max(0.0001, 1.0 - dy), 1.6) * (0.28 + 0.72 * tailFrac);
+    float hotCore = smoothstep(0.34, 0.0, dy) * smoothstep(-0.78, 0.58, x) * (1.0 - headDist * 0.45);
+    float tipGlint = smoothstep(0.52, 0.0, length(vec2((x - 0.58) * 1.6, ay * 2.2)));
 
-    vec3 c = v_color.rgb * (outerSheath * (1.55 + boost * 0.45))
-           + vec3(1.0, 0.99, 0.96) * (hotCore * (1.55 + boost * 0.65) + tipGlint * 1.35);
-    float alpha = v_color.a * clamp(outerSheath * 0.95 + hotCore * 0.78, 0.0, 1.0);
+    // Rich chromatic head-to-tail shift: cooler/deeper ember tail -> saturated body -> luminous tinted head!
+    vec3 tailHue = vec3(v_color.r * 0.72 + v_color.b * 0.25, v_color.g * 0.62, min(1.0, v_color.b * 1.18 + v_color.r * 0.18));
+    vec3 gradBody = mix(tailHue, v_color.rgb * 1.24, tailFrac);
+    vec3 headTint = tintedCore(v_color.rgb, 0.46);
+    vec3 c = gradBody * (outerSheath * (1.12 + boost * 0.26))
+           + headTint * (hotCore * (0.72 + boost * 0.28) + tipGlint * 0.78);
+    float alpha = v_color.a * clamp(outerSheath * 0.94 + hotCore * 0.68, 0.0, 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -1221,12 +1348,11 @@ void main() {
     float endFade = smoothstep(1.0, 0.94, ax);
 
     if (param > 1.5) {
-      // Active firing high-energy Boss / Sniper beam: blistering white-hot spine + turbulent plasma sheath!
       float sheath = pow(max(0.0001, 1.0 - ay), 1.35);
       float outerThermal = smoothstep(0.95, 0.56, ay) * (0.65 + 0.35 * sin(v_uv.x * 22.0 - u_time * 42.0));
       float core = smoothstep(0.46, 0.04, ay);
       float ripple = 0.86 + 0.14 * sin(v_uv.x * 46.0 - u_time * 58.0);
-      vec3 c = v_color.rgb * ((sheath * 2.05 + outerThermal * 0.72) * ripple) + vec3(1.0, 0.96, 0.98) * (core * 2.65);
+      vec3 c = v_color.rgb * ((sheath * 1.55 + outerThermal * 0.68) * ripple) + tintedCore(v_color.rgb, 0.5) * (core * 1.35);
       float alpha = v_color.a * clamp(sheath * 0.98 + core * 0.65, 0.0, 1.0) * endFade;
       fragColor = vec4(c, alpha);
       return;
@@ -1235,16 +1361,15 @@ void main() {
     float charge = clamp(param, 0.0, 1.0);
     float pulseFreq = 16.0 + charge * 40.0;
     float warnPulse = 0.62 + 0.38 * sin(u_time * pulseFreq);
-    // Corridor tightens from wide faint zone into razor-bright lock-on line right before strike
     float halfBand = mix(0.88, 0.22, charge * charge);
     float corridor = smoothstep(halfBand, halfBand * 0.25, ay) * (0.28 + 0.52 * charge);
     float railEdge = smoothstep(0.11, 0.02, abs(ay - halfBand * 0.86)) * (1.0 - charge * 0.65);
     float dash = 0.55 + 0.45 * sin(v_uv.x * 26.0 - u_time * (14.0 + charge * 26.0));
-    float centerRazor = smoothstep(mix(0.16, 0.07, charge), 0.0, ay) * (0.45 + 1.35 * charge * charge);
+    float centerRazor = smoothstep(mix(0.16, 0.07, charge), 0.0, ay) * (0.45 + 1.15 * charge * charge);
 
     vec3 warnCol = mix(v_color.rgb, vec3(1.0, 0.32, 0.65), charge * 0.45);
-    vec3 c = warnCol * ((corridor * dash + railEdge * 0.8) * (1.1 + charge * 0.85) * warnPulse)
-           + vec3(1.0, 0.92, 0.97) * (centerRazor * (0.65 + 1.65 * charge));
+    vec3 c = warnCol * ((corridor * dash + railEdge * 0.8) * (1.05 + charge * 0.72) * warnPulse)
+           + tintedCore(warnCol, 0.5) * (centerRazor * (0.55 + 1.15 * charge));
     float alpha = v_color.a * clamp(corridor * 0.75 + railEdge * 0.65 + centerRazor * 0.9, 0.0, 1.0) * endFade;
     if (alpha < 0.01) discard;
     fragColor = vec4(c, alpha);
@@ -1252,8 +1377,11 @@ void main() {
   }
 
   if (shape > 18.5 && shape < 19.5) {
-    // 19: Hyper-Crisp Ikaruga/HLD Enemy Bullet (deep obsidian-black outer contour + saturated blazing ring + white-hot nucleus)
-    // param encodes projectile form: 0=sniper diamond, 1=boss orb, 2=boss lance, 3=reflected ally crystal
+    // 19: Hyper-Crisp Ikaruga/Bipolar Enemy Bullet (pitch-black contour + vibrant ring + tinted nucleus)
+    // param encodes projectile form:
+    //   0 = sniper diamond, 1 = boss orb, 2 = boss lance, 3 = reflected ally crystal
+    //   4 = POLARITY_SOLAR (blazing molten-gold/crimson twin-prism fire ring + warm gold core)
+    //   5 = POLARITY_ASTRAL (deep star-blue/aurora ice-cyan crystal ring + glacial ice-cyan core)
     vec2 a = abs(v_uv);
     float bKind = floor(abs(param) + 0.5);
     float d;
@@ -1265,19 +1393,50 @@ void main() {
       float fwd = (v_uv.x + 0.15) * 0.62 + a.y * 1.16;
       float aft = (-v_uv.x + 0.12) * 0.84 + a.y * 1.16;
       d = max(fwd, aft);
-    } else {
+    } else if (bKind < 3.5) {
       d = a.x * 0.92 + a.y * 0.92;
+    } else if (bKind < 4.5) {
+      // POLARITY_SOLAR: circular dark contour with inscribed twin solar prism diamonds
+      d = length(v_uv);
+    } else {
+      // POLARITY_ASTRAL: hexagonal crystal dark contour
+      d = max(a.x * 0.8660254 + a.y * 0.5, a.y) / 0.96;
     }
     if (d > 1.0) discard;
     float outerAA = smoothstep(1.0, 0.86, d);
-    // Razor pitch-black outer outline (d in 0.72..1.0) cuts cleanly across ANY background or explosion!
-    float innerMask = smoothstep(0.76, 0.66, d);
-    float hotCore = smoothstep(0.45, 0.14, d);
-    float pulse = 0.88 + 0.12 * sin(u_time * 24.0 + flash * 6.283);
+    float pulse = 0.9 + 0.1 * sin(u_time * 22.0 + flash * 6.283);
 
+    if (bKind > 3.5 && bKind < 4.5) {
+      // POLARITY_SOLAR (Fire Phase): Black razor border + crimson outer ring + molten gold twin-prism ring + warm amber core!
+      float innerMask = smoothstep(0.80, 0.70, d);
+      float diamond = a.x * 0.96 + a.y * 0.96;
+      float prismRing = smoothstep(0.74, 0.64, diamond) * smoothstep(0.36, 0.48, diamond);
+      float warmCore = smoothstep(0.42, 0.14, d);
+      vec3 c = mix(vec3(0.02, 0.006, 0.008), vec3(0.96, 0.16, 0.14) * (1.28 * pulse), innerMask);
+      c = mix(c, vec3(1.0, 0.72, 0.16) * 1.38, prismRing);
+      c = mix(c, vec3(1.0, 0.92, 0.48) * 1.35, warmCore);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    if (bKind > 4.5) {
+      // POLARITY_ASTRAL (Ice Phase): Black razor border + deep star-blue ring + aurora ice-cyan hex crystal ring + frost core!
+      float innerMask = smoothstep(0.80, 0.70, d);
+      float crystalBand = smoothstep(0.68, 0.58, d) * smoothstep(0.34, 0.46, d);
+      float frostCore = smoothstep(0.40, 0.14, d);
+      vec3 c = mix(vec3(0.006, 0.014, 0.036), vec3(0.14, 0.44, 1.0) * (1.32 * pulse), innerMask);
+      c = mix(c, vec3(0.18, 0.92, 1.0) * 1.36, crystalBand);
+      c = mix(c, vec3(0.72, 1.0, 0.99) * 1.35, frostCore);
+      fragColor = vec4(c, v_color.a * outerAA);
+      return;
+    }
+
+    // Standard razor pitch-black outer outline (d in 0.72..1.0) + vibrant ring + tinted luminous nucleus
+    float innerMask = smoothstep(0.76, 0.66, d);
+    float hotCore = smoothstep(0.44, 0.14, d);
     vec3 darkBorder = bKind > 2.5 ? vec3(0.02, 0.09, 0.16) : vec3(0.015, 0.008, 0.024);
-    vec3 rimCol = v_color.rgb * (1.72 * pulse);
-    vec3 coreCol = bKind > 2.5 ? vec3(0.92, 0.99, 1.0) * 1.95 : vec3(1.0, 0.98, 0.92) * 2.05;
+    vec3 rimCol = v_color.rgb * (1.38 * pulse);
+    vec3 coreCol = bKind > 2.5 ? vec3(0.74, 0.99, 1.0) * 1.38 : tintedCore(v_color.rgb, 0.5) * 1.38;
     vec3 c = mix(darkBorder, rimCol, innerMask);
     c = mix(c, coreCol, hotCore);
     fragColor = vec4(c, v_color.a * outerAA);
@@ -1327,8 +1486,8 @@ void main() {
       ? (vec3(0.028, 0.03, 0.038) + v_color.rgb * 0.08)
       : (v_color.rgb * 0.22 + vec3(0.02, 0.02, 0.04));
     vec3 c = mix(fillCol, v_color.rgb * 1.25 + vec3(0.28), clamp(stroke + spine * 0.72, 0.0, 1.0));
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.9);
-    c = mix(c, vec3(1.0), flash * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.7 + stroke * 0.3 + spine * 0.2 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1353,9 +1512,9 @@ void main() {
       : (v_color.rgb * 0.2 + vec3(0.015, 0.03, 0.045));
     vec3 c = fillCol;
     c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.35), clamp(innerRing * 0.88 + core * 0.9, 0.0, 1.0));
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
-    c = mix(c, v_color.rgb * 1.28 + vec3(0.26), stroke);
-    c = mix(c, vec3(1.0), flash * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, v_color.rgb * 1.24 + vec3(0.22), stroke);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.7 + stroke * 0.3 + innerRing * 0.25 + core * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1382,9 +1541,9 @@ void main() {
       ? (vec3(0.026, 0.028, 0.036) + v_color.rgb * 0.08)
       : (v_color.rgb * 0.25 + vec3(0.02, 0.02, 0.035));
     vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.26), stroke);
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.9);
-    c = mix(c, vec3(1.0, 0.96, 0.88), core * 0.9);
-    c = mix(c, vec3(1.0), flash * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.45), core * 0.85);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + core * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1407,9 +1566,9 @@ void main() {
       : (v_color.rgb * 0.2 + vec3(0.015, 0.028, 0.024));
     vec3 c = fillCol;
     c = mix(c, mix(v_color.rgb * 1.2, vec3(1.0), 0.35), clamp(innerOct * 0.85 + hiveCells * 0.85, 0.0, 1.0));
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
-    c = mix(c, v_color.rgb * 1.24 + vec3(0.24), stroke);
-    c = mix(c, vec3(1.0), flash * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, v_color.rgb * 1.22 + vec3(0.2), stroke);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + innerOct * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1435,16 +1594,16 @@ void main() {
       ? (vec3(0.028, 0.028, 0.036) + v_color.rgb * 0.08)
       : (v_color.rgb * 0.22 + vec3(0.03, 0.015, 0.02));
     vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.3), clamp(stroke + innerRing * 0.85, 0.0, 1.0));
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.74), crack * 0.92);
-    c = mix(c, vec3(1.0, 0.92, 0.72), core * 0.95);
-    c = mix(c, vec3(1.0), flash * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, vec3(1.0, 0.88, 0.54), core * 0.9);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + innerRing * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape > 25.5 && shape < 26.5) {
-    // 26: 3-Blade HDR Quantum Boomerang (curated blade hue + incandescent white-hot specular edge)
+    // 26: 3-Blade Quantum Boomerang (Deep Shadow Hub -> Neon Blade -> Luminous Tinted Specular Edge!)
     float r = length(v_uv);
     if (r > 1.0) discard;
     float ang = atan(v_uv.y, v_uv.x);
@@ -1458,13 +1617,16 @@ void main() {
     if (alpha < 0.02) discard;
     float rim = smoothstep(0.62, 0.92, tri) * blade;
     float sheen = 0.5 + 0.5 * cos(ang * 3.0 + u_time * 8.0);
-    vec3 c = v_color.rgb * (1.42 + rim * 0.78) + vec3(1.0, 0.99, 0.96) * (rim * (1.05 + sheen * 0.45) + centerHub * 1.7);
+    vec3 deepShadow = v_color.rgb * vec3(0.42, 0.25, 0.78);
+    vec3 edgeCore = tintedCore(v_color.rgb, 0.48);
+    vec3 c = mix(deepShadow, v_color.rgb * 1.18, clamp(rim * 0.85 + 0.35, 0.0, 1.0))
+           + edgeCore * (rim * (0.65 + sheen * 0.35) + centerHub * 0.95);
     fragColor = vec4(c, alpha);
     return;
   }
 
   if (shape > 26.5 && shape < 27.5) {
-    // 27: Curated Optical Photon Wavefront (instance curated hue + incandescent white-hot crest + 8-point diamond glints)
+    // 27: Multi-Harmonic Jewel Photon Wavefront (Dual-Color Harmonics + Prismatic Glint Nodes!)
     float r = length(v_uv);
     if (r > 1.0 || r < 0.2) discard;
     float harms = max(2.0, param);
@@ -1477,12 +1639,15 @@ void main() {
     float innerEnv = smoothstep(0.26, 0.88, r) * (1.0 - smoothstep(0.88, 0.96, r));
     float harmonic = pow(max(0.0001, 0.5 + 0.5 * sin((1.0 - r) * harms * 6.2831853 - u_time * 8.5)), 3.6) * innerEnv * 0.64;
     float ang = atan(v_uv.y, v_uv.x);
-    float glint = pow(max(0.0001, abs(cos(ang * 4.0))), 16.0) * (crestCore * 1.15 + echoRing * 0.65);
+    float glint = pow(max(0.0001, abs(cos(ang * 4.0))), 16.0) * (crestCore * 1.05 + echoRing * 0.62);
 
-    float alpha = v_color.a * clamp(max(crestOuter, crestCore) + echoRing * 0.8 + harmonic + glint * 0.55, 0.0, 1.0);
+    float alpha = v_color.a * clamp(max(crestOuter, crestCore) + echoRing * 0.8 + harmonic + glint * 0.52, 0.0, 1.0);
     if (alpha < 0.012) discard;
-    vec3 c = v_color.rgb * (crestOuter * 1.55 + echoRing * 1.15 + harmonic * 1.2)
-           + vec3(1.0, 0.99, 0.96) * (crestCore * 1.05 + glint * 1.65);
+    vec3 deepHarmonic = v_color.rgb * vec3(0.75, 0.64, 1.18);
+    vec3 coreTint = tintedCore(v_color.rgb, 0.44);
+    vec3 c = v_color.rgb * (crestOuter * 1.24 + harmonic * 1.05)
+           + deepHarmonic * (echoRing * 0.95)
+           + coreTint * (crestCore * 0.74 + glint * 0.95);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -1508,8 +1673,8 @@ void main() {
     vec3 bayCol = isWire ? mix(v_color.rgb * 1.35, vec3(1.0, 0.96, 0.86), 0.55) : vec3(1.0, 0.52, 0.85);
     vec3 c = mix(fillCol, v_color.rgb * 1.28 + vec3(0.26), stroke);
     c = mix(c, bayCol, bay * 0.9);
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.72), crack * 0.92);
-    c = mix(c, vec3(1.0), flash * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.62);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + bay * 0.22 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1533,9 +1698,9 @@ void main() {
       ? (vec3(0.025, 0.026, 0.034) + v_color.rgb * 0.08)
       : (v_color.rgb * 0.18 + vec3(0.025, 0.02, 0.035));
     vec3 c = mix(fillCol, mix(v_color.rgb * 1.25, vec3(1.0, 0.95, 0.72), 0.45), clamp(innerRing * 0.9 + core * 0.95, 0.0, 1.0));
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.74), crack * 0.92);
-    c = mix(c, v_color.rgb * 1.3 + vec3(0.28), stroke);
-    c = mix(c, vec3(1.0), flash * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, v_color.rgb * 1.25 + vec3(0.22), stroke);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + innerRing * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -1558,9 +1723,9 @@ void main() {
       ? (vec3(0.026, 0.026, 0.034) + v_color.rgb * 0.08)
       : (v_color.rgb * 0.24 + vec3(0.03, 0.02, 0.04));
     vec3 c = mix(fillCol, v_color.rgb * 1.32 + vec3(0.3), stroke);
-    c = mix(c, mix(v_color.rgb * 1.45, vec3(1.0, 0.97, 0.9), 0.74), crack * 0.92);
-    c = mix(c, vec3(1.0, 0.96, 0.76), core * 0.92);
-    c = mix(c, vec3(1.0), flash * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.48), crack * 0.86);
+    c = mix(c, vec3(1.0, 0.9, 0.56), core * 0.88);
+    c = mix(c, tintedCore(v_color.rgb, 0.52) * 1.18, flash * 0.64);
     float alpha = v_color.a * outerAA * (isWire ? clamp(0.72 + stroke * 0.28 + core * 0.25 + crack * 0.25, 0.0, 1.0) : 1.0);
     fragColor = vec4(c, alpha);
     return;
@@ -2091,13 +2256,13 @@ void main() {
     float glint = smoothstep(0.08, 0.0, edgeDist) * smoothstep(-0.2, 0.8, q.x + q.y);
     // Subtle chromatic dispersion across sheared chamfer edge
     vec3 dispEdge = vec3(
-      v_color.r * 1.38 + (q.x > 0.0 ? 0.28 : 0.0),
-      v_color.g * 1.24,
-      v_color.b * 1.38 + (q.x <= 0.0 ? 0.32 : 0.0)
+      v_color.r * 1.24 + (q.x > 0.0 ? 0.22 : 0.0),
+      v_color.g * 1.14,
+      v_color.b * 1.24 + (q.x <= 0.0 ? 0.26 : 0.0)
     );
-    vec3 metallicCore = v_color.rgb * 0.24 + vec3(0.025, 0.03, 0.045);
-    vec3 c = mix(metallicCore, dispEdge, rim) + vec3(1.0, 0.97, 0.92) * (glint * 1.25);
-    float alpha = v_color.a * outerAA * (0.64 + rim * 0.36);
+    vec3 metallicCore = v_color.rgb * 0.28 + vec3(0.025, 0.03, 0.048);
+    vec3 c = mix(metallicCore, dispEdge, rim) + tintedCore(v_color.rgb, 0.45) * (glint * 0.82);
+    float alpha = v_color.a * outerAA * (0.68 + rim * 0.32);
     fragColor = vec4(c, alpha);
     return;
   }
@@ -2245,6 +2410,8 @@ export class WebGL2Renderer implements IRenderer {
     waveColA: WebGLUniformLocation | null;
     waveColB: WebGLUniformLocation | null;
     waveColC: WebGLUniformLocation | null;
+    chapterTint: WebGLUniformLocation | null;
+    chapterAdd: WebGLUniformLocation | null;
     impulseCount: WebGLUniformLocation | null;
     impulses: WebGLUniformLocation | null;
     impulseColors: WebGLUniformLocation | null;
@@ -2271,6 +2438,8 @@ export class WebGL2Renderer implements IRenderer {
   private readonly bgWorldRipplesB = new Float32Array(MAX_BG_WORLD_RIPPLES * 4);
   private readonly enemyMainRgb = new Float32Array(18 * 3);
   private readonly enemyAccentRgb = new Float32Array(18 * 3);
+  private readonly curChapterTint = new Float32Array([1.0, 1.0, 1.0]);
+  private readonly curChapterAdd = new Float32Array([0.0, 0.0, 0.0]);
   private cachedPaletteThemeId = '';
 
   private settings: VisualSettingsWithDamageToggle = { ...DEFAULT_VISUAL_SETTINGS };
@@ -2334,6 +2503,8 @@ export class WebGL2Renderer implements IRenderer {
       waveColA: gl.getUniformLocation(this.bgProgram, 'u_waveColA'),
       waveColB: gl.getUniformLocation(this.bgProgram, 'u_waveColB'),
       waveColC: gl.getUniformLocation(this.bgProgram, 'u_waveColC'),
+      chapterTint: gl.getUniformLocation(this.bgProgram, 'u_chapterTint'),
+      chapterAdd: gl.getUniformLocation(this.bgProgram, 'u_chapterAdd'),
       impulseCount: gl.getUniformLocation(this.bgProgram, 'u_impulseCount'),
       impulses: gl.getUniformLocation(this.bgProgram, 'u_impulses[0]'),
       impulseColors: gl.getUniformLocation(this.bgProgram, 'u_impulseColors[0]'),
@@ -2586,6 +2757,17 @@ export class WebGL2Renderer implements IRenderer {
     const phaseShieldLayers = Math.max(0, Math.min(8, Math.floor(extras?.phaseShieldLayers ?? simExt.phaseShieldLayers ?? 0)));
     const grazeFlashTimer = Math.max(0, extras?.grazeFlashTimer ?? simExt.grazeFlashTimer ?? 0);
     const musicBeatPhase = extras?.musicBeatPhase ?? simExt.musicBeatPhase ?? ((sim.simTime * 2.0) % 1.0);
+    const playerPolarity = extras?.playerPolarity ?? simExt.playerPolarity ?? POLARITY_NONE;
+    const polarityShiftFlashTimer = Math.max(
+      0,
+      extras?.polarityShiftFlashTimer ?? simExt.polarityShiftFlashTimer ?? 0,
+    );
+    const rawChapterIdx =
+      extras?.activeChapterIndex ?? simExt.activeChapterIndex ?? getSectorChapterIndex(sim.wave);
+    const activeChapterIndex = Math.max(
+      0,
+      Math.min(SECTOR_CHAPTERS.length - 1, Math.floor(rawChapterIdx)),
+    );
 
     let dt = 0;
     if (!this.hasPrevFrame || sim.simTime < this.lastSimTime - 0.1) {
@@ -2762,6 +2944,27 @@ export class WebGL2Renderer implements IRenderer {
     gl.uniform3f(this.bgLoc.waveColA, triad.a[0], triad.a[1], triad.a[2]);
     gl.uniform3f(this.bgLoc.waveColB, triad.b[0], triad.b[1], triad.b[2]);
     gl.uniform3f(this.bgLoc.waveColC, triad.c[0], triad.c[1], triad.c[2]);
+    // Smoothly interpolate 5-Chapter Sector atmospheric tint & nebula drift
+    const chShift = SECTOR_CHAPTERS[activeChapterIndex].colorShift;
+    const chLerp = Math.min(1.0, dt * 2.6 + (this.hasPrevFrame ? 0 : 1));
+    this.curChapterTint[0] += (chShift.bgMul[0] - this.curChapterTint[0]) * chLerp;
+    this.curChapterTint[1] += (chShift.bgMul[1] - this.curChapterTint[1]) * chLerp;
+    this.curChapterTint[2] += (chShift.bgMul[2] - this.curChapterTint[2]) * chLerp;
+    this.curChapterAdd[0] += (chShift.bgAdd[0] - this.curChapterAdd[0]) * chLerp;
+    this.curChapterAdd[1] += (chShift.bgAdd[1] - this.curChapterAdd[1]) * chLerp;
+    this.curChapterAdd[2] += (chShift.bgAdd[2] - this.curChapterAdd[2]) * chLerp;
+    gl.uniform3f(
+      this.bgLoc.chapterTint,
+      this.curChapterTint[0],
+      this.curChapterTint[1],
+      this.curChapterTint[2],
+    );
+    gl.uniform3f(
+      this.bgLoc.chapterAdd,
+      this.curChapterAdd[0],
+      this.curChapterAdd[1],
+      this.curChapterAdd[2],
+    );
     gl.uniform1i(this.bgLoc.impulseCount, impCount);
     if (impCount > 0) {
       gl.uniform4fv(this.bgLoc.impulses, impBuf);
@@ -3186,9 +3389,9 @@ export class WebGL2Renderer implements IRenderer {
 
     // Begin Dedicated HDR Emissive FBO (feeds 4-Level Dual-Kawase Bloom + Anamorphic Streaks + Ripple Lensing)
     this.post.beginEmissivePass();
-    // Apply real-time VisualSettings opacity & brightness to all additive combat VFX!
+    // Apply real-time VisualSettings opacity & balanced chromatic brightness so additive stacking stays jewel-pure!
     this.activeAlphaScale = s.vfxOpacity;
-    this.activeRgbScale = 0.52 + 0.48 * s.vfxBrightness;
+    this.activeRgbScale = 0.56 + 0.42 * s.vfxBrightness;
 
     // Pass 3: Additive HDR Emissive Layer (Pickups, Trails, Shockwaves, Hex Shields, Bullets, Blades, Light-Needle Sparks, VFX, Enemy Lasers/Bolts, Thrusters)
     // Pickups (crisp glowing XP crystals & emerald repair orbs — restrained emissive alpha so they stay faceted)
@@ -3206,18 +3409,32 @@ export class WebGL2Renderer implements IRenderer {
       this.pushInstance(x, y, sz, sz, sim.simTime * 2.5 + i, 5.0, 0, 0, r, g, b, isHeal ? 0.86 : 0.56);
     }
 
-    // Heavy Enemy Hex Shields + Aegis-Shielded Ally Halos + Elite Prism Frames (4 Affix Colors) + Active shieldHp Hex Barriers
+    // Heavy Enemy Hex Shields + Aegis-Shielded Ally Halos + Elite Prism Frames (4 Affix Colors) + Active shieldHp + Bipolar Polarity Rings
+    const ePolarity = e.polarity;
     for (let i = 0; i < eCount; i++) {
       const k = ekind[i];
       const isAegisBuffed = (eflags[i] & FLAG_AEGIS_SHIELDED) !== 0;
       const isElite = eIsElite[i] > 0;
       const hasShieldHp = eShieldHp[i] > 0;
-      if (k !== ENEMY_HEAVY && !isAegisBuffed && !isElite && !hasShieldHp) continue;
+      const ePol = ePolarity ? ePolarity[i] : POLARITY_NONE;
+      if (k !== ENEMY_HEAVY && !isAegisBuffed && !isElite && !hasShieldHp && ePol === POLARITY_NONE) continue;
       const x = ex[i];
       const y = ey[i];
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const sz = esize[i];
       const flash = eflash[i];
+
+      if (ePol === POLARITY_SOLAR) {
+        // Polarity Solar Elite/Host: Blazing Molten-Gold / Crimson Twin-Arc Solar Ring
+        const polDia = sz * 1.92;
+        this.pushInstance(x, y, polDia, polDia, sim.simTime * 1.45 + i * 0.4, SHAPE_PROGRESS_ARC, -2, flash * 0.5, 1.0, 0.74, 0.18, 0.88);
+        this.pushInstance(x, y, polDia * 0.9, polDia * 0.9, -sim.simTime * 1.1, 3.0, 0.05, 0, 1.0, 0.28, 0.14, 0.62);
+      } else if (ePol === POLARITY_ASTRAL) {
+        // Polarity Astral Elite/Host: Star-Blue / Aurora Ice-Cyan Crystal Hex Ring
+        const polDia = sz * 1.94;
+        this.pushInstance(x, y, polDia, polDia, -sim.simTime * 1.25 + i * 0.4, VFX_SHAPE_HEX_RING, 0.12, flash * 0.4, 0.18, 0.86, 1.0, 0.86);
+        this.pushInstance(x, y, polDia * 1.08, polDia * 1.08, sim.simTime * 1.35 + i * 0.4, SHAPE_PROGRESS_ARC, -2, 0, 0.24, 0.56, 1.0, 0.72);
+      }
 
       if (k === ENEMY_HEAVY) {
         const hpRatio = Math.max(0.12, Math.min(1.0, ehp[i] / emaxHp[i]));
@@ -3479,7 +3696,7 @@ export class WebGL2Renderer implements IRenderer {
       );
     }
 
-    // Player Bullets — 6 Distinct Weapon Projectile Silhouettes & Color Tiers!
+    // Player Bullets — 7 Distinct Weapon Projectile Silhouettes & 3-Band Color Tiers!
     const bl = sim.bullets;
     const blWKind = bl.weaponKind;
     const blFlags = bl.flags;
@@ -3496,54 +3713,114 @@ export class WebGL2Renderer implements IRenderer {
       const isCrit = (bFlag & BULLET_FLAG_CRIT) !== 0;
       const isRefracted = (bFlag & BULLET_FLAG_REFRACTED) !== 0;
       const isReturning = (bFlag & BULLET_FLAG_RETURNING) !== 0;
-      const critGain = isCrit ? 1.24 : 1.0;
+      const critGain = isCrit ? 1.18 : 1.0;
       const fade = Math.min(1, bl.life[i] * 4);
       const bLen = bl.length[i];
       const bWid = bl.width[i];
       const bAng = bl.angle[i];
 
-      if (wKind === WEAPON_SCATTER) {
+      if (wKind === WEAPON_COUNTER_LANCE) {
+        // 6: Bipolar Homing Counter-Lance — Slender Dual-Tone Aurora Prism Spear + Spectral Ribbon Tail!
+        const isSolarPol = playerPolarity === POLARITY_SOLAR;
+        const isAstralPol = playerPolarity === POLARITY_ASTRAL;
+        const r = (isSolarPol ? 1.0 : isAstralPol ? 0.18 : 0.36) * critGain;
+        const g = (isSolarPol ? 0.68 : isAstralPol ? 0.88 : 0.92) * critGain;
+        const b = (isSolarPol ? 0.18 : isAstralPol ? 1.0 : 1.0) * critGain;
+        const accentR = isSolarPol ? 1.0 : 0.86;
+        const accentG = isSolarPol ? 0.24 : 0.38;
+        const accentB = isSolarPol ? 0.42 : 1.0;
+        const cosB = Math.cos(bAng);
+        const sinB = Math.sin(bAng);
+        const spearLen = Math.max(36, bLen * 1.42);
+        const spearWid = Math.max(8, bWid * 2.35);
+        // Trailing dual-tone aurora prism ribbon (param = 2.0 enables rainbow dispersion edges!)
+        this.pushInstance(
+          x - cosB * (spearLen * 0.42),
+          y - sinB * (spearLen * 0.42),
+          spearLen * 1.38,
+          spearWid * 0.88,
+          bAng,
+          2.0,
+          2.0,
+          isCrit ? 0.35 : 0.15,
+          accentR,
+          accentG,
+          accentB,
+          fade * 0.88,
+        );
+        // Sleek tapered colorful light-needle wake
+        this.pushInstance(
+          x - cosB * (spearLen * 0.62),
+          y - sinB * (spearLen * 0.62),
+          spearLen * 1.15,
+          spearWid * 0.56,
+          bAng,
+          SHAPE_LIGHT_NEEDLE,
+          1.05,
+          0,
+          r,
+          g,
+          b,
+          fade * 0.85,
+        );
+        // Razor elongated dual-tone prism spearhead
+        this.pushInstance(
+          x + cosB * (spearLen * 0.22),
+          y + sinB * (spearLen * 0.22),
+          spearLen * 0.86,
+          spearWid * 0.74,
+          bAng,
+          5.0,
+          0,
+          isCrit ? 0.45 : 0.2,
+          r,
+          g,
+          b,
+          fade,
+        );
+      } else if (wKind === WEAPON_SCATTER) {
         // 1: High-velocity faceted prism scatter pellet / dart
         const col = isPierce ? b2 : b1;
-        const hdr = 1.22 * critGain;
-        this.pushInstance(x, y, bLen * 1.05, bWid * 2.45, bAng, 5.0, 0, isCrit ? 0.45 : 0, col[0] * hdr, col[1] * hdr, col[2] * hdr, fade);
-        this.pushInstance(x, y, bLen * 1.32, bWid * 1.25, bAng, SHAPE_LIGHT_NEEDLE, 0.85, 0, col[0] * 1.15, col[1] * 1.15, col[2] * 1.15, fade * 0.65);
+        const hdr = 1.12 * critGain;
+        this.pushInstance(x, y, bLen * 1.05, bWid * 2.45, bAng, 5.0, 0, isCrit ? 0.35 : 0, col[0] * hdr, col[1] * hdr, col[2] * hdr, fade);
+        this.pushInstance(x, y, bLen * 1.32, bWid * 1.25, bAng, SHAPE_LIGHT_NEEDLE, 0.82, 0, col[0] * 1.08, col[1] * 1.08, col[2] * 1.08, fade * 0.68);
       } else if (wKind === WEAPON_CANNON) {
-        // 2: Heavy Charged Solar/Plasma Orb (massive luminous sphere + outer shock ring + glowing tail)
+        // 2: Heavy Charged Solar/Plasma Orb (crimson-orange outer shock + molten amber core + fiery wake)
         const orbDia = Math.max(bLen * 0.92, bWid * 3.4);
-        const cr = (isCrit ? 1.0 : 0.98 * 0.65 + b1[0] * 0.35) * 1.38 * critGain;
-        const cg = (isCrit ? 0.88 : 0.62 * 0.65 + b1[1] * 0.35) * 1.32 * critGain;
-        const cb = (isCrit ? 0.42 : 0.24 * 0.65 + b1[2] * 0.35) * 1.32 * critGain;
-        this.pushInstance(x, y, orbDia * 1.48, orbDia * 1.48, 0, 6.0, 0, 0, cr, cg, cb, fade * 0.48);
-        this.pushInstance(x, y, orbDia, orbDia, bAng + sim.simTime * 5.0, 10.0, 0.92, isCrit ? 0.5 : 0.2, cr, cg, cb, fade);
-        this.pushInstance(x - Math.cos(bAng) * (orbDia * 0.42), y - Math.sin(bAng) * (orbDia * 0.42), orbDia * 1.25, orbDia * 0.58, bAng, 2.0, 1.0, 0, cr, cg, cb, fade * 0.72);
+        const cr = (isCrit ? 1.0 : 0.98 * 0.68 + b1[0] * 0.32) * 1.18 * critGain;
+        const cg = (isCrit ? 0.78 : 0.46 * 0.68 + b1[1] * 0.32) * 1.14 * critGain;
+        const cb = (isCrit ? 0.28 : 0.14 * 0.68 + b1[2] * 0.32) * 1.12 * critGain;
+        this.pushInstance(x, y, orbDia * 1.48, orbDia * 1.48, 0, 6.0, 0, 0, 0.82, 0.14, 0.16, fade * 0.42);
+        this.pushInstance(x, y, orbDia * 1.16, orbDia * 1.16, bAng, 3.0, -0.22, 0, cr, cg, cb, fade * 0.75);
+        this.pushInstance(x, y, orbDia * 0.92, orbDia * 0.92, bAng + sim.simTime * 5.0, 10.0, 0.92, isCrit ? 0.4 : 0.15, cr, cg, cb, fade);
+        this.pushInstance(x - Math.cos(bAng) * (orbDia * 0.42), y - Math.sin(bAng) * (orbDia * 0.42), orbDia * 1.25, orbDia * 0.56, bAng, 2.0, 1.0, 0, cr, cg, cb, fade * 0.72);
       } else if (wKind === WEAPON_BOOMERANG) {
-        // 3: Spinning Tri-Blade Chakram (ice-cyan outbound -> blazing violet-gold on +45% return!)
+        // 3: Spinning Tri-Blade Chakram (ice-cyan outbound -> blazing violet-rose-gold on +45% return!)
         const chakDia = Math.max(24, bLen * 1.18, bWid * 3.2);
         const spin = bAng + sim.simTime * (isReturning ? -19.0 : 15.0) + i * 0.7;
-        const r = (isReturning ? 0.92 : 0.44) * 1.32 * critGain;
-        const g = (isReturning ? 0.56 : 0.92) * 1.32 * critGain;
-        const b = (isReturning ? 1.0 : 1.0) * 1.35 * critGain;
-        this.pushInstance(x, y, chakDia, chakDia, spin, VFX_SHAPE_BOOMERANG, 1.0, isReturning ? 0.45 : 0.2, r, g, b, fade);
-        this.pushInstance(x, y, chakDia * 1.16, chakDia * 1.16, -spin * 0.7, 3.0, 0.06, 0, isReturning ? 1.0 : 0.62, isReturning ? 0.84 : 0.98, isReturning ? 0.38 : 1.0, fade * 0.62);
+        const r = (isReturning ? 0.98 : 0.22) * 1.14 * critGain;
+        const g = (isReturning ? 0.28 : 0.86) * 1.14 * critGain;
+        const b = (isReturning ? 0.78 : 1.0) * 1.18 * critGain;
+        this.pushInstance(x, y, chakDia, chakDia, spin, VFX_SHAPE_BOOMERANG, 1.0, isReturning ? 0.35 : 0.18, r, g, b, fade);
+        this.pushInstance(x, y, chakDia * 1.16, chakDia * 1.16, -spin * 0.7, 3.0, 0.06, 0, isReturning ? 1.0 : 0.42, isReturning ? 0.78 : 0.95, isReturning ? 0.34 : 1.0, fade * 0.66);
       } else if (wKind === WEAPON_BLADE_WAVE) {
-        // 4: Sweeping Razor Crescent Cleaver Wave (REAPER-V signature crimson-gold / theme blade arc!)
+        // 4: Sweeping Razor Crescent Cleaver Wave (shadow inner arc + neon magenta-crimson edge + rose-gold tip)
         const waveDia = Math.max(38, bLen * 1.65, bWid * 3.1);
-        const r = (0.98 * 0.68 + bBlade[0] * 0.32) * 1.35 * critGain;
-        const g = (0.26 * 0.68 + bBlade[1] * 0.32) * 1.32 * critGain;
-        const b = (0.44 * 0.68 + bBlade[2] * 0.32) * 1.32 * critGain;
-        this.pushInstance(x, y, waveDia, waveDia * 1.12, bAng, VFX_SHAPE_CRESCENT, 1.0, isCrit ? 0.55 : 0.25, r, g, b, fade);
-        this.pushInstance(x, y, waveDia * 0.82, waveDia * 0.92, bAng, VFX_SHAPE_CRESCENT, 0.85, 0.4, 1.0, 0.84, 0.36, fade * 0.58);
+        const r = (0.98 * 0.72 + bBlade[0] * 0.28) * 1.18 * critGain;
+        const g = (0.18 * 0.72 + bBlade[1] * 0.28) * 1.14 * critGain;
+        const b = (0.52 * 0.72 + bBlade[2] * 0.28) * 1.16 * critGain;
+        this.pushInstance(x, y, waveDia, waveDia * 1.12, bAng, VFX_SHAPE_CRESCENT, 1.0, isCrit ? 0.4 : 0.2, r, g, b, fade);
+        this.pushInstance(x, y, waveDia * 0.82, waveDia * 0.92, bAng, VFX_SHAPE_CRESCENT, 0.85, 0.25, 1.0, 0.76, 0.42, fade * 0.56);
       } else if (wKind === WEAPON_REFRACT_BEAM) {
-        // 5: Refracted Prismatic Laser Thread (hyper-crisp luminous filament + leading diamond focal glint)
+        // 5: Refracted Prismatic Laser Thread (thin-film spectral rainbow edge + focal diamond glint!)
         const col = isRefracted ? b2 : theme.playerCore;
-        const hdr = (isRefracted ? 1.52 : 1.36) * critGain;
-        this.pushInstance(x, y, bLen * 1.24, bWid * 2.1, bAng, 2.0, 1.0, 0.2, col[0] * hdr, col[1] * hdr, col[2] * hdr, fade);
-        this.pushInstance(x + Math.cos(bAng) * (bLen * 0.42), y + Math.sin(bAng) * (bLen * 0.42), bWid * 2.8, bWid * 1.7, bAng, 5.0, 0, 0.5, 1.0, 0.98, 1.0, fade * 0.88);
+        const hdr = (isRefracted ? 1.24 : 1.14) * critGain;
+        this.pushInstance(x, y, bLen * 1.24, bWid * 2.15, bAng, 2.0, 2.0, 0.18, col[0] * hdr, col[1] * hdr, col[2] * hdr, fade);
+        this.pushInstance(x + Math.cos(bAng) * (bLen * 0.42), y + Math.sin(bAng) * (bLen * 0.42), bWid * 2.8, bWid * 1.7, bAng, 5.0, 0, 0.35, 1.0, 0.9, 0.62, fade * 0.86);
       } else {
-        // 0: WEAPON_NEEDLE — sleek 3-layer HDR optical plasma needle
+        // 0: WEAPON_NEEDLE — crisp 3-band chromatic optical needle (spectral prism edge when piercing/refracted!)
         const col = isPierce || isRefracted ? b2 : b1;
-        const hdr = (isPierce ? 1.38 : 1.18) * critGain;
+        const hdr = (isPierce ? 1.18 : 1.08) * critGain;
         this.pushInstance(
           x,
           y,
@@ -3551,8 +3828,8 @@ export class WebGL2Renderer implements IRenderer {
           bWid * 2.3,
           bAng,
           2.0,
-          isPierce || isRefracted ? 1.0 : 0.0,
-          isCrit ? 0.35 : 0,
+          isPierce || isRefracted ? 2.0 : 0.6,
+          isCrit ? 0.28 : 0,
           col[0] * hdr,
           col[1] * hdr,
           col[2] * hdr,
@@ -3561,10 +3838,11 @@ export class WebGL2Renderer implements IRenderer {
       }
     }
 
-    // Orbiting Spinning Blades + Faint Orbit Guide Ring (Emerald-Mint #2ef2b8 + Crystal Teal)
+    // Orbiting Spinning Blades + Faint Orbit Guide Ring (Blade/Void: Deep Violet Shadow -> Neon Magenta -> Rose-Gold!)
     const blades = sim.getActiveBladePositions();
+    const blRim = ELEMENTAL_PALETTES.blade.rim;
     const blCol = ELEMENTAL_PALETTES.blade.primary;
-    const blSec = ELEMENTAL_PALETTES.blade.secondary;
+    const blSec = ELEMENTAL_PALETTES.blade.core;
     if (blades.count > 0) {
       this.pushInstance(
         sim.player.x,
@@ -3575,18 +3853,32 @@ export class WebGL2Renderer implements IRenderer {
         3.0,
         0.025,
         0,
-        blCol[0],
-        blCol[1],
-        blCol[2],
-        0.18,
+        blRim[0],
+        blRim[1],
+        blRim[2],
+        0.26,
       );
       for (let i = 0; i < blades.count; i++) {
         const a = sim.player.bladeAngle + (i / blades.count) * Math.PI * 2 + Math.PI * 0.5;
         this.pushInstance(
           blades.x[i],
           blades.y[i],
-          32,
-          16,
+          40,
+          40,
+          0,
+          6.0,
+          0,
+          0,
+          blRim[0],
+          blRim[1],
+          blRim[2],
+          0.34,
+        );
+        this.pushInstance(
+          blades.x[i],
+          blades.y[i],
+          33,
+          16.5,
           a,
           5.0,
           0,
@@ -3599,16 +3891,16 @@ export class WebGL2Renderer implements IRenderer {
         this.pushInstance(
           blades.x[i],
           blades.y[i],
-          40,
-          40,
-          0,
-          6.0,
+          20,
+          9.5,
+          a,
+          5.0,
           0,
           0,
           blSec[0],
           blSec[1],
           blSec[2],
-          0.32,
+          0.86,
         );
       }
     }
@@ -3651,7 +3943,7 @@ export class WebGL2Renderer implements IRenderer {
         // Shift center slightly behind leading tip so sparks streak crisply outward
         const cx = speed > 10 ? x - vx * invSpd * (needleLen * 0.24) : x;
         const cy = speed > 10 ? y - vy * invSpd * (needleLen * 0.24) : y;
-        const hdrBoost = 0.85 + Math.min(1.25, speed * 0.0022) + t * 0.45;
+        const hdrBoost = 0.72 + Math.min(0.55, speed * 0.0014) + t * 0.25;
         this.pushInstance(
           cx,
           cy,
@@ -4380,6 +4672,84 @@ export class WebGL2Renderer implements IRenderer {
       );
     }
 
+    // Bipolar Phase Twin-Arc Ring around Player Craft (POLARITY_SOLAR = Molten Gold / POLARITY_ASTRAL = Ice Cyan)
+    if (playerPolarity === POLARITY_SOLAR || playerPolarity === POLARITY_ASTRAL) {
+      const isSolar = playerPolarity === POLARITY_SOLAR;
+      const polDia = 88;
+      const polSpin = sim.simTime * (isSolar ? 1.35 : -1.35);
+      const pr = isSolar ? 1.0 : 0.16;
+      const pg = isSolar ? 0.68 : 0.88;
+      const pb = isSolar ? 0.16 : 1.0;
+      const sr = isSolar ? 1.0 : 0.22;
+      const sg = isSolar ? 0.26 : 0.48;
+      const sb = isSolar ? 0.14 : 1.0;
+      // Outer crisp dual-arc phase ring
+      this.pushInstance(p.x, p.y, polDia, polDia, polSpin, SHAPE_PROGRESS_ARC, -2, 0.28, pr, pg, pb, 0.82);
+      // Inner subtle complementary sheen arc
+      this.pushInstance(p.x, p.y, polDia * 0.86, polDia * 0.86, -polSpin * 1.2 + Math.PI * 0.5, SHAPE_PROGRESS_ARC, -2, 0.1, sr, sg, sb, 0.48);
+      // Two opposing luminous phase crystal tips on the twin arcs
+      const tipR = polDia * 0.47;
+      for (let k = 0; k < 2; k++) {
+        const ta = polSpin + k * Math.PI;
+        this.pushInstance(
+          p.x + Math.cos(ta) * tipR,
+          p.y + Math.sin(ta) * tipR,
+          12.0,
+          8.5,
+          ta + Math.PI * 0.5,
+          5.0,
+          0,
+          0.3,
+          pr,
+          pg,
+          pb,
+          0.95,
+        );
+      }
+    }
+
+    // Bipolar Phase-Shift Instant Dual-Tone Refractive Ripple Wave (polarityShiftFlashTimer > 0)
+    if (polarityShiftFlashTimer > 0.004) {
+      const prog = Math.max(0, Math.min(1, 1 - polarityShiftFlashTimer / 0.34));
+      const fade = Math.max(0, Math.min(1, polarityShiftFlashTimer * 3.2));
+      const isSolar = playerPolarity === POLARITY_SOLAR;
+      const waveDia = 76 + prog * 176;
+      // Primary refractive wave in NEW polarity color
+      this.pushInstance(
+        p.x,
+        p.y,
+        waveDia,
+        waveDia,
+        sim.simTime * 3.0,
+        3.0,
+        0.072,
+        0.35,
+        isSolar ? 1.0 : 0.18,
+        isSolar ? 0.76 : 0.9,
+        isSolar ? 0.2 : 1.0,
+        fade * 0.92,
+      );
+      // Inner dual-tone opposing-polarity refractive echo ring
+      this.pushInstance(
+        p.x,
+        p.y,
+        waveDia * 0.78,
+        waveDia * 0.78,
+        -sim.simTime * 3.6,
+        3.0,
+        0.048,
+        0.2,
+        isSolar ? 0.22 : 1.0,
+        isSolar ? 0.84 : 0.38,
+        isSolar ? 1.0 : 0.18,
+        fade * 0.72,
+      );
+      // Two sharp opposing phase-shift crescent glints
+      const ca = sim.simTime * 8.0;
+      this.pushInstance(p.x, p.y, waveDia * 0.92, waveDia * 0.92, ca, VFX_SHAPE_CRESCENT, 1.0, fade * 0.4, isSolar ? 1.0 : 0.2, isSolar ? 0.65 : 0.88, isSolar ? 0.18 : 1.0, fade * 0.78);
+      this.pushInstance(p.x, p.y, waveDia * 0.92, waveDia * 0.92, ca + Math.PI, VFX_SHAPE_CRESCENT, 1.0, fade * 0.4, isSolar ? 1.0 : 0.28, isSolar ? 0.28 : 0.52, isSolar ? 0.2 : 1.0, fade * 0.72);
+    }
+
     // Phase Shield Layers Ring & Orbiting Crystalline Ward Pips (phaseShieldLayers > 0)
     if (phaseShieldLayers > 0) {
       const shDia = 98;
@@ -4948,6 +5318,7 @@ export class WebGL2Renderer implements IRenderer {
       const ebSize = enemyBullets.size;
       const ebKind = enemyBullets.kind;
       const ebReflected = enemyBullets.reflected;
+      const ebPolarity = enemyBullets.polarity;
       const ebR = enemyBullets.r;
       const ebG = enemyBullets.g;
       const ebB = enemyBullets.b;
@@ -4958,15 +5329,30 @@ export class WebGL2Renderer implements IRenderer {
         if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
         const isReflected = ebReflected ? ebReflected[i] !== 0 : false;
+        const bPol = !isReflected && ebPolarity ? ebPolarity[i] : POLARITY_NONE;
         const bKind = ebKind ? ebKind[i] : 0;
-        const dia = ebRad ? ebRad[i] * 2.75 : ebSize ? ebSize[i] * 1.45 : 20;
+        const baseDia = ebRad ? ebRad[i] * 2.75 : ebSize ? ebSize[i] * 1.45 : 20;
+        const dia = bPol !== POLARITY_NONE ? baseDia * 1.14 : baseDia;
 
         let r = 1.0;
         let g = 0.24;
         let b = 0.16;
+        let shapeMode = isReflected ? 3.0 : bKind === 1 ? 1.0 : bKind === 2 ? 2.0 : 0.0;
         if (isReflected) {
           r = 0.36;
           g = 0.94;
+          b = 1.0;
+        } else if (bPol === POLARITY_SOLAR) {
+          // POLARITY_SOLAR (Fire Phase): Black razor contour + molten-gold/crimson twin-prism ring!
+          shapeMode = 4.0;
+          r = 1.0;
+          g = 0.56;
+          b = 0.14;
+        } else if (bPol === POLARITY_ASTRAL) {
+          // POLARITY_ASTRAL (Ice Phase): Black razor contour + star-blue/ice-cyan crystal ring!
+          shapeMode = 5.0;
+          r = 0.18;
+          g = 0.84;
           b = 1.0;
         } else if (ebR && ebG && ebB) {
           r = ebR[i];
@@ -4989,9 +5375,13 @@ export class WebGL2Renderer implements IRenderer {
           b = 0.18;
         }
 
-        const shapeMode = isReflected ? 3.0 : bKind === 1 ? 1.0 : bKind === 2 ? 2.0 : 0.0;
         const baseAng = ebAng ? ebAng[i] : 0;
-        const rot = bKind === 2 ? baseAng : baseAng + sim.simTime * 7.5 + i * 1.17;
+        const rot =
+          bPol !== POLARITY_NONE
+            ? baseAng + sim.simTime * (bPol === POLARITY_SOLAR ? 5.2 : -4.4) + i * 0.7
+            : bKind === 2
+              ? baseAng
+              : baseAng + sim.simTime * 7.5 + i * 1.17;
         const alpha = forEmissiveCutout ? 0.96 : 1.0;
         this.pushInstance(x, y, dia, dia, rot, SHAPE_ENEMY_BOLT, shapeMode, (i * 0.37) % 1.0, r, g, b, alpha);
       }
@@ -5090,11 +5480,24 @@ export class WebGL2Renderer implements IRenderer {
             : 1.0;
           const liveW = baseW * (0.92 + 0.14 * Math.sin(sim.simTime * 54.0 + i)) * (0.55 + 0.45 * beamFade);
           // Layer 1: Wide dangerous outer atmospheric energy corridor
-          this.pushInstance(mx, my, dist + 28, liveW * 3.1, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr * 1.15, cg * 1.15, cb * 1.2, 0.58 * beamFade);
+          this.pushInstance(mx, my, dist + 28, liveW * 3.1, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr * 1.05, cg * 1.05, cb * 1.12, 0.56 * beamFade);
           // Layer 2: Intense saturated high-energy plasma column
-          this.pushInstance(mx, my, dist + 18, liveW * 1.68, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr * 1.48, cg * 1.42, cb * 1.45, 0.98 * beamFade);
-          // Layer 3: Blinding white-hot solid incandescent core spine
-          this.pushInstance(mx, my, dist + 8, liveW * 0.62, ang, 2.0, 0, 0, 1.98, 1.94, 1.96, 1.0 * beamFade);
+          this.pushInstance(mx, my, dist + 18, liveW * 1.68, ang, SHAPE_ENEMY_LASER, 2.0, 0, cr * 1.24, cg * 1.2, cb * 1.24, 0.96 * beamFade);
+          // Layer 3: Luminous tinted incandescent core spine (preserves crimson/gold/violet identity!)
+          this.pushInstance(
+            mx,
+            my,
+            dist + 8,
+            liveW * 0.56,
+            ang,
+            2.0,
+            0,
+            0,
+            Math.min(1.38, cr * 0.55 + 0.72),
+            Math.min(1.38, cg * 0.55 + 0.64),
+            Math.min(1.38, cb * 0.55 + 0.68),
+            0.96 * beamFade,
+          );
           // Muzzle discharge starburst + concentric shock ring
           this.pushInstance(x1, y1, liveW * 3.0, liveW * 3.0, sim.simTime * 10 + i, VFX_SHAPE_STARBURST, 1.2, 0.5, cr * 1.4, cg * 1.35, cb * 1.4, 0.96 * beamFade);
           this.pushInstance(x1, y1, liveW * 2.4, liveW * 2.4, 0, 3.0, 0.11, 0, 1.0, 0.92, 0.88, 0.82 * beamFade);
@@ -5139,6 +5542,7 @@ export class WebGL2Renderer implements IRenderer {
       const ebKind = enemyBullets.kind;
       const ebGrazed = enemyBullets.grazed;
       const ebReflected = enemyBullets.reflected;
+      const ebPolarity = enemyBullets.polarity;
       const ebR = enemyBullets.r;
       const ebG = enemyBullets.g;
       const ebB = enemyBullets.b;
@@ -5149,6 +5553,7 @@ export class WebGL2Renderer implements IRenderer {
         if (x < minX || x > maxX || y < minY || y > maxY) continue;
 
         const isReflected = ebReflected ? ebReflected[i] !== 0 : false;
+        const bPol = !isReflected && ebPolarity ? ebPolarity[i] : POLARITY_NONE;
         const isGrazed = ebGrazed ? ebGrazed[i] !== 0 : false;
         const dia = ebRad ? ebRad[i] * 2.55 : ebSize ? ebSize[i] * 1.35 : 18;
         const bKind = ebKind ? ebKind[i] : 0;
@@ -5158,6 +5563,14 @@ export class WebGL2Renderer implements IRenderer {
         if (isReflected) {
           r = 0.36;
           g = 0.94;
+          b = 1.0;
+        } else if (bPol === POLARITY_SOLAR) {
+          r = 1.0;
+          g = 0.62;
+          b = 0.14;
+        } else if (bPol === POLARITY_ASTRAL) {
+          r = 0.18;
+          g = 0.84;
           b = 1.0;
         } else if (ebR && ebG && ebB) {
           r = ebR[i];
@@ -5203,8 +5616,13 @@ export class WebGL2Renderer implements IRenderer {
           }
         }
 
-        // Restrained outer glow so dark bullet contour in Pass 4 stays razor sharp
+        // Restrained outer glow + crisp polarity halo ring so dark bullet contour in Pass 4 stays razor sharp
         this.pushInstance(x, y, dia * 1.72, dia * 1.72, 0, 6.0, 0, 0, r, g * 0.85, b, isGrazed ? 0.46 : 0.3);
+        if (bPol === POLARITY_SOLAR) {
+          this.pushInstance(x, y, dia * 1.48, dia * 1.48, sim.simTime * 4.2 + i, 3.0, 0.08, 0, 1.0, 0.72, 0.16, 0.68);
+        } else if (bPol === POLARITY_ASTRAL) {
+          this.pushInstance(x, y, dia * 1.5, dia * 1.5, -sim.simTime * 3.8 + i, VFX_SHAPE_HEX_RING, 0.14, 0, 0.18, 0.88, 1.0, 0.66);
+        }
       }
     }
 

@@ -36,6 +36,12 @@ export type EnemyBulletHitCallback = (
   kind: number,
 ) => void;
 
+export type EnemyBulletAbsorbCallback = (
+  x: number,
+  y: number,
+  polarity: number,
+) => void;
+
 /**
  * Pure zero-GC helper: squared Euclidean distance from point `(px, py)` to segment `(x1, y1)-(x2, y2)`.
  */
@@ -304,6 +310,7 @@ export class EnemyBulletPool {
   readonly kind = new Uint8Array(MAX_ENEMY_BULLETS);
   readonly grazed = new Uint8Array(MAX_ENEMY_BULLETS); // 0=not grazed, 1=already grazed
   readonly reflected = new Uint8Array(MAX_ENEMY_BULLETS); // 0=hostile, 1=reflected/chrono-reversed
+  readonly polarity = new Uint8Array(MAX_ENEMY_BULLETS); // 0=none, 1=solar, 2=astral
 
   /** World coordinates of the most recently grazed bullet (valid when `checkGraze` returns > 0). */
   lastGrazeX = 0;
@@ -313,6 +320,7 @@ export class EnemyBulletPool {
     this.count = 0;
     this.grazed.fill(0);
     this.reflected.fill(0);
+    this.polarity.fill(0);
     this.lastGrazeX = 0;
     this.lastGrazeY = 0;
   }
@@ -326,6 +334,7 @@ export class EnemyBulletPool {
     damage: number,
     life: number,
     kind: number,
+    polarity = 0,
   ): number {
     let i: number;
     if (this.count < MAX_ENEMY_BULLETS) {
@@ -356,14 +365,16 @@ export class EnemyBulletPool {
     this.kind[i] = kind;
     this.grazed[i] = 0;
     this.reflected[i] = 0;
+    this.polarity[i] = polarity;
     return i;
   }
 
   /**
-   * Advances all active enemy projectiles, culls expired/out-of-arena shots, and tests
+   * Advances all active enemy projectiles, culls expired/out-of-arena shots, absorbs
+   * matching-polarity projectiles entering `playerRadius + bulletRadius + 16`, and tests
    * circle collision against the player. Once a hit connects in a tick, `invuln` flips true
    * locally so overlapping projectiles in the same frame cannot stack unfair multi-hits.
-   * Projectiles marked `reflected[i] !== 0` bypass player collision.
+   * Projectiles marked `reflected[i] !== 0` bypass player collision and absorption.
    *
    * @returns Number of projectiles that hit the player during this step.
    */
@@ -375,6 +386,8 @@ export class EnemyBulletPool {
     playerInvuln: boolean,
     arenaRadius: number,
     onPlayerHit: EnemyBulletHitCallback,
+    playerPolarity = 0,
+    onPolarityAbsorb?: EnemyBulletAbsorbCallback,
   ): number {
     let hits = 0;
     let invuln = playerInvuln;
@@ -403,10 +416,25 @@ export class EnemyBulletPool {
         continue;
       }
 
-      const hitR = this.radius[i] + playerRadius * 0.86;
+      const br = this.radius[i];
       const dx = nx - playerX;
       const dy = ny - playerY;
-      if (dx * dx + dy * dy <= hitR * hitR) {
+      const distSq = dx * dx + dy * dy;
+
+      const pol = this.polarity[i];
+      if (pol !== 0 && pol === playerPolarity) {
+        const absorbR = playerRadius + br + 16;
+        if (distSq <= absorbR * absorbR) {
+          this.swapRemove(i);
+          if (onPolarityAbsorb) {
+            onPolarityAbsorb(nx, ny, pol);
+          }
+        }
+        continue;
+      }
+
+      const hitR = br + playerRadius * 0.86;
+      if (distSq <= hitR * hitR) {
         if (!invuln) {
           const dmg = this.damage[i];
           const kind = this.kind[i];
@@ -459,6 +487,41 @@ export class EnemyBulletPool {
   }
 
   /**
+   * Zero-GC Phase Shift Snap helper: absorbs all non-reflected enemy projectiles matching
+   * `playerPolarity` within `radius` around `(px, py)` and invokes `onAbsorb(bx, by, pol)`.
+   *
+   * @returns Total number of absorbed projectiles.
+   */
+  absorbMatchingBulletsInRadius(
+    px: number,
+    py: number,
+    radius: number,
+    playerPolarity: number,
+    onAbsorb?: EnemyBulletAbsorbCallback,
+  ): number {
+    if (playerPolarity === 0 || radius <= 0) return 0;
+    let absorbed = 0;
+    for (let i = this.count - 1; i >= 0; i--) {
+      if (this.reflected[i] !== 0) continue;
+      const pol = this.polarity[i];
+      if (pol !== playerPolarity) continue;
+      const bx = this.x[i];
+      const by = this.y[i];
+      const dx = bx - px;
+      const dy = by - py;
+      const reach = radius + this.radius[i];
+      if (dx * dx + dy * dy <= reach * reach) {
+        this.swapRemove(i);
+        absorbed++;
+        if (onAbsorb) {
+          onAbsorb(bx, by, pol);
+        }
+      }
+    }
+    return absorbed;
+  }
+
+  /**
    * Clears enemy projectiles within a circular blast (e.g. Prism Dash shockwave or Boss defeat).
    * Returns number of cleared projectiles.
    */
@@ -491,6 +554,7 @@ export class EnemyBulletPool {
     this.kind[i] = this.kind[last];
     this.grazed[i] = this.grazed[last];
     this.reflected[i] = this.reflected[last];
+    this.polarity[i] = this.polarity[last];
   }
 }
 

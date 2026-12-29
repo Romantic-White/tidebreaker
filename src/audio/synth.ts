@@ -8,7 +8,7 @@ type ZzfxParams = readonly (number | undefined)[];
 type VoicePriority = 0 | 1 | 2; // 0 = P0 critical (never dropped), 1 = normal, 2 = high-frequency spam
 
 /**
- * 45 pre-baked procedural sci-fi arcade SFX powered by official `zzfx` (`ZZFX.buildSamples`)
+ * 52 pre-baked procedural sci-fi arcade SFX powered by official `zzfx` (`ZZFX.buildSamples`)
  * paired with the adaptive procedural BGM engine (`AdaptiveBgmEngine`).
  *
  * Mixing graph:
@@ -65,6 +65,14 @@ const SFX_IDS = [
   'shopBuy',
   'rerollClick',
   'achievementUnlock',
+  // Polarity, Evolution & Sector Systems (7)
+  'polarityShift',
+  'polarityAbsorb',
+  'counterLance',
+  'evolutionUnlock',
+  'contractComplete',
+  'encounterChoice',
+  'sectorWarp',
 ] as const;
 
 export type SfxId = (typeof SFX_IDS)[number];
@@ -401,6 +409,64 @@ const SFX_RECIPES: Record<SfxId, SfxRecipe> = {
     gain: 0.44,
     cooldown: 0.25,
     pitchVar: 0.01,
+    priority: 0,
+  },
+
+  // ---- Polarity, Evolution & Sector Systems ----
+  polarityShift: {
+    // Baked at D5 (587.33Hz) symmetric triangle with metallic shimmer for Solar/Astral phase voicings
+    params: [0.86, 0, 587.33, 0.003, 0.026, 0.135, 1, 1.35, 0, 0, 0, 0, 0, 0.04, 16, 0, 0.022, 0.78, 0.016],
+    gain: 0.38,
+    cooldown: 0.07,
+    pitchVar: 0.025,
+    priority: 0,
+  },
+  polarityAbsorb: {
+    // Baked at D4 (293.66Hz) with crisp suction glide + octave chime jump for D minor pentatonic climb
+    params: [0.84, 0, 293.66, 0.002, 0.02, 0.095, 0, 1.28, 4.5, 0, 293.66, 0.018, 0, 0.03, 0, 0, 0.018, 0.78, 0.012],
+    gain: 0.34,
+    cooldown: 0.032,
+    pitchVar: 0.02,
+    priority: 1,
+  },
+  counterLance: {
+    // High-velocity homing laser lance shriek: ignition spike + curved plasma sweep
+    params: [0.88, 0, 1174.66, 0.002, 0.032, 0.125, 2, 1.4, -13, 28, 350, 0.012, 0, 0.14, 24, 0, 0.022, 0.8, 0.016],
+    gain: 0.36,
+    cooldown: 0.055,
+    pitchVar: 0.05,
+    priority: 1,
+  },
+  evolutionUnlock: {
+    // Pure zero-slide D4 (293.66Hz) brassy-metallic forge resonance for stacked heroic chord
+    params: [0.98, 0, 293.66, 0.01, 0.16, 0.46, 1, 1.55, 0, 0, 0, 0, 0, 0.06, 4, 0, 0.06, 0.86, 0.045],
+    gain: 0.46,
+    cooldown: 0.3,
+    pitchVar: 0.01,
+    priority: 0,
+  },
+  contractComplete: {
+    // Crisp zero-slide D5 (587.33Hz) tactical confirmation chime for 3-note ascending fanfare
+    params: [0.88, 0, 587.33, 0.004, 0.045, 0.19, 1, 1.15, 0, 0, 0, 0, 0, 0.02, 0, 0, 0.032, 0.82, 0.02],
+    gain: 0.42,
+    cooldown: 0.2,
+    pitchVar: 0.015,
+    priority: 0,
+  },
+  encounterChoice: {
+    // Deep-space black-box console lock-in: A4 -> D5 telemetry confirmation blip
+    params: [0.84, 0, 440, 0.003, 0.032, 0.13, 0, 1.35, 0, 0, 147.33, 0.032, 0, 0.03, 0, 0, 0.028, 0.8, 0.015],
+    gain: 0.38,
+    cooldown: 0.1,
+    pitchVar: 0.015,
+    priority: 0,
+  },
+  sectorWarp: {
+    // Low-end D2 (73.42Hz) warp-drive propulsion sweep sculpted by warm 1100Hz low-pass filter
+    params: [1.0, 0, 73.42, 0.05, 0.24, 0.36, 2, 1.65, 0.6, 1.2, 0, 0, 0, 0.22, 11, 0, 0.06, 0.88, 0.04, 0, -550],
+    gain: 0.54,
+    cooldown: 0.4,
+    pitchVar: 0.02,
     priority: 0,
   },
 };
@@ -756,22 +822,22 @@ export class SoundSynth {
       delaySec?: number;
       ignoreCooldown?: boolean;
     },
-  ): void {
+  ): boolean {
     const ctx = this.ready();
-    if (!ctx || !this.sfxToneFilter || this.sfxVolume <= 0) return;
+    if (!ctx || !this.sfxToneFilter || this.sfxVolume <= 0) return false;
 
     const recipe = SFX_RECIPES[id];
     // Priority voice gate: P0 critical events always pass; lower priorities respect soft caps
-    if (recipe.priority === 2 && this.activeVoices >= SOFT_VOICE_LIMIT_LOW) return;
-    if (recipe.priority === 1 && this.activeVoices >= SOFT_VOICE_LIMIT_NORMAL) return;
+    if (recipe.priority === 2 && this.activeVoices >= SOFT_VOICE_LIMIT_LOW) return false;
+    if (recipe.priority === 1 && this.activeVoices >= SOFT_VOICE_LIMIT_NORMAL) return false;
 
     const buf = this.buffers.get(id);
-    if (!buf) return;
+    if (!buf) return false;
 
     const now = ctx.currentTime;
     if (!opts?.ignoreCooldown) {
       const prev = this.lastPlayed.get(id) ?? -99;
-      if (now - prev < recipe.cooldown) return;
+      if (now - prev < recipe.cooldown) return false;
       this.lastPlayed.set(id, now);
     }
 
@@ -809,6 +875,7 @@ export class SoundSynth {
 
     const startAt = opts?.delaySec ? now + opts.delaySec : now;
     source.start(startAt);
+    return true;
   }
 
   // ==================== Weapons & Combat ====================
@@ -1058,5 +1125,76 @@ export class SoundSynth {
     this.playBuffer('achievementUnlock', { pitch: 1.4983, gainScale: 0.88, delaySec: 0.15, ignoreCooldown: true });
     this.playBuffer('achievementUnlock', { pitch: 2.0, gainScale: 0.95, delaySec: 0.225, ignoreCooldown: true });
     this.playBuffer('critSnap', { pitch: 1.335, gainScale: 0.55, delaySec: 0.24, ignoreCooldown: true });
+  }
+
+  // ==================== Polarity, Evolution & Sector Systems ====================
+
+  playPolarityShift(polarity: 1 | 2): void {
+    if (polarity === 1) {
+      // Solar (阳极·炽光相): warm ascending metallic refraction A4 -> D5 -> A5 + fiery sub ignition
+      if (!this.playBuffer('polarityShift', { pitch: 0.7492, gainScale: 0.96 })) return;
+      this.playBuffer('polarityShift', { pitch: 1.0, gainScale: 0.84, delaySec: 0.028, ignoreCooldown: true });
+      this.playBuffer('polarityShift', { pitch: 1.4983, gainScale: 0.76, delaySec: 0.058, ignoreCooldown: true });
+      this.playSubImpact(124, 54, 0.12, 0.28);
+      return;
+    }
+
+    // Astral (阴极·寒晶相): crisp descending crystal chime C6 -> G5 -> D5 + icy glass overtone & cool sub
+    if (!this.playBuffer('polarityShift', { pitch: 1.7818, gainScale: 0.78 })) return;
+    this.playBuffer('polarityShift', { pitch: 1.3348, gainScale: 0.84, delaySec: 0.032, ignoreCooldown: true });
+    this.playBuffer('polarityShift', { pitch: 1.0, gainScale: 0.94, delaySec: 0.064, ignoreCooldown: true });
+    this.playBuffer('mirrorRefract', { pitch: 0.89, gainScale: 0.42, delaySec: 0.012, ignoreCooldown: true });
+    this.playSubImpact(92, 42, 0.15, 0.24);
+  }
+
+  playPolarityAbsorb(streak: number, worldX?: number): void {
+    const s = Math.max(0, Math.floor(streak));
+    const idx =
+      s < PENTATONIC_RATIOS.length
+        ? s
+        : CHAIN_CLIMAX_MOTIF[(s - PENTATONIC_RATIOS.length) % CHAIN_CLIMAX_MOTIF.length];
+    if (!this.playBuffer('polarityAbsorb', { pitch: PENTATONIC_RATIOS[idx], worldX })) return;
+
+    if (s >= 4 && s % 3 === 0) {
+      this.playSubImpact(96, 48, 0.09, 0.22);
+    }
+  }
+
+  playCounterLance(worldX?: number): void {
+    if (!this.playBuffer('counterLance', { worldX })) return;
+    this.playSubImpact(112, 48, 0.1, 0.24);
+  }
+
+  playEvolutionUnlock(): void {
+    this.triggerBgmDuck(0.32, 0.44);
+    this.playSubImpact(138, 40, 0.38, 0.52);
+    // Epic forged D-major heroic chord bloom (D4 -> A4 -> D5 -> F#5 -> A5) with metallic anvil snap
+    this.playBuffer('evolutionUnlock', { pitch: 1.0, gainScale: 0.96, ignoreCooldown: true });
+    this.playBuffer('evolutionUnlock', { pitch: 1.4983, gainScale: 0.82, delaySec: 0.045, ignoreCooldown: true });
+    this.playBuffer('evolutionUnlock', { pitch: 2.0, gainScale: 0.86, delaySec: 0.09, ignoreCooldown: true });
+    this.playBuffer('evolutionUnlock', { pitch: 2.5198, gainScale: 0.72, delaySec: 0.145, ignoreCooldown: true });
+    this.playBuffer('evolutionUnlock', { pitch: 2.9966, gainScale: 0.64, delaySec: 0.2, ignoreCooldown: true });
+    this.playBuffer('critSnap', { pitch: 1.0, gainScale: 0.78, delaySec: 0.01, ignoreCooldown: true });
+  }
+
+  playContractComplete(): void {
+    // Crisp 3-note ascending confirmation fanfare (D5 -> A5 -> D6)
+    this.playBuffer('contractComplete', { pitch: PENTATONIC_RATIOS[0], gainScale: 0.9, ignoreCooldown: true });
+    this.playBuffer('contractComplete', { pitch: PENTATONIC_RATIOS[3], gainScale: 0.94, delaySec: 0.075, ignoreCooldown: true });
+    this.playBuffer('contractComplete', { pitch: PENTATONIC_RATIOS[5], gainScale: 1.0, delaySec: 0.15, ignoreCooldown: true });
+    this.playSubImpact(108, 48, 0.14, 0.24);
+  }
+
+  playEncounterChoice(): void {
+    this.playBuffer('encounterChoice', { pitch: 1.0, gainScale: 0.95, ignoreCooldown: true });
+    this.playBuffer('encounterChoice', { pitch: 1.3348, gainScale: 0.62, delaySec: 0.072, ignoreCooldown: true });
+    this.playSubImpact(96, 46, 0.11, 0.2);
+  }
+
+  playSectorWarp(): void {
+    this.triggerBgmDuck(0.32, 0.45);
+    this.playBuffer('sectorWarp', { pitch: 1.0, gainScale: 1.0, ignoreCooldown: true });
+    this.playBuffer('sectorWarp', { pitch: 1.4983, gainScale: 0.52, delaySec: 0.09, ignoreCooldown: true });
+    this.playSubImpact(128, 38, 0.42, 0.52);
   }
 }

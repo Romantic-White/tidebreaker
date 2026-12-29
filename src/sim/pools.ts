@@ -41,6 +41,11 @@ export const ELITE_AFFIX_FORTIFIED = 2; // 护盾增厚 (Fortified Shield)
 export const ELITE_AFFIX_SPLITTER = 3; // 分裂核心 (Splitter Core)
 export const ELITE_AFFIX_BOUNTY = 4; // 赏金裂晶 (Bounty Crystal)
 
+// Bipolar phase polarity constants (stored in EnemyPool.polarity & EnemyBulletPool.polarity)
+export const POLARITY_NONE = 0; // 无极性常规单位/弹幕
+export const POLARITY_SOLAR = 1; // 阳极·炽光相：暖金/炽红
+export const POLARITY_ASTRAL = 2; // 阴极·寒晶相：冰青/星蓝
+
 export const BULLET_NEEDLE = 0;
 export const BULLET_PIERCE = 1;
 
@@ -51,11 +56,13 @@ export const WEAPON_CANNON = 2; // 聚能重炮 (Charged Heavy Cannon)
 export const WEAPON_BOOMERANG = 3; // 回旋光轮 (Boomerang Chakram)
 export const WEAPON_BLADE_WAVE = 4; // 刃波 (Crescent Blade Wave)
 export const WEAPON_REFRACT_BEAM = 5; // 折光反弹束 (Refracted Prism Beam)
+export const WEAPON_COUNTER_LANCE = 6; // 双极反击光矛 (Homing Bipolar Counter-Lance)
 
 // BulletPool.flags bitmask
 export const BULLET_FLAG_REFRACTED = 1; // Bit 0: already refracted by a Refract Pillar
 export const BULLET_FLAG_RETURNING = 2; // Bit 1: boomerang returning toward player
 export const BULLET_FLAG_CRIT = 4; // Bit 2: critical-hit projectile
+export const BULLET_FLAG_HOMING = 8; // Bit 3: lightweight auto-homing steering
 
 export const PARTICLE_SHARD = 0;
 export const PARTICLE_SPARK = 1;
@@ -153,12 +160,14 @@ export class EnemyPool {
   readonly isElite = new Uint8Array(MAX_ENEMIES); // 0=normal, 1=elite
   readonly eliteAffix = new Uint8Array(MAX_ENEMIES); // ELITE_AFFIX_* (0..4)
   readonly shieldHp = new Float32Array(MAX_ENEMIES); // active Boss phase shield or elite shield HP
+  readonly polarity = new Uint8Array(MAX_ENEMIES); // POLARITY_* (0=none, 1=solar, 2=astral)
 
   clear(): void {
     this.count = 0;
     this.isElite.fill(0);
     this.eliteAffix.fill(0);
     this.shieldHp.fill(0);
+    this.polarity.fill(POLARITY_NONE);
   }
 
   spawn(
@@ -177,6 +186,7 @@ export class EnemyPool {
     isElite = 0,
     eliteAffix = ELITE_AFFIX_NONE,
     shieldHp = 0,
+    polarity = POLARITY_NONE,
   ): number {
     if (this.count >= MAX_ENEMIES) return -1;
     const i = this.count++;
@@ -235,6 +245,7 @@ export class EnemyPool {
     this.isElite[i] = isElite;
     this.eliteAffix[i] = eliteAffix;
     this.shieldHp[i] = shieldHp;
+    this.polarity[i] = polarity;
     return i;
   }
 
@@ -266,6 +277,7 @@ export class EnemyPool {
     this.isElite[i] = this.isElite[last];
     this.eliteAffix[i] = this.eliteAffix[last];
     this.shieldHp[i] = this.shieldHp[last];
+    this.polarity[i] = this.polarity[last];
   }
 }
 
@@ -285,7 +297,7 @@ export class BulletPool {
   readonly maxLife = new Float32Array(MAX_BULLETS);
   readonly pierceLeft = new Int16Array(MAX_BULLETS);
   readonly kind = new Uint8Array(MAX_BULLETS);
-  readonly weaponKind = new Uint8Array(MAX_BULLETS); // WEAPON_* (0..5)
+  readonly weaponKind = new Uint8Array(MAX_BULLETS); // WEAPON_* (0..6)
   readonly flags = new Uint8Array(MAX_BULLETS); // BULLET_FLAG_* bitmask
   readonly lastHitId = new Int32Array(MAX_BULLETS);
 

@@ -103,6 +103,10 @@
               <span id="hud-kills" class="kills-label">0000</span>
             </div>
             <div class="right-btn-row">
+              <button id="btn-tactical" class="hud-btn tactical-btn" type="button" data-tip="战术总览与实时 DPS 统计 (Tab)">
+                <span class="hud-btn-icon" data-icon-slot="synergy"></span>
+                <span>战术</span><span class="hud-key-hint"> Tab</span>
+              </button>
               <button id="btn-autoaim" class="hud-btn autoaim-btn active" type="button" data-tip="自动瞄准已开启 (R) · 专注走位，战舰自动索敌开火">
                 <span class="hud-btn-icon" data-icon-slot="aim_auto"></span>
                 <span id="btn-autoaim-label">自瞄</span><span class="hud-key-hint"> R</span>
@@ -116,6 +120,26 @@
               <button id="btn-pause" class="hud-btn icon-btn" type="button" aria-label="暂停战斗" data-tip="暂停战斗 (Esc / P)">
                 <span class="hud-btn-icon" data-icon-slot="pause"></span>
               </button>
+            </div>
+            <!-- Sandbox Quick Console Prompt (Shown only in Sandbox Mode) -->
+            <button id="hud-sandbox-pill" class="sandbox-hint-pill hidden" type="button" data-tip="点击或按 Tab 打开演武沙盒控制台，自由测试构筑、奇物与首领">
+              <span class="sandbox-pill-icon" data-icon-slot="forge"></span>
+              <span>按 <kbd>Tab</kbd> 打开演武控制台</span>
+            </button>
+            <!-- Timed Tactical Contract Floating Card -->
+            <div id="hud-contract-card" class="hud-contract-card hidden" role="status" aria-label="限时战术悬赏">
+              <div class="hud-contract-head">
+                <span class="hud-contract-eyebrow">CONTRACT // 限时悬赏</span>
+                <span id="hud-contract-timer" class="hud-contract-timer">18.0s</span>
+              </div>
+              <div class="hud-contract-main">
+                <span id="hud-contract-title" class="hud-contract-title">擦弹宗师</span>
+                <strong id="hud-contract-progress" class="hud-contract-progress">0 / 6</strong>
+              </div>
+              <div class="hud-contract-track">
+                <div id="hud-contract-fill" class="hud-contract-fill"></div>
+              </div>
+              <div id="hud-contract-reward" class="hud-contract-reward">+55 碎屑 / +18 潮晶</div>
             </div>
           </div>
 
@@ -224,7 +248,7 @@
                 </div>
               </div>
 
-              <!-- Right Wing: Overdrive Energy Gauge -->
+              <!-- Right Wing: Overdrive Energy Gauge + Bipolar Phase Shift Slot (Q) -->
               <div class="wing-command-group wing-right">
                 <div class="wing-command od-command">
                   <div class="wing-header">
@@ -235,20 +259,40 @@
                     <div id="hud-od-fill" class="bar-fill od-fill"></div>
                   </div>
                 </div>
+                <button
+                  id="hud-polarity-slot"
+                  class="wing-command polarity-command polarity-anode"
+                  type="button"
+                  data-tip="双极相位槽 (Q / 鼠标中键 / 点击切换) · 同色极性弹幕直接吸收并反击光矛"
+                >
+                  <div class="wing-header">
+                    <span class="polarity-title-wrap">
+                      <span id="hud-polarity-pip" class="polarity-pip" aria-hidden="true"></span>
+                      <span id="hud-polarity-label" class="polarity-label">阳极·炽光</span>
+                    </span>
+                    <span class="wing-key">Q</span>
+                  </div>
+                  <div class="polarity-sub-row">
+                    <span id="hud-polarity-absorb" class="polarity-absorb">吸收 0</span>
+                    <div class="bar-track polarity-track">
+                      <div id="hud-polarity-fill" class="bar-fill polarity-fill"></div>
+                    </div>
+                  </div>
+                </button>
               </div>
             </div>
 
             <!-- Ultra-Slim Combat Telemetry Readout -->
             <div id="hud-stats-strip" class="stats-telemetry-strip" aria-label="实时战斗属性">
-              <span class="stat-chip"><span class="stat-k">ATK</span><strong id="hud-stat-dmg">23</strong></span>
+              <span class="stat-chip stat-atk"><span class="stat-k">ATK</span><strong id="hud-stat-dmg">23</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">ROF</span><strong id="hud-stat-rate">4.8/s</strong></span>
+              <span class="stat-chip stat-rof"><span class="stat-k">ROF</span><strong id="hud-stat-rate">4.8/s</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">CRIT</span><strong id="hud-stat-crit">5%</strong></span>
+              <span class="stat-chip stat-crit"><span class="stat-k">CRIT</span><strong id="hud-stat-crit">5%</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">SPD</span><strong id="hud-stat-speed">305</strong></span>
+              <span class="stat-chip stat-spd"><span class="stat-k">SPD</span><strong id="hud-stat-speed">305</strong></span>
               <span class="stat-sep"></span>
-              <span class="stat-chip"><span class="stat-k">CHAIN</span><strong id="hud-stat-chain">x1</strong></span>
+              <span class="stat-chip stat-chain"><span class="stat-k">CHAIN</span><strong id="hud-stat-chain">x1</strong></span>
             </div>
           </div>
         </div>
@@ -261,6 +305,11 @@
             </div>
           </div>
           <div id="mobile-action-pad" class="touch-actions">
+            <button id="touch-polarity" class="touch-btn touch-btn-polarity polarity-anode" type="button" aria-label="双极切相">
+              <span id="touch-polarity-cd-mask" class="touch-cd-mask" aria-hidden="true"></span>
+              <span id="touch-polarity-title" class="touch-btn-title">阳相</span>
+              <span id="touch-polarity-sub" class="touch-btn-sub">吸 0</span>
+            </button>
             <button id="touch-pulse" class="touch-btn touch-btn-pulse ready" type="button" aria-label="战术脉冲">
               <span id="touch-pulse-cd-mask" class="touch-cd-mask" aria-hidden="true"></span>
               <span class="touch-btn-title">脉冲</span>
@@ -317,7 +366,10 @@
             <div class="loadout-plate-info">
               <div class="loadout-plate-head">
                 <strong id="title-hull-name" class="loadout-plate-hull">PRISM-01 棱镜标配</strong>
-                <span id="title-challenge-tag" class="loadout-plate-mult">×1.00</span>
+                <div class="loadout-plate-badges">
+                  <span id="title-hull-mastery" class="loadout-plate-mastery">Lv.1</span>
+                  <span id="title-challenge-tag" class="loadout-plate-mult">×1.00</span>
+                </div>
               </div>
               <div class="loadout-plate-meta">
                 <span id="title-weapon-mod">主炮：标准校准</span>
@@ -328,7 +380,7 @@
             <span class="loadout-plate-arrow" aria-hidden="true">▸</span>
           </button>
 
-          <!-- 4-Mode Chamfered Segmented Switcher -->
+          <!-- 5-Mode Chamfered Segmented Switcher -->
           <section class="mode-section" aria-label="出击模式选择">
             <div id="title-mode-switcher" class="mode-switcher" role="tablist" aria-label="玩法模式">
               <button class="mode-seg-btn active" type="button" role="tab" data-mode="campaign" aria-selected="true">
@@ -346,6 +398,10 @@
               <button class="mode-seg-btn" type="button" role="tab" data-mode="daily" aria-selected="false">
                 <span class="mode-seg-icon" data-icon-slot="mode_daily"></span>
                 <span class="mode-seg-name">每日协议</span>
+              </button>
+              <button class="mode-seg-btn" type="button" role="tab" data-mode="sandbox" aria-selected="false">
+                <span class="mode-seg-icon" data-icon-slot="forge"></span>
+                <span class="mode-seg-name">演武沙盒</span>
               </button>
             </div>
             <div id="title-mode-brief" class="mode-brief">
@@ -408,9 +464,11 @@
           <!-- Ultra-Minimal 1-Line Key Hint (Hidden on Touch/Mobile) -->
           <div class="controls-legend">
             <span><kbd>WASD</kbd> 移动</span>
+            <span><kbd>Q</kbd>/<kbd>中键</kbd> 切相</span>
             <span><kbd>E</kbd>/<kbd>左键</kbd> 脉冲</span>
             <span><kbd>SPACE</kbd> 冲刺</span>
             <span><kbd>T</kbd> 过载</span>
+            <span><kbd>Tab</kbd> 战术屏</span>
             <span><kbd>R</kbd> 自瞄</span>
             <span><kbd>F</kbd> 主题</span>
           </div>
@@ -544,12 +602,24 @@
       <div id="overlay-end" class="overlay overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="end-title">
         <div class="modal-panel end-panel">
           <div id="end-eyebrow" class="modal-eyebrow">SORTIE DEBRIEF // 航行结算</div>
-          <h2 id="end-title" class="modal-title">本局结束</h2>
+          <div class="end-title-row">
+            <h2 id="end-title" class="modal-title">本局结束</h2>
+            <div id="end-run-title-badge" class="end-run-title-badge hidden" data-tier="standard">
+              <span id="end-run-title-glyph" class="end-run-title-glyph">◈</span>
+              <div class="end-run-title-copy">
+                <div class="end-run-title-main">
+                  <strong id="end-run-title-name">初棱破浪先锋</strong>
+                  <span id="end-run-title-en" class="end-run-title-en">PRISM VANGUARD</span>
+                </div>
+                <span id="end-run-title-sub" class="end-run-title-sub"></span>
+              </div>
+            </div>
+          </div>
           <p id="end-desc" class="end-desc"></p>
 
           <div id="end-shards-banner" class="end-shards-banner">
             <div class="end-shards-main">
-              <span class="end-shards-label">本局收获潮晶</span>
+              <span id="end-shards-label" class="end-shards-label">本局收获潮晶</span>
               <strong id="end-shards-earned" class="end-shards-value">+0</strong>
             </div>
             <div class="end-shards-wallet">
@@ -558,6 +628,32 @@
           </div>
 
           <div id="end-stats" class="end-stats-grid"></div>
+
+          <!-- Post-Run Top 5 DPS Breakdown + Hull Mastery Growth -->
+          <div id="end-insights-grid" class="end-insights-grid">
+            <section id="end-dps-section" class="end-insight-card hidden" aria-label="本局 Top 5 伤害构成">
+              <div class="end-insight-head">
+                <span class="end-insight-title">TOP 5 伤害输出构成</span>
+                <span id="end-dps-total" class="end-insight-meta">TOTAL 0</span>
+              </div>
+              <div id="end-dps-list" class="end-dps-list"></div>
+            </section>
+
+            <section id="end-mastery-section" class="end-insight-card hidden" aria-label="战舰专精成长">
+              <div class="end-insight-head">
+                <span id="end-mastery-hull" class="end-insight-title">战舰专精成长</span>
+                <span id="end-mastery-xp-gain" class="end-mastery-xp-gain">+0 XP</span>
+              </div>
+              <div class="end-mastery-level-row">
+                <strong id="end-mastery-level" class="end-mastery-level">MASTERY Lv.1 / 10</strong>
+                <span id="end-mastery-levelup" class="end-mastery-levelup hidden">LEVEL UP!</span>
+              </div>
+              <div class="end-mastery-track">
+                <div id="end-mastery-fill" class="end-mastery-fill"></div>
+              </div>
+              <div id="end-mastery-note" class="end-mastery-note"></div>
+            </section>
+          </div>
 
           <div class="end-actions">
             <button id="btn-endless" class="primary-btn hidden" type="button">继续无尽深潜</button>

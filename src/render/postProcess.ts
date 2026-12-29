@@ -10,11 +10,12 @@ import { resolveElementalRippleColor } from './vfxRendererExt.ts';
 /**
  * AAA Multi-Pass WebGL2 HDR Optical Post-Processing Pipeline for 《棱镜狂潮 · Prism Surge》:
  * - RGBA16F HDR floating-point offscreen FBOs (with seamless RGBA8 fallback)
- * - 4-level Dual-Kawase Bloom pyramid (1/2, 1/4, 1/8, 1/16): razor tight halo + silky wide prismatic glow
- * - 2-pass Anamorphic Horizontal Prism Flare Streaks extracted from HDR > 1.35 luminance highlights
+ * - 4-level Dual-Kawase Bloom pyramid (1/2, 1/4, 1/8, 1/16) with Chroma-Preserving bright-pass
+ * - 2-pass Anamorphic Horizontal Prism Flare Streaks with spectral tinting
  * - 10-slot Expanding Screen-Space Space-Time Ripple Ring Buffer with sinusoidal gravitational lensing
- *   + Snell-refraction iridescent prismatic caustic crests (threat-clarity capped so bullets stay razor-sharp!)
- * - Dynamic Impulse Spectral Chromatic Dispersion + ACES Filmic Tone Mapping
+ *   + RGB Chromatic Prism Fringe (三棱镜微色散边缘) blended with each skill's authentic elemental hue
+ * - Chroma-Preserving Soft-Knee Highlight Compression + Hue-Locked Filmic Tone Mapping:
+ *   stacking 8+ overlapping skills stays jewel-rich & distinct instead of blowing out to flat white!
  * - Real-time VisualSettings controls (vfxBrightness, vfxOpacity, rippleStrength, lightWaveStrength, threatClarity)
  */
 
@@ -53,7 +54,7 @@ void main() {
 }
 `;
 
-// Soft-knee HDR bright-pass extraction
+// Soft-knee Chroma-Preserving HDR bright-pass extraction
 const BRIGHT_FRAG = `#version 300 es
 precision highp float;
 
@@ -73,16 +74,26 @@ vec3 safeRgb(vec3 c) {
   );
 }
 
-// Fast Interleaved Gradient Noise to eliminate 8-bit dark-space banding
-float ignDither(vec2 fragCoord) {
-  vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
-  return fract(magic.z * fract(dot(fragCoord, magic.xy))) - 0.5;
+// Preserves r:g:b hue ratio under extreme additive overlap instead of clipping dominant channel to white
+vec3 compressBloomSeed(vec3 c) {
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak <= 1.15) return c;
+  float over = peak - 1.15;
+  float compressed = 1.15 + over / (1.0 + over * 0.62);
+  return c * (compressed / peak);
+}
+
+vec3 liftChroma(vec3 c, float amount) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return max(vec3(0.0), mix(vec3(luma), c, amount));
 }
 
 void main() {
   vec3 sceneCol = safeRgb(texture(u_scene, v_uv).rgb);
   vec3 emisCol = safeRgb(texture(u_emissive, v_uv).rgb);
-  vec3 combined = sceneCol * 0.52 + emisCol * 1.15;
+  // Compress stacked emissive first so multi-skill overlaps keep crisp elemental hues inside bloom!
+  vec3 emisCapped = compressBloomSeed(emisCol * 1.12);
+  vec3 combined = sceneCol * 0.42 + emisCapped;
 
   float lum = max(combined.r, max(combined.g, combined.b));
   float soft = lum - u_threshold + u_knee;
@@ -90,7 +101,8 @@ void main() {
   soft = (soft * soft) / max(4.0 * u_knee, 0.0001);
   float contrib = max(soft, lum - u_threshold) / max(lum, 0.0001);
 
-  vec3 bloomSeed = min(combined * clamp(contrib, 0.0, 1.35), vec3(6.0));
+  vec3 bloomSeed = compressBloomSeed(combined * clamp(contrib, 0.0, 1.28));
+  bloomSeed = liftChroma(bloomSeed, 1.14);
   fragColor = vec4(bloomSeed, 1.0);
 }
 `;
@@ -207,10 +219,10 @@ void main() {
 `;
 
 // Final Screen Composite:
-// - Up to 10 expanding Space-Time Ripples (sinusoidal lensing + Snell-refraction prismatic caustic crest)
-// - Threat-clarity capped scene distortion (<= 0.006, further attenuated when threatClarity=true)
-// - Dynamic impulse spectral dispersion on emissive & bloom
-// - 4-level bloom + Anamorphic flares + ACES Filmic Tone Mapping
+// - Up to 10 expanding Space-Time Ripples (sinusoidal lensing + RGB Chromatic Prism Fringe)
+// - Chroma-Preserving Soft-Knee Highlight Compression on stacked emissives (NO white washout!)
+// - Jewel-Neon Vibrance Boost on 4-level Dual-Kawase Bloom & Anamorphic Flares
+// - Hue-Locked Filmic Tone Mapping (retains rich elemental color separation even at max burst!)
 const POST_FRAG = `#version 300 es
 precision highp float;
 
@@ -237,13 +249,53 @@ uniform int u_rippleCount;
 uniform vec4 u_ripplesA[10]; // uvX, uvY, radiusUv, thicknessUv
 uniform vec4 u_ripplesB[10]; // r, g, b, strengthFade
 
-vec3 acesFilm(vec3 x) {
+float acesScalar(float x) {
   const float a = 2.51;
   const float b = 0.03;
   const float c = 2.43;
   const float d = 0.59;
   const float e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 acesPerChannel(vec3 x) {
+  return vec3(acesScalar(x.r), acesScalar(x.g), acesScalar(x.b));
+}
+
+// Adaptive vibrance boost: deepens translucent colored neon without clipping already-saturated edges
+vec3 boostVibrance(vec3 c, float amount) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float maxC = max(c.r, max(c.g, c.b));
+  float minC = min(c.r, min(c.g, c.b));
+  float sat = (maxC - minC) / max(maxC, 0.0001);
+  float factor = 1.0 + (amount - 1.0) * (1.0 - sat * 0.32);
+  return max(vec3(0.0), mix(vec3(luma), c, factor));
+}
+
+// Max-Channel Soft-Knee Compression: strictly preserves r:g:b hue proportions when 8+ skills stack!
+// Mixes only 15%~20% luminous highlight lift at genuine focal peaks (never bleaches to flat dead white!)
+vec3 compressMaxChannel(vec3 c, float knee, float slope, float maxHighlightMix) {
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak <= knee) return c;
+  float over = peak - knee;
+  float compressedPeak = knee + over / (1.0 + over * slope);
+  vec3 hueLocked = c * (compressedPeak / peak);
+  // Subtle pearlescent tinted highlight only at ultra-concentrated impact cores
+  float highlightAmt = smoothstep(knee * 1.45, knee * 4.4, peak) * maxHighlightMix;
+  vec3 pastelLift = mix(hueLocked, vec3(compressedPeak * 0.98), highlightAmt);
+  return pastelLift;
+}
+
+// Chroma-Preserving Filmic Tonemap: ACES tonal contrast curve applied to scalar peak to lock hue!
+vec3 chromaPreservingFilmic(vec3 x) {
+  float peak = max(x.r, max(x.g, x.b));
+  if (peak <= 0.0001) return vec3(0.0);
+  float mappedPeak = acesScalar(peak);
+  vec3 hueLocked = x * (mappedPeak / peak);
+  // Keep gentle micro-shoulder sheen (<= 18% blend) only on ultra-high peaks so colors stay jewel-pure
+  float shoulder = smoothstep(1.25, 3.8, peak) * 0.18;
+  vec3 perChan = acesPerChannel(x);
+  return clamp(mix(hueLocked, perChan, shoulder), 0.0, 1.0);
 }
 
 vec3 safeRgb(vec3 c) {
@@ -261,14 +313,14 @@ float ignDither(vec2 fragCoord) {
 }
 
 void main() {
-  // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + Per-Element 2-Tone Fresnel Crest)
+  // 1. Expanding Screen-Space Space-Time Ripples (Sinusoidal Lensing + RGB Chromatic Prism Fringe)
   vec2 glowWarp = vec2(0.0);
   vec2 sceneWarp = vec2(0.0);
   vec3 rippleCaustic = vec3(0.0);
   float rippleDispersion = 0.0;
 
   if (u_rippleCount > 0 && u_rippleScale > 0.001) {
-    float sceneFactor = u_threatClarity > 0.5 ? 0.0022 : 0.0052;
+    float sceneFactor = u_threatClarity > 0.5 ? 0.0028 : 0.0052;
     for (int i = 0; i < 10; i++) {
       if (i >= u_rippleCount) break;
       vec4 ra = u_ripplesA[i];
@@ -279,7 +331,7 @@ void main() {
       float r = ra.z;
       float thick = max(ra.w, 0.014);
       float diff = dist - r;
-      if (abs(diff) > thick * 2.8) continue;
+      if (abs(diff) > thick * 2.9) continue;
 
       float normD = diff / thick;
       float band = exp(-(normD * normD));
@@ -287,39 +339,42 @@ void main() {
 
       vec2 dir = dist > 0.0005 ? (delta / dist) : vec2(0.0);
       vec2 uvDir = vec2(dir.x / max(u_aspect, 0.5), dir.y);
-      glowWarp += uvDir * wave * 0.022;
+      glowWarp += uvDir * wave * 0.024;
       sceneWarp += uvDir * wave * sceneFactor;
-      rippleDispersion += abs(wave) * 0.0042;
+      rippleDispersion += abs(wave) * 0.0052;
 
-      // Per-Element 2-Tone Optical Fresnel Wavefront + White-Hot Core (each ripple shows its skill's true RGB tint!)
-      float oX = (diff - thick * 0.16) / (thick * 0.22);
-      float cX = diff / (thick * 0.16);
-      float iX = (diff + thick * 0.18) / (thick * 0.22);
-      float eX = (diff + thick * 0.58) / (thick * 0.18);
-      float outerEdge = exp(-(oX * oX));
-      float coreCrest = exp(-(cX * cX));
-      float innerEdge = exp(-(iX * iX));
-      float echoCrest = exp(-(eX * eX)) * 0.48;
+      // Chromatic Prism Fringe: slight radial RGB dispersion across wavefront crest + authentic elemental tint!
+      float invW = 1.0 / (thick * 0.21);
+      float dR = (diff - thick * 0.16) * invW;
+      float dG = diff * (invW * 1.15);
+      float dB = (diff + thick * 0.16) * invW;
+      float dE = (diff + thick * 0.54) / (thick * 0.18);
+      float rBand = exp(-(dR * dR));
+      float gBand = exp(-(dG * dG));
+      float bBand = exp(-(dB * dB));
+      float echoBand = exp(-(dE * dE)) * 0.52;
       float ringAng = atan(delta.y, delta.x);
-      float glint = pow(max(0.0001, 0.5 + 0.5 * cos(ringAng * 8.0)), 6.0) * coreCrest * 0.65;
+      float facetGlint = pow(max(0.0001, 0.5 + 0.5 * cos(ringAng * 12.0)), 6.0) * gBand * 0.58;
 
       vec3 primaryCol = rb.rgb;
-      vec3 secondaryCol = mix(primaryCol, mix(u_waveColB, vec3(1.0, 0.99, 0.96), 0.72), 0.48);
-      vec3 duotoneCrest = primaryCol * (outerEdge * 1.18 + echoCrest)
-                        + secondaryCol * (innerEdge * 0.92)
-                        + mix(u_waveColC, vec3(1.0, 0.99, 0.96), 0.78) * (coreCrest * 0.85 + glint);
-      rippleCaustic += duotoneCrest * strengthFade * u_causticGain;
+      vec3 prismFringe = vec3(rBand * 1.12, gBand * 0.96, bBand * 1.18);
+      vec3 prismTint = mix(primaryCol * (rBand * 0.5 + gBand * 0.75 + bBand * 0.5), prismFringe * mix(vec3(0.95), primaryCol, 0.45), 0.52);
+      vec3 tintedCore = mix(primaryCol, vec3(1.0, 0.96, 0.88), 0.36);
+      vec3 crest = prismTint * 1.18
+                 + primaryCol * (echoBand * 0.95)
+                 + tintedCore * (gBand * 0.42 + facetGlint * 0.72);
+      rippleCaustic += crest * strengthFade * u_causticGain;
     }
 
-    // Hard-cap scene warp <= 0.006 so enemy projectiles and hulls never jitter!
+    // Cap scene warp cleanly so enemy projectiles & ship hull stay razor-sharp!
     float swLen = length(sceneWarp);
-    float swCap = u_threatClarity > 0.5 ? 0.0032 : 0.006;
+    float swCap = u_threatClarity > 0.5 ? 0.0038 : 0.0062;
     if (swLen > swCap) {
       sceneWarp *= (swCap / swLen);
     }
     float gwLen = length(glowWarp);
-    if (gwLen > 0.026) {
-      glowWarp *= (0.026 / gwLen);
+    if (gwLen > 0.028) {
+      glowWarp *= (0.028 / gwLen);
     }
   }
 
@@ -331,7 +386,7 @@ void main() {
   // 2. Dynamic Impulse Spectral Chromatic Dispersion on emissive & bloom only
   vec2 fromCenter = v_uv - vec2(0.5);
   float distC = length(fromCenter);
-  float totalChroma = u_chroma + min(0.005, rippleDispersion);
+  float totalChroma = u_chroma + min(0.0062, rippleDispersion);
   vec2 chromaShift = fromCenter * (totalChroma * (0.45 + 1.15 * distC));
 
   vec3 e;
@@ -343,9 +398,9 @@ void main() {
       safeRgb(texture(u_emissive, clamp(glowUv - chromaShift, vec2(0.001), vec2(0.999))).rgb).b
     );
     b = vec3(
-      safeRgb(texture(u_bloom, clamp(glowUv + chromaShift * 1.4, vec2(0.001), vec2(0.999))).rgb).r,
+      safeRgb(texture(u_bloom, clamp(glowUv + chromaShift * 1.45, vec2(0.001), vec2(0.999))).rgb).r,
       safeRgb(texture(u_bloom, glowUv).rgb).g,
-      safeRgb(texture(u_bloom, clamp(glowUv - chromaShift * 1.4, vec2(0.001), vec2(0.999))).rgb).b
+      safeRgb(texture(u_bloom, clamp(glowUv - chromaShift * 1.45, vec2(0.001), vec2(0.999))).rgb).b
     );
   } else {
     e = safeRgb(texture(u_emissive, glowUv).rgb);
@@ -354,22 +409,23 @@ void main() {
 
   vec3 flare = safeRgb(texture(u_anamorphic, glowUv).rgb);
 
-  // 3. Combine HDR Radiance Layers + In-World Prismatic Ripple Caustic Crest (ZERO screen-edge glow!)
-  vec3 hdr = s + e * u_emissiveGain + b * u_bloomStrength + flare * u_flareStrength + rippleCaustic;
+  // 3. Chroma-Preserving Soft-Knee Compression on Emissive + Jewel-Neon Vibrance on Bloom & Flares
+  vec3 eCompressed = compressMaxChannel(e * u_emissiveGain, 1.15, 0.58, 0.18);
+  vec3 bJewel = compressMaxChannel(boostVibrance(b, 1.24), 1.05, 0.62, 0.14);
+  vec3 flareJewel = compressMaxChannel(boostVibrance(flare, 1.20), 0.96, 0.64, 0.12);
+  vec3 rippleJewel = compressMaxChannel(boostVibrance(rippleCaustic, 1.16), 1.08, 0.58, 0.16);
 
-  // White-hot incandescent shoulder on genuinely over-bright HDR peaks
-  float maxChan = max(hdr.r, max(hdr.g, hdr.b));
-  if (maxChan > 1.42) {
-    float whiteMix = clamp((maxChan - 1.42) * 0.28, 0.0, 0.68);
-    hdr = mix(hdr, vec3(maxChan), whiteMix);
-  }
+  // 4. Combine Radiance Layers & Apply Hue-Locked Filmic Tonemap (NO flat white blowout!)
+  vec3 hdr = s + eCompressed + bJewel * u_bloomStrength + flareJewel * u_flareStrength + rippleJewel;
+  hdr = compressMaxChannel(hdr, 1.38, 0.52, 0.18);
 
   // Subtle optical lens sanctuary vignette (preserves center clarity, deepens corners)
-  float vig = 1.0 - smoothstep(0.46, 0.96, distC) * 0.16;
+  float vig = 1.0 - smoothstep(0.48, 0.98, distC) * 0.15;
   hdr *= vig;
 
-  vec3 mapped = acesFilm(hdr * u_exposure);
-  mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.06);
+  vec3 mapped = chromaPreservingFilmic(hdr * u_exposure);
+  // Subtle jewel-clarity vibrance finish so overlapping hues stay lush & separated
+  mapped = clamp(boostVibrance(mapped, 1.06), 0.0, 1.0);
   // Subtle +/- 0.5 LSB dither removes dark nebula 8-bit color banding cleanly
   mapped = clamp(mapped + ignDither(gl_FragCoord.xy) * (1.0 / 255.0), 0.0, 1.0);
   fragColor = vec4(mapped, 1.0);
@@ -965,21 +1021,22 @@ export class PostProcessPipeline {
       if (this.chromaImpulse < 0.0001) this.chromaImpulse = 0;
     }
 
-    // Real-time VisualSettings optical scaling
+    // Real-time VisualSettings optical scaling:
+    // Restrained default peak brightness + jewel-vibrant chromatic bloom; threatClarity preserves bullets via dark contours instead of strangling VFX beauty!
     const bright = s.vfxBrightness; // 0.30..1.40
     const opac = s.vfxOpacity; // 0.20..1.00
-    const clarityCap = s.threatClarity ? 0.92 : 1.04;
+    const clarityCap = s.threatClarity ? 0.98 : 1.05;
 
-    const baseBloom = this.hdrSupported ? 0.52 : 0.46;
-    const bloomStrength = baseBloom * bright * (0.42 + 0.58 * opac) * clarityCap;
-    const baseFlare = this.hdrSupported ? 0.44 : 0.36;
-    const flareStrength = baseFlare * Math.max(0, bright - 0.18) * opac;
-    const emissiveGain = (0.38 + 0.62 * bright) * (s.threatClarity ? 0.96 : 1.04);
-    const chromaScale = Math.max(0, (bright - 0.3) * 0.92) * (s.threatClarity ? 0.8 : 1.05);
-    const steadyChroma = bright > 0.9 ? 0.0006 * (bright - 0.5) : 0.0;
+    const baseBloom = this.hdrSupported ? 0.46 : 0.42;
+    const bloomStrength = baseBloom * bright * (0.48 + 0.52 * opac) * clarityCap;
+    const baseFlare = this.hdrSupported ? 0.36 : 0.31;
+    const flareStrength = baseFlare * Math.max(0, bright - 0.14) * opac;
+    const emissiveGain = (0.42 + 0.54 * bright) * (s.threatClarity ? 0.98 : 1.05);
+    const chromaScale = Math.max(0, (bright - 0.26) * 0.94) * (s.threatClarity ? 0.92 : 1.08);
+    const steadyChroma = bright > 0.92 ? 0.0005 * (bright - 0.5) : 0.0;
     const activeChroma = steadyChroma + this.chromaImpulse * chromaScale;
-    const exposure = (this.hdrSupported ? 1.04 : 1.01) + 0.13 * bright;
-    const causticGain = 0.72 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.82 : 1.12);
+    const exposure = (this.hdrSupported ? 0.98 : 0.96) + 0.09 * bright;
+    const causticGain = 0.84 * bright * opac * s.rippleStrength * (s.threatClarity ? 0.96 : 1.16);
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quadVao);

@@ -67,6 +67,17 @@ export interface HudActiveUpgrade {
   readonly color: string;
 }
 
+export interface ActiveContractView {
+  readonly id: string;
+  readonly title: string;
+  readonly target: number;
+  readonly progress: number;
+  readonly timer: number;
+  readonly maxTimer: number;
+  readonly rewardLabel: string;
+  readonly completedFlash: number;
+}
+
 export interface HudSnapshot {
   readonly wave: number;
   readonly wavesUntilBoss: number;
@@ -321,6 +332,13 @@ export class HudController {
   private readonly btnAutoAimLabel = document.getElementById('btn-autoaim-label');
   private readonly btnMute = document.getElementById('btn-mute')!;
   private readonly btnPauseTheme = document.getElementById('btn-pause-theme');
+  private readonly sandboxPillEl = document.getElementById('hud-sandbox-pill');
+  private readonly contractCardEl = document.getElementById('hud-contract-card');
+  private readonly contractTimerEl = document.getElementById('hud-contract-timer');
+  private readonly contractTitleEl = document.getElementById('hud-contract-title');
+  private readonly contractProgressEl = document.getElementById('hud-contract-progress');
+  private readonly contractFillEl = document.getElementById('hud-contract-fill');
+  private readonly contractRewardEl = document.getElementById('hud-contract-reward');
 
   // Mobile Top Vitals / Compact Skills / Landscape Stats Popover
   private readonly mobileHpBlockEl = document.getElementById('hud-mobile-hp');
@@ -376,6 +394,10 @@ export class HudController {
   private readonly pulseFill = document.getElementById('hud-pulse-fill');
   private readonly odLabel = document.getElementById('hud-od-label')!;
   private readonly odFill = document.getElementById('hud-od-fill')!;
+  private readonly polaritySlotEl = document.getElementById('hud-polarity-slot');
+  private readonly polarityLabelEl = document.getElementById('hud-polarity-label');
+  private readonly polarityAbsorbEl = document.getElementById('hud-polarity-absorb');
+  private readonly polarityFillEl = document.getElementById('hud-polarity-fill');
 
   private readonly touchDashBtn = document.getElementById('touch-dash');
   private readonly touchDashSub = document.getElementById('touch-dash-sub');
@@ -385,6 +407,10 @@ export class HudController {
   private readonly touchPulseCdMask = document.getElementById('touch-pulse-cd-mask');
   private readonly touchOdBtn = document.getElementById('touch-od');
   private readonly touchOdPct = document.getElementById('touch-od-pct');
+  private readonly touchPolarityBtn = document.getElementById('touch-polarity');
+  private readonly touchPolarityTitle = document.getElementById('touch-polarity-title');
+  private readonly touchPolaritySub = document.getElementById('touch-polarity-sub');
+  private readonly touchPolarityCdMask = document.getElementById('touch-polarity-cd-mask');
 
   // Live Stats Telemetry
   private readonly statDmgEl = document.getElementById('hud-stat-dmg')!;
@@ -459,6 +485,18 @@ export class HudController {
   private lastThemeName = '';
   private lastMuted: boolean | null = null;
   private lastAutoAim: boolean | null = null;
+
+  private lastPolarity: 0 | 1 | 2 = 0;
+  private lastPolarityCdPct = -1;
+  private lastPolarityAbsorbs = -1;
+  private lastSandboxVisible: boolean | null = null;
+  private lastContractVisible: boolean | null = null;
+  private lastContractId = '';
+  private lastContractProgressStr = '';
+  private lastContractTimerTenths = -1;
+  private lastContractFillPct = -1;
+  private lastContractCompleted = false;
+  private lastContractUrgent = false;
 
   private readonly upgradePills = new Map<string, UpgradePillCache>();
   private readonly mobileUpgradePills = new Map<string, UpgradePillCache>();
@@ -539,6 +577,21 @@ export class HudController {
       this.relicStripEl.textContent = '';
       this.relicStripEl.classList.add('hidden');
     }
+    this.lastPolarity = 0;
+    this.lastPolarityCdPct = -1;
+    this.lastPolarityAbsorbs = -1;
+    this.lastSandboxVisible = null;
+    this.sandboxPillEl?.classList.add('hidden');
+    this.lastContractVisible = null;
+    this.lastContractId = '';
+    this.lastContractProgressStr = '';
+    this.lastContractTimerTenths = -1;
+    this.lastContractFillPct = -1;
+    this.lastContractCompleted = false;
+    this.lastContractUrgent = false;
+    this.contractCardEl?.classList.add('hidden');
+    this.contractCardEl?.classList.remove('completed');
+    this.contractTimerEl?.classList.remove('urgent');
   }
 
   showBanner(title: string, subtitle: string, variant: BannerVariant = 'default'): void {
@@ -673,6 +726,131 @@ export class HudController {
     if (ext) {
       this.updateSynergyIndicators(ext);
       this.updateRelicAndCurseStrip(ext);
+    }
+  }
+
+  /**
+   * Zero-GC diff-checked updater for Phase 2 HUD telemetry:
+   * Bipolar Phase Shift Gauge, Active Timed Tactical Contract, and Sandbox Console Prompt.
+   */
+  syncTacticalTelemetry(
+    polarity: 1 | 2,
+    polarityCooldown: number,
+    polarityAbsorbCount: number,
+    contract: ActiveContractView | null,
+    isSandbox: boolean,
+  ): void {
+    if (!this.lastVisible) return;
+
+    // 1. Sandbox Quick Console Prompt
+    if (isSandbox !== this.lastSandboxVisible) {
+      this.lastSandboxVisible = isSandbox;
+      this.sandboxPillEl?.classList.toggle('hidden', !isSandbox);
+    }
+
+    // 2. Bipolar Phase Shift Slot (Anode 1 = Warm Gold, Cathode 2 = Ice Cyan)
+    if (polarity !== this.lastPolarity) {
+      this.lastPolarity = polarity;
+      const isAnode = polarity === 1;
+      this.polaritySlotEl?.classList.toggle('polarity-anode', isAnode);
+      this.polaritySlotEl?.classList.toggle('polarity-cathode', !isAnode);
+      if (this.polarityLabelEl) {
+        this.polarityLabelEl.textContent = isAnode ? '阳极·炽光' : '阴极·寒晶';
+      }
+      this.touchPolarityBtn?.classList.toggle('polarity-anode', isAnode);
+      this.touchPolarityBtn?.classList.toggle('polarity-cathode', !isAnode);
+      if (this.touchPolarityTitle) {
+        this.touchPolarityTitle.textContent = isAnode ? '阳相' : '阴相';
+      }
+    }
+
+    const safeAbsorb = Math.max(0, Math.floor(polarityAbsorbCount));
+    if (safeAbsorb !== this.lastPolarityAbsorbs) {
+      this.lastPolarityAbsorbs = safeAbsorb;
+      if (this.polarityAbsorbEl) {
+        this.polarityAbsorbEl.textContent = `吸收 ${formatNumber(safeAbsorb)}`;
+      }
+      if (this.touchPolaritySub) {
+        this.touchPolaritySub.textContent = `吸 ${safeAbsorb}`;
+      }
+    }
+
+    // Standard 0.35s shift cooldown bar (full when ready)
+    const maxCd = 0.35;
+    const cdPct =
+      polarityCooldown <= 0.005
+        ? 100
+        : Math.max(0, Math.min(100, Math.round((1 - polarityCooldown / maxCd) * 100)));
+    if (cdPct !== this.lastPolarityCdPct) {
+      this.lastPolarityCdPct = cdPct;
+      if (this.polarityFillEl) {
+        this.polarityFillEl.style.width = `${cdPct}%`;
+      }
+      if (this.touchPolarityCdMask) {
+        this.touchPolarityCdMask.style.height = `${100 - cdPct}%`;
+      }
+    }
+
+    // 3. Timed Tactical Contract Floating Bar
+    const showContract = contract !== null;
+    if (showContract !== this.lastContractVisible) {
+      this.lastContractVisible = showContract;
+      this.contractCardEl?.classList.toggle('hidden', !showContract);
+      if (!showContract) {
+        this.lastContractId = '';
+        this.lastContractCompleted = false;
+        this.lastContractUrgent = false;
+        this.contractCardEl?.classList.remove('completed');
+        this.contractTimerEl?.classList.remove('urgent');
+      }
+    }
+    if (!contract) return;
+
+    if (contract.id !== this.lastContractId) {
+      this.lastContractId = contract.id;
+      if (this.contractTitleEl) this.contractTitleEl.textContent = contract.title;
+      if (this.contractRewardEl) this.contractRewardEl.textContent = contract.rewardLabel;
+    }
+
+    const curProg = Math.max(0, Math.floor(contract.progress));
+    const target = Math.max(1, Math.floor(contract.target));
+    const progStr = `${Math.min(curProg, target)} / ${target}`;
+    if (progStr !== this.lastContractProgressStr) {
+      this.lastContractProgressStr = progStr;
+      if (this.contractProgressEl) this.contractProgressEl.textContent = progStr;
+    }
+
+    const completed = contract.completedFlash > 0 || curProg >= target;
+    if (completed !== this.lastContractCompleted) {
+      this.lastContractCompleted = completed;
+      this.contractCardEl?.classList.toggle('completed', completed);
+    }
+
+    const timerTenths = completed ? 0 : Math.max(0, Math.ceil(contract.timer * 10));
+    if (timerTenths !== this.lastContractTimerTenths) {
+      this.lastContractTimerTenths = timerTenths;
+      if (this.contractTimerEl) {
+        this.contractTimerEl.textContent = completed
+          ? 'DONE'
+          : `${(timerTenths / 10).toFixed(1)}s`;
+      }
+    }
+
+    const urgent = !completed && contract.timer <= 4.5;
+    if (urgent !== this.lastContractUrgent) {
+      this.lastContractUrgent = urgent;
+      this.contractTimerEl?.classList.toggle('urgent', urgent);
+    }
+
+    const ratioPct = completed
+      ? 100
+      : Math.max(
+          0,
+          Math.min(100, Math.round((contract.timer / Math.max(0.1, contract.maxTimer)) * 100)),
+        );
+    if (ratioPct !== this.lastContractFillPct) {
+      this.lastContractFillPct = ratioPct;
+      if (this.contractFillEl) this.contractFillEl.style.width = `${ratioPct}%`;
     }
   }
 
@@ -1198,6 +1376,7 @@ export class HudController {
       const tierDef = def.tiers[tier - 1];
       const badge = document.createElement('span');
       badge.className = 'syn-badge';
+      badge.dataset.archetype = def.archetype;
       badge.style.setProperty('--syn-c', def.accentColor);
       badge.appendChild(createIconElement(ARCHETYPE_ICON_MAP[def.archetype]));
       const nameSpan = document.createElement('span');

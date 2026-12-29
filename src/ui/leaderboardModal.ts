@@ -51,7 +51,15 @@ const MODE_BADGE_META: Readonly<Record<GameModeId, ModeBadgeMeta>> = {
   endless: { label: '无尽深渊', icon: 'mode_endless', tone: 'endless' },
   bossRush: { label: '首领连战', icon: 'mode_bossRush', tone: 'bossRush' },
   daily: { label: '每日赛', icon: 'mode_daily', tone: 'daily' },
+  sandbox: { label: '演武沙盒', icon: 'forge', tone: 'sandbox' },
 };
+
+interface ExtendedLeaderboardMeta {
+  readonly runTitle?: string;
+  readonly runTitleColor?: string;
+  readonly evolutions?: readonly string[];
+  readonly hullMasteryLevel?: number;
+}
 
 const RARITY_ORDER: Readonly<Record<RelicRarity, number>> = {
   abyssal: 0,
@@ -405,6 +413,29 @@ const LEADERBOARD_MODAL_STYLES = `
 #leaderboard-overlay .lb-mode-badge[data-mode='daily'] {
   color: var(--rarity-curse, #ff5d8f);
   border-color: color-mix(in srgb, var(--rarity-curse, #ff5d8f) 55%, transparent);
+}
+
+#leaderboard-overlay .lb-mode-badge[data-mode='sandbox'] {
+  color: var(--accent-2, #36f2b4);
+  border-color: color-mix(in srgb, var(--accent-2, #36f2b4) 55%, transparent);
+}
+
+#leaderboard-overlay .lb-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--title-c, var(--shard)) 55%, var(--hairline));
+  background: color-mix(in srgb, var(--title-c, var(--shard)) 14%, var(--surface-sunk));
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--title-c, var(--shard));
+}
+
+#leaderboard-overlay .lb-title-pill svg {
+  width: 11px;
+  height: 11px;
 }
 
 #leaderboard-overlay .lb-mini-badge {
@@ -1210,6 +1241,20 @@ export class LeaderboardModalController {
         topLine.appendChild(badge);
       }
 
+      const extMeta = entry as LeaderboardRunEntry & ExtendedLeaderboardMeta;
+      if (typeof extMeta.runTitle === 'string' && extMeta.runTitle.trim().length > 0) {
+        const titlePill = document.createElement('span');
+        titlePill.className = 'lb-title-pill';
+        if (extMeta.runTitleColor) {
+          titlePill.style.setProperty('--title-c', extMeta.runTitleColor);
+        }
+        titlePill.append(
+          createIconElement('medal'),
+          document.createTextNode(extMeta.runTitle.trim()),
+        );
+        topLine.appendChild(titlePill);
+      }
+
       const dateEl = document.createElement('span');
       dateEl.className = 'lb-row-date';
       dateEl.textContent = formatRunDateTime(entry.timestamp);
@@ -1347,6 +1392,20 @@ export class LeaderboardModalController {
       wonBadge.className = 'lb-mini-badge lb-mini-won';
       wonBadge.textContent = entry.endless ? '无尽突破' : '圣渊破晓';
       eyebrowRow.appendChild(wonBadge);
+    }
+
+    const detailExtMeta = entry as LeaderboardRunEntry & ExtendedLeaderboardMeta;
+    if (typeof detailExtMeta.runTitle === 'string' && detailExtMeta.runTitle.trim().length > 0) {
+      const titleBadge = document.createElement('span');
+      titleBadge.className = 'lb-title-pill';
+      if (detailExtMeta.runTitleColor) {
+        titleBadge.style.setProperty('--title-c', detailExtMeta.runTitleColor);
+      }
+      titleBadge.append(
+        createIconElement('medal'),
+        document.createTextNode(detailExtMeta.runTitle.trim()),
+      );
+      eyebrowRow.appendChild(titleBadge);
     }
 
     const heading = document.createElement('h3');

@@ -1,4 +1,5 @@
 import { HullId } from '../config/challenges.ts';
+import { getSectorChapterIndex, SECTOR_CHAPTERS } from '../config/encounters.ts';
 import { RGBA, ThemePalette } from '../config/themes.ts';
 import { VisualIntensity } from '../storage/records.ts';
 import {
@@ -48,10 +49,14 @@ import {
   PARTICLE_GLOW,
   PARTICLE_SHARD,
   PARTICLE_SPARK,
+  POLARITY_ASTRAL,
+  POLARITY_NONE,
+  POLARITY_SOLAR,
   TETHER_TWIN,
   WEAPON_BLADE_WAVE,
   WEAPON_BOOMERANG,
   WEAPON_CANNON,
+  WEAPON_COUNTER_LANCE,
   WEAPON_REFRACT_BEAM,
   WEAPON_SCATTER,
 } from '../sim/pools.ts';
@@ -82,6 +87,9 @@ type SimulationWithRenderExtras = GameSimulation & {
   phaseShieldLayers?: number;
   grazeFlashTimer?: number;
   musicBeatPhase?: number;
+  playerPolarity?: number;
+  polarityShiftFlashTimer?: number;
+  activeChapterIndex?: number;
 };
 
 type VisualSettingsWithDamageToggle = VisualSettings & {
@@ -452,9 +460,29 @@ export class Canvas2DRenderer implements IRenderer {
     const bossDeathY = extras?.bossDeathY ?? simExt.bossDeathY ?? 0;
     const phaseShieldLayers = Math.max(0, Math.min(8, Math.floor(extras?.phaseShieldLayers ?? simExt.phaseShieldLayers ?? 0)));
     const grazeFlashTimer = Math.max(0, extras?.grazeFlashTimer ?? simExt.grazeFlashTimer ?? 0);
+    const playerPolarity = extras?.playerPolarity ?? simExt.playerPolarity ?? POLARITY_NONE;
+    const polarityShiftFlashTimer = Math.max(
+      0,
+      extras?.polarityShiftFlashTimer ?? simExt.polarityShiftFlashTimer ?? 0,
+    );
+    const rawChapterIdx =
+      extras?.activeChapterIndex ?? simExt.activeChapterIndex ?? getSectorChapterIndex(sim.wave);
+    const activeChapterIndex = Math.max(
+      0,
+      Math.min(SECTOR_CHAPTERS.length - 1, Math.floor(rawChapterIdx)),
+    );
+    const chapterDef = SECTOR_CHAPTERS[activeChapterIndex];
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = theme.css.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle 5-Chapter Sector atmospheric radial nebula wash (keeps backdrop deep & crisp)
+    const chBg = chapterDef.colorShift.accentRgba;
+    const chGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.68);
+    chGrad.addColorStop(0, rgbFloatStr(chBg[0], chBg[1], chBg[2], 0.085));
+    chGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = chGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Subtle 0.45x parallax optical compass backdrop in screen space
@@ -1036,6 +1064,38 @@ export class Canvas2DRenderer implements IRenderer {
           ctx.stroke();
           ctx.restore();
         }
+        const ePol = e.polarity ? e.polarity[i] : POLARITY_NONE;
+        if (ePol === POLARITY_SOLAR) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(sim.simTime * 1.4 + i * 0.4);
+          ctx.strokeStyle = 'rgba(255, 190, 48, 0.92)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 1.82, 0.2, Math.PI - 0.2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, half * 1.82, Math.PI + 0.2, Math.PI * 2 - 0.2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (ePol === POLARITY_ASTRAL) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(-sim.simTime * 1.2 + i * 0.4);
+          ctx.strokeStyle = 'rgba(46, 224, 255, 0.92)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * half * 1.86;
+            const hy = Math.sin(a) * half * 1.86;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
@@ -1102,7 +1162,7 @@ export class Canvas2DRenderer implements IRenderer {
       ctx.restore();
     }
 
-    // Bullets — 6 distinct weapon silhouettes
+    // Bullets — 7 distinct weapon silhouettes (including Bipolar Counter-Lance!)
     const bl = sim.bullets;
     const colB1 = rgbaStr(theme.bulletPrimary, 1);
     const colB2 = rgbaStr(theme.bulletPierce, 1);
@@ -1115,21 +1175,54 @@ export class Canvas2DRenderer implements IRenderer {
       const bWid = bl.width[i];
       ctx.save();
       ctx.translate(x, y);
-      if (wKind === WEAPON_CANNON) {
+      if (wKind === WEAPON_COUNTER_LANCE) {
+        // 6: Bipolar Homing Counter-Lance — Slender Dual-Tone Aurora Prism Spear + Colorful Tail!
+        const isSolarPol = playerPolarity === POLARITY_SOLAR;
+        const primary = isSolarPol ? '#ffae2b' : '#2ee8ff';
+        const secondary = isSolarPol ? '#ff3a5c' : '#a855ff';
+        const core = isSolarPol ? '#ffe980' : '#a8fff8';
+        const spearLen = Math.max(24, bLen * 0.85);
+        const spearW = Math.max(4.5, bWid * 1.05);
+        ctx.rotate(bl.angle[i]);
+        // Colorful dual-tone ribbon tail
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = spearW * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-spearLen * 1.35, 0);
+        ctx.lineTo(spearLen * 0.15, 0);
+        ctx.stroke();
+        // Sleek prism lance spearhead
+        ctx.fillStyle = primary;
+        ctx.beginPath();
+        ctx.moveTo(spearLen * 0.95, 0);
+        ctx.lineTo(0, spearW * 0.85);
+        ctx.lineTo(-spearLen * 0.65, 0);
+        ctx.lineTo(0, -spearW * 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.moveTo(spearLen * 0.62, 0);
+        ctx.lineTo(0, spearW * 0.36);
+        ctx.lineTo(-spearLen * 0.32, 0);
+        ctx.lineTo(0, -spearW * 0.36);
+        ctx.closePath();
+        ctx.fill();
+      } else if (wKind === WEAPON_CANNON) {
         const rad = Math.max(6, bWid * 1.45);
-        ctx.fillStyle = '#ff9f43';
+        ctx.fillStyle = '#ff5a18';
         ctx.beginPath();
         ctx.arc(0, 0, rad, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#fff9e6';
+        ctx.fillStyle = '#ffe066';
         ctx.beginPath();
-        ctx.arc(0, 0, rad * 0.48, 0, Math.PI * 2);
+        ctx.arc(0, 0, rad * 0.5, 0, Math.PI * 2);
         ctx.fill();
       } else if (wKind === WEAPON_BOOMERANG) {
         const isRet = (bl.flags[i] & BULLET_FLAG_RETURNING) !== 0;
         const r = Math.max(10, bLen * 0.52);
         ctx.rotate(bl.angle[i] + sim.simTime * (isRet ? -18 : 14));
-        ctx.strokeStyle = isRet ? '#d8b4fe' : '#67e8f9';
+        ctx.strokeStyle = isRet ? '#ff46a8' : '#28d8ff';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         for (let k = 0; k < 3; k++) {
@@ -1144,12 +1237,12 @@ export class Canvas2DRenderer implements IRenderer {
       } else if (wKind === WEAPON_BLADE_WAVE) {
         const r = Math.max(16, bLen * 0.72);
         ctx.rotate(bl.angle[i]);
-        ctx.strokeStyle = '#ff476e';
+        ctx.strokeStyle = '#ff2688';
         ctx.lineWidth = Math.max(3.5, bWid * 0.85);
         ctx.beginPath();
         ctx.arc(0, 0, r, -0.78, 0.78);
         ctx.stroke();
-        ctx.strokeStyle = '#ffe58f';
+        ctx.strokeStyle = '#ffa8d8';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.94, -0.62, 0.62);
@@ -1168,7 +1261,7 @@ export class Canvas2DRenderer implements IRenderer {
         ctx.rotate(bl.angle[i]);
         ctx.fillStyle = colB2;
         ctx.fillRect(-bLen * 0.55, -bWid * 0.55, bLen * 1.1, bWid * 1.1);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#ffe688';
         ctx.fillRect(-bLen * 0.48, -bWid * 0.22, bLen * 0.96, bWid * 0.44);
       } else {
         ctx.rotate(bl.angle[i]);
@@ -1227,7 +1320,7 @@ export class Canvas2DRenderer implements IRenderer {
             ctx.lineTo(x, y);
             ctx.stroke();
 
-            ctx.strokeStyle = `rgba(255,252,245,${(alpha * 0.78).toFixed(2)})`;
+            ctx.strokeStyle = `rgba(${Math.min(255, rr + 64)},${Math.min(255, gg + 64)},${Math.min(255, bb + 56)},${(alpha * 0.74).toFixed(2)})`;
             ctx.lineWidth = Math.max(1, sz * 0.24);
             ctx.beginPath();
             ctx.moveTo(x - dx * len * 0.65, y - dy * len * 0.65);
@@ -1382,42 +1475,100 @@ export class Canvas2DRenderer implements IRenderer {
 
     const enemyBullets = extras?.enemyBullets ?? simCombat.enemyBullets ?? null;
     if (enemyBullets && enemyBullets.count > 0) {
+      const ebPolarity = enemyBullets.polarity;
       ctx.save();
       for (let i = 0; i < enemyBullets.count; i++) {
         const x = enemyBullets.x[i];
         const y = enemyBullets.y[i];
         if (x < minX || x > maxX || y < minY || y > maxY) continue;
         const isRef = enemyBullets.reflected ? enemyBullets.reflected[i] !== 0 : false;
+        const bPol = !isRef && ebPolarity ? ebPolarity[i] : POLARITY_NONE;
         const bKind = enemyBullets.kind ? enemyBullets.kind[i] : 0;
         const r = enemyBullets.radius ? enemyBullets.radius[i] : enemyBullets.size ? enemyBullets.size[i] * 0.55 : 7.5;
         const spin = (enemyBullets.angle ? enemyBullets.angle[i] : 0) + sim.simTime * 7.5 + i * 1.17;
-        const rr = isRef ? 88 : enemyBullets.r ? Math.min(255, (enemyBullets.r[i] * 255) | 0) : 255;
-        const gg = isRef ? 240 : enemyBullets.g ? Math.min(255, (enemyBullets.g[i] * 255) | 0) : bKind === 1 ? 48 : 148;
-        const bb = isRef ? 255 : enemyBullets.b ? Math.min(255, (enemyBullets.b[i] * 255) | 0) : bKind === 1 ? 124 : 36;
 
         ctx.save();
         ctx.translate(x, y);
-        ctx.rotate(bKind === 1 ? 0 : spin);
-        ctx.lineWidth = 3.0;
-        ctx.strokeStyle = isRef ? 'rgba(6,24,42,0.96)' : 'rgba(6,4,10,0.98)';
-        ctx.fillStyle = `rgba(${rr},${gg},${bb},0.98)`;
-        ctx.beginPath();
-        if (bKind === 1 && !isRef) {
-          ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
-        } else {
-          ctx.moveTo(r * 1.38, 0);
-          ctx.lineTo(0, r * 1.25);
-          ctx.lineTo(-r * 1.38, 0);
-          ctx.lineTo(0, -r * 1.25);
-          ctx.closePath();
-        }
-        ctx.fill();
-        ctx.stroke();
+        if (bPol === POLARITY_SOLAR) {
+          // POLARITY_SOLAR: pitch-black contour + crimson/molten-gold solar dual-prism ring + warm amber core
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = 'rgba(8,3,4,0.98)';
+          ctx.fillStyle = '#e82420';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255,252,240,0.98)';
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.rotate(sim.simTime * 4.5 + i);
+          ctx.strokeStyle = '#ffbe28';
+          ctx.lineWidth = 2.1;
+          ctx.beginPath();
+          ctx.moveTo(r * 0.96, 0);
+          ctx.lineTo(0, r * 0.96);
+          ctx.lineTo(-r * 0.96, 0);
+          ctx.lineTo(0, -r * 0.96);
+          ctx.closePath();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffe878';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (bPol === POLARITY_ASTRAL) {
+          // POLARITY_ASTRAL: pitch-black contour + star-blue/aurora ice-cyan hex crystal ring + frost core
+          ctx.rotate(-sim.simTime * 3.8 + i);
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = 'rgba(3,8,20,0.98)';
+          ctx.fillStyle = '#2068ff';
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const hx = Math.cos(a) * r * 1.32;
+            const hy = Math.sin(a) * r * 1.32;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = '#28ecff';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#b4ffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const rr = isRef ? 88 : enemyBullets.r ? Math.min(255, (enemyBullets.r[i] * 255) | 0) : 255;
+          const gg = isRef ? 240 : enemyBullets.g ? Math.min(255, (enemyBullets.g[i] * 255) | 0) : bKind === 1 ? 48 : 148;
+          const bb = isRef ? 255 : enemyBullets.b ? Math.min(255, (enemyBullets.b[i] * 255) | 0) : bKind === 1 ? 124 : 36;
+
+          ctx.rotate(bKind === 1 ? 0 : spin);
+          ctx.lineWidth = 3.0;
+          ctx.strokeStyle = isRef ? 'rgba(6,24,42,0.96)' : 'rgba(6,4,10,0.98)';
+          ctx.fillStyle = `rgba(${rr},${gg},${bb},0.98)`;
+          ctx.beginPath();
+          if (bKind === 1 && !isRef) {
+            ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+          } else {
+            ctx.moveTo(r * 1.38, 0);
+            ctx.lineTo(0, r * 1.25);
+            ctx.lineTo(-r * 1.38, 0);
+            ctx.lineTo(0, -r * 1.25);
+            ctx.closePath();
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isRef ? '#b4ffff' : '#ffe9b8';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -1546,6 +1697,55 @@ export class Canvas2DRenderer implements IRenderer {
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
+
+    // Bipolar Phase Twin-Arc Ring around Player Craft + Phase-Shift Flash Wave
+    if (playerPolarity === POLARITY_SOLAR || playerPolarity === POLARITY_ASTRAL) {
+      const isSolar = playerPolarity === POLARITY_SOLAR;
+      const polSpin = sim.simTime * (isSolar ? 1.35 : -1.35);
+      ctx.save();
+      ctx.rotate(-p.angle);
+      ctx.strokeStyle = isSolar ? 'rgba(255, 186, 46, 0.88)' : 'rgba(42, 232, 255, 0.88)';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, polSpin + 0.16, polSpin + Math.PI - 0.16);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, polSpin + Math.PI + 0.16, polSpin + Math.PI * 2 - 0.16);
+      ctx.stroke();
+      ctx.fillStyle = isSolar ? '#ffe478' : '#a8fff8';
+      for (let k = 0; k < 2; k++) {
+        const ta = polSpin + k * Math.PI;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ta) * 44, Math.sin(ta) * 44, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (polarityShiftFlashTimer > 0.004) {
+      const prog = Math.max(0, Math.min(1, 1 - polarityShiftFlashTimer / 0.34));
+      const fade = Math.max(0, Math.min(1, polarityShiftFlashTimer * 3.2));
+      const isSolar = playerPolarity === POLARITY_SOLAR;
+      const waveR = 38 + prog * 88;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.rotate(-p.angle);
+      ctx.strokeStyle = isSolar
+        ? `rgba(255, 192, 52, ${(fade * 0.92).toFixed(2)})`
+        : `rgba(42, 232, 255, ${(fade * 0.92).toFixed(2)})`;
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = isSolar
+        ? `rgba(46, 224, 255, ${(fade * 0.72).toFixed(2)})`
+        : `rgba(255, 92, 46, ${(fade * 0.72).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, waveR * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Phase Shield Layers Ring & Orbiting Diamond Ward Pips
     if (phaseShieldLayers > 0) {

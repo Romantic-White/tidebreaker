@@ -3,6 +3,16 @@ import {
   getHullDef,
   getWeaponModDef,
 } from '../config/challenges.ts';
+import {
+  computeRunTitle,
+  DAMAGE_SOURCE_META,
+  getDamageSourceIndex,
+  getDamageSourceMeta,
+  RUN_TITLE_MAP,
+  type RunTitleBadge,
+  type RunTitleId,
+  type RunTitleTier,
+} from '../config/evolutions.ts';
 import { type GameModeId } from '../config/modes.ts';
 import {
   getCurseDef,
@@ -10,7 +20,7 @@ import {
   type RelicRarity,
 } from '../config/relics.ts';
 import { THEMES, type ThemePalette } from '../config/themes.ts';
-import { UPGRADE_MAP, type UpgradeId } from '../config/upgrades.ts';
+import { type UpgradeArchetype, UPGRADE_MAP, type UpgradeId } from '../config/upgrades.ts';
 import { APP_VERSION } from '../config/version.ts';
 import { formatRunDateTime, type LeaderboardRunEntry } from '../storage/leaderboard.ts';
 import { formatNumber, formatTime } from '../ui/hud.ts';
@@ -28,6 +38,13 @@ const MODE_LABELS: Readonly<Record<GameModeId, { zh: string; en: string }>> = {
   endless: { zh: '无尽深渊', en: 'ENDLESS SURGE' },
   bossRush: { zh: '首领连战', en: 'BOSS GAUNTLET' },
   daily: { zh: '每日赛', en: 'DAILY CALIBRATION' },
+  sandbox: { zh: '棱镜演武', en: 'PRISM SANDBOX' },
+};
+
+const TITLE_TIER_LABELS: Readonly<Record<RunTitleTier, string>> = {
+  mythic: '神话称号',
+  rare: '稀有称号',
+  standard: '战术称号',
 };
 
 const RARITY_ORDER: Readonly<Record<RelicRarity, number>> = {
@@ -36,9 +53,193 @@ const RARITY_ORDER: Readonly<Record<RelicRarity, number>> = {
   common: 2,
 };
 
+export interface SharePosterOptions {
+  readonly runTitle?: RunTitleBadge | RunTitleId | string;
+  readonly damageBySource?: ArrayLike<number> | Readonly<Record<string, number>>;
+  readonly grazes?: number;
+  readonly polarityAbsorbs?: number;
+  readonly bossNoHitStreak?: number;
+}
+
+export type SharePosterEntryInput = LeaderboardRunEntry & Partial<SharePosterOptions>;
+
 export interface SharePosterResult {
   readonly dataUrl: string;
   readonly filename: string;
+}
+
+interface TopDamageBarItem {
+  readonly name: string;
+  readonly pct: number;
+  readonly rawValue: number;
+  readonly color: string;
+}
+
+function resolveRunTitleBadge(
+  entry: SharePosterEntryInput,
+  options: SharePosterOptions | undefined,
+  fusionsUnlocked: number,
+  damageBySourceArray: readonly number[] | undefined,
+): RunTitleBadge {
+  const explicit = options?.runTitle ?? entry.runTitle;
+  if (explicit) {
+    if (typeof explicit === 'object' && typeof explicit.title === 'string') {
+      return explicit;
+    }
+    if (typeof explicit === 'string') {
+      const trimmed = explicit.trim();
+      if (trimmed in RUN_TITLE_MAP) {
+        return RUN_TITLE_MAP[trimmed as RunTitleId];
+      }
+      if (trimmed.length > 0) {
+        return {
+          id: 'prism_vanguard',
+          title: trimmed,
+          enTitle: 'SIGNATURE TITLE',
+          subtitle: '定制战术流派徽章',
+          glyph: '◈',
+          accentColor: '#ffd166',
+          tier: 'rare',
+        };
+      }
+    }
+  }
+
+  // Infer fallback dominant archetype from build levels when live damage telemetry isn't stored
+  const archScore: Record<UpgradeArchetype, number> = {
+    雷弧: 0,
+    极寒: 0,
+    光束: 0,
+    爆破: 0,
+    刃阵: 0,
+    弹幕: 0,
+    生存: 0,
+  };
+  for (const [id, lv] of Object.entries(entry.build)) {
+    const def = UPGRADE_MAP[id as UpgradeId];
+    if (!def || lv <= 0) continue;
+    archScore[def.archetype] += lv * (def.isFusion ? 4.2 : 1.0);
+  }
+  let dominantArchetype: UpgradeArchetype = '弹幕';
+  let bestArchScore = 0;
+  for (const [arch, sc] of Object.entries(archScore) as [UpgradeArchetype, number][]) {
+    if (sc > bestArchScore) {
+      bestArchScore = sc;
+      dominantArchetype = arch;
+    }
+  }
+
+  return computeRunTitle({
+    mode: resolveMode(entry),
+    hullId: entry.hullId,
+    wave: entry.wave,
+    kills: entry.kills,
+    won: entry.won,
+    grazes: options?.grazes ?? entry.grazes,
+    polarityAbsorbs: options?.polarityAbsorbs ?? entry.polarityAbsorbs,
+    bossesDefeated: entry.bossesDefeated,
+    bossNoHitStreak: options?.bossNoHitStreak ?? entry.bossNoHitStreak,
+    fusionsUnlocked,
+    ownedRelics: entry.relicIds,
+    activeCurses: entry.curseIds,
+    activeChallengesCount: entry.challenges?.length ?? 0,
+    damageBySource: damageBySourceArray,
+    dominantArchetype: bestArchScore > 0 ? dominantArchetype : undefined,
+  });
+}
+
+function normalizeDamageBySource(
+  raw: ArrayLike<number> | Readonly<Record<string, number>> | undefined,
+): number[] | undefined {
+  if (!raw) return undefined;
+  const out = new Array<number>(DAMAGE_SOURCE_META.length).fill(0);
+  let hasPositive = false;
+  if (typeof (raw as ArrayLike<number>).length === 'number') {
+    const arr = raw as ArrayLike<number>;
+    const len = Math.min(arr.length, DAMAGE_SOURCE_META.length);
+    for (let i = 0; i < len; i++) {
+      const v = Number(arr[i]);
+      if (Number.isFinite(v) && v > 0) {
+        out[i] += v;
+        hasPositive = true;
+      }
+    }
+  } else {
+    for (const [k, rawV] of Object.entries(raw)) {
+      const v = Number(rawV);
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const idx = getDamageSourceIndex(k);
+      out[idx] += v;
+      hasPositive = true;
+    }
+  }
+  return hasPositive ? out : undefined;
+}
+
+function resolveTopDamageBars(
+  entry: SharePosterEntryInput,
+  damageBySourceArray: readonly number[] | undefined,
+  theme: ThemePalette,
+): { items: TopDamageBarItem[]; isEstimated: boolean } {
+  if (damageBySourceArray) {
+    let total = 0;
+    const rows: { idx: number; val: number }[] = [];
+    for (let i = 0; i < damageBySourceArray.length; i++) {
+      const v = damageBySourceArray[i];
+      if (v > 0) {
+        total += v;
+        rows.push({ idx: i, val: v });
+      }
+    }
+    if (total > 0 && rows.length > 0) {
+      rows.sort((a, b) => b.val - a.val);
+      return {
+        isEstimated: false,
+        items: rows.slice(0, 3).map((r) => {
+          const meta = getDamageSourceMeta(r.idx);
+          return {
+            name: meta.name.length > 6 ? meta.shortName : meta.name,
+            pct: Math.max(1, Math.round((r.val / total) * 100)),
+            rawValue: r.val,
+            color: meta.accentColor,
+          };
+        }),
+      };
+    }
+  }
+
+  // Graceful fallback for legacy leaderboard records without raw damage telemetry:
+  // estimate firepower composition from active build levels & primary weapon telemetry.
+  const weights: { name: string; weight: number; color: string }[] = [];
+  const primaryWeight =
+    Math.max(12, entry.finalStats.damage * Math.max(1, entry.finalStats.fireRate) * 0.14);
+  weights.push({ name: '主炮火力', weight: primaryWeight, color: '#ffcf40' });
+
+  for (const [id, lv] of Object.entries(entry.build)) {
+    if (lv <= 0) continue;
+    const def = UPGRADE_MAP[id as UpgradeId];
+    if (!def) continue;
+    if (def.track === 'vfx' || def.isFusion || def.id === 'blades' || def.id === 'contagion') {
+      const w = lv * (def.isFusion ? 46 : 16);
+      weights.push({
+        name: def.name.length > 6 ? def.shortName : def.name,
+        weight: w,
+        color: def.isFusion ? theme.css.rarityAbyssal : def.accentColor,
+      });
+    }
+  }
+  weights.sort((a, b) => b.weight - a.weight);
+  const top = weights.slice(0, 3);
+  const sum = top.reduce((acc, item) => acc + item.weight, 0) || 1;
+  return {
+    isEstimated: true,
+    items: top.map((item) => ({
+      name: item.name,
+      pct: Math.max(1, Math.round((item.weight / sum) * 100)),
+      rawValue: 0,
+      color: item.color,
+    })),
+  };
 }
 
 function getThemeById(id: ThemePalette['id']): ThemePalette {
@@ -295,9 +496,10 @@ function getRelicColor(rarity: RelicRarity, theme: ThemePalette): string {
  * onto an offscreen canvas and optionally triggers an instant browser download.
  */
 export function renderSharePoster(
-  entry: LeaderboardRunEntry,
+  entry: SharePosterEntryInput,
   rank: number | null,
   autoDownload = true,
+  options?: SharePosterOptions,
 ): SharePosterResult {
   const canvas = document.createElement('canvas');
   canvas.width = POSTER_W;
@@ -309,11 +511,44 @@ export function renderSharePoster(
 
   const theme = getThemeById(entry.themeId);
   const mode = resolveMode(entry);
-  const modeMeta = MODE_LABELS[mode];
+  const modeMeta = MODE_LABELS[mode] ?? MODE_LABELS.campaign;
   const hull = entry.hullId ? getHullDef(entry.hullId) : null;
   const weaponMod = entry.weaponModId ? getWeaponModDef(entry.weaponModId) : null;
   const challengeIds = entry.challenges ?? [];
   const challengeMods = challengeIds.length > 0 ? computeChallengeModifiers(challengeIds) : null;
+
+  // Pre-resolve build items, fusions, relics, curses, tactical title badge & Top 3 damage composition
+  const buildItems = Object.entries(entry.build)
+    .filter(([, lv]) => lv > 0)
+    .map(([id, lv]) => ({
+      id,
+      lv,
+      def: UPGRADE_MAP[id as UpgradeId],
+    }))
+    .filter((item) => item.def !== undefined)
+    .sort((a, b) => {
+      const fusDiff = Number(Boolean(b.def.isFusion)) - Number(Boolean(a.def.isFusion));
+      if (fusDiff !== 0) return fusDiff;
+      const infDiff = Number(Boolean(b.def.infinite)) - Number(Boolean(a.def.infinite));
+      if (infDiff !== 0) return infDiff;
+      if (b.lv !== a.lv) return b.lv - a.lv;
+      return a.def.name.localeCompare(b.def.name, 'zh-CN');
+    });
+
+  const fusionItems = buildItems.filter((b) => Boolean(b.def.isFusion));
+  const sortedRelics = (entry.relicIds ?? [])
+    .map((id) => getRelicDef(id))
+    .filter((r) => r !== undefined)
+    .sort((a, b) => RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity]);
+  const curses = (entry.curseIds ?? [])
+    .map((id) => getCurseDef(id))
+    .filter((c) => c !== undefined);
+
+  const damageBySourceArr = normalizeDamageBySource(
+    options?.damageBySource ?? entry.damageBySource,
+  );
+  const titleBadge = resolveRunTitleBadge(entry, options, fusionItems.length, damageBySourceArr);
+  const topDamage = resolveTopDamageBars(entry, damageBySourceArr, theme);
 
   // 1. Solid Optical-Instrument Dark Field + Technical Coordinate Grid
   ctx.fillStyle = theme.css.bg;
@@ -386,7 +621,7 @@ export function renderSharePoster(
   }
 
   // 2. Hero Optical Craft Diagram (Top-Right)
-  drawOpticalCraftDiagram(ctx, 1004, 140, theme, hull?.code ?? 'PRISM-01');
+  drawOpticalCraftDiagram(ctx, 1004, 134, theme, hull?.code ?? 'PRISM-01');
 
   // 3. Header & Title Block (Top-Left)
   const padX = 50;
@@ -493,22 +728,89 @@ export function renderSharePoster(
   });
 
   let tagX = padX;
-  let tagY = 152;
+  let tagY = 148;
   const maxTagRight = 835;
   for (const t of tagItems) {
-    ctx.font = `700 12.5px ${FONT_SANS}`;
+    ctx.font = `700 12px ${FONT_SANS}`;
     const estW = Math.ceil(ctx.measureText(t.text).width + 24);
     if (tagX > padX && tagX + estW > maxTagRight) {
-      tagX = padX;
-      tagY += 34;
+      break; // Keep header tags on a crisp single row above the Tactical Title Seal
     }
-    const usedW = drawChamferTag(ctx, tagX, tagY, t.text, t.color, t.bg, t.border, 12.5);
+    const usedW = drawChamferTag(ctx, tagX, tagY, t.text, t.color, t.bg, t.border, 12);
     tagX += usedW + 8;
   }
 
+  // 3b. Exclusive Tactical Archetype Title Seal (「战术流派称号」印章)
+  {
+    const sealX = padX;
+    const sealY = 186;
+    const sealW = 785;
+    const sealH = 52;
+    const sealCol = titleBadge.accentColor || theme.css.shard;
+    drawChamferRect(ctx, sealX, sealY, sealW, sealH, 10, [true, false, true, false]);
+    ctx.fillStyle = theme.css.surfaceElevated;
+    ctx.fill();
+    ctx.strokeStyle = sealCol;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Inner precision double-bezel stamp trim
+    drawChamferRect(ctx, sealX + 4, sealY + 4, sealW - 8, sealH - 8, 7, [true, false, true, false]);
+    ctx.strokeStyle = theme.css.hairline;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Left solid emblem block
+    ctx.fillStyle = sealCol;
+    ctx.fillRect(sealX, sealY + 8, 4, sealH - 16);
+
+    // Tier seal chip
+    const tierLabel = TITLE_TIER_LABELS[titleBadge.tier] ?? '战术称号';
+    const chipX = sealX + 16;
+    const chipY = sealY + 13;
+    const chipW = 76;
+    const chipH = 26;
+    drawChamferRect(ctx, chipX, chipY, chipW, chipH, 5, [true, false, true, false]);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = sealCol;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.font = `800 11px ${FONT_SANS}`;
+    ctx.fillStyle = sealCol;
+    ctx.textAlign = 'center';
+    ctx.fillText(tierLabel, chipX + chipW * 0.5, chipY + chipH * 0.5 + 0.5);
+    ctx.textAlign = 'left';
+
+    // Glyph + Bold Archetype Title
+    const titleX = chipX + chipW + 14;
+    ctx.font = `900 20px ${FONT_SANS}`;
+    ctx.fillStyle = sealCol;
+    const fullTitle = `${titleBadge.glyph} ${titleBadge.title}`;
+    ctx.fillText(fullTitle, titleX, sealY + 26);
+    const fullTitleW = ctx.measureText(fullTitle).width;
+
+    // English codename + concise Chinese tactical commentary
+    const metaX = Math.ceil(titleX + fullTitleW + 16);
+    if (metaX < sealX + sealW - 120) {
+      ctx.font = `700 10.5px ${FONT_MONO}`;
+      ctx.fillStyle = theme.css.muted;
+      ctx.fillText(titleBadge.enTitle, metaX, sealY + 18);
+
+      ctx.font = `600 11.5px ${FONT_SANS}`;
+      ctx.fillStyle = theme.css.text;
+      const maxSubW = sealX + sealW - metaX - 18;
+      let sub = titleBadge.subtitle;
+      while (sub.length > 6 && ctx.measureText(sub).width > maxSubW) {
+        sub = `${sub.slice(0, -2)}…`;
+      }
+      ctx.fillText(sub, metaX, sealY + 36);
+    }
+  }
+
   // 4. Four Core Telemetry Cards (45° chamfered solid surface frames)
-  const cardTop = 232;
-  const cardH = 88;
+  const cardTop = 250;
+  const cardH = 78;
   const cardGap = 14;
   const totalW = POSTER_W - padX * 2;
   const cardW = (totalW - cardGap * 3) / 4;
@@ -558,105 +860,148 @@ export function renderSharePoster(
 
     // Left 3px solid calibration bar
     ctx.fillStyle = m.accent;
-    ctx.fillRect(cx, cardTop + 10, 3, cardH - 18);
+    ctx.fillRect(cx, cardTop + 9, 3, cardH - 18);
 
-    ctx.font = `700 11.5px ${FONT_SANS}`;
+    ctx.font = `700 11px ${FONT_SANS}`;
     ctx.fillStyle = theme.css.muted;
-    ctx.fillText(m.label, cx + 16, cardTop + 21);
+    ctx.fillText(m.label, cx + 15, cardTop + 18);
 
-    ctx.font = `800 26px ${FONT_MONO}`;
+    ctx.font = `800 24px ${FONT_MONO}`;
     ctx.fillStyle = theme.css.text;
-    ctx.fillText(m.value, cx + 16, cardTop + 50);
+    ctx.fillText(m.value, cx + 15, cardTop + 44);
 
-    ctx.font = `700 11px ${FONT_MONO}`;
+    ctx.font = `700 10.5px ${FONT_MONO}`;
     ctx.fillStyle = m.accent;
-    ctx.fillText(m.sub, cx + 16, cardTop + 73);
+    ctx.fillText(m.sub, cx + 15, cardTop + 65);
   }
 
-  // 5. Resolve Build Items (Fusions First), Relics & Curses
-  const buildItems = Object.entries(entry.build)
-    .filter(([, lv]) => lv > 0)
-    .map(([id, lv]) => ({
-      id,
-      lv,
-      def: UPGRADE_MAP[id as UpgradeId],
-    }))
-    .filter((item) => item.def !== undefined)
-    .sort((a, b) => {
-      const fusDiff = Number(Boolean(b.def.isFusion)) - Number(Boolean(a.def.isFusion));
-      if (fusDiff !== 0) return fusDiff;
-      const infDiff = Number(Boolean(b.def.infinite)) - Number(Boolean(a.def.infinite));
-      if (infDiff !== 0) return infDiff;
-      if (b.lv !== a.lv) return b.lv - a.lv;
-      return a.def.name.localeCompare(b.def.name, 'zh-CN');
+  // 5. Split Telemetry Strip: Left = Top 3 Damage Composition Color Bars | Right = Relics & Fusions Highlights
+  const stripY = 338;
+  const stripH = 86;
+  const splitGap = 14;
+  const dmgPanelW = 588;
+  const hlPanelX = padX + dmgPanelW + splitGap;
+  const hlPanelW = totalW - dmgPanelW - splitGap;
+
+  // 5a. Top 3 Damage Composition Color Bars (Top 3 伤害构成彩条)
+  drawChamferRect(ctx, padX, stripY, dmgPanelW, stripH, 9, [true, false, true, false]);
+  ctx.fillStyle = theme.css.surface;
+  ctx.fill();
+  ctx.strokeStyle = theme.css.hairline;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.fillStyle = theme.css.accentBright;
+  ctx.fillRect(padX, stripY + 9, 3, stripH - 18);
+
+  ctx.font = `800 12px ${FONT_SANS}`;
+  ctx.fillStyle = theme.css.accentBright;
+  ctx.fillText('TOP 3 伤害构成', padX + 15, stripY + 18);
+  ctx.font = `700 10.5px ${FONT_MONO}`;
+  ctx.fillStyle = theme.css.muted;
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    topDamage.isEstimated ? 'BUILD ESTIMATE // 构筑权重占比' : 'COMBAT DPS TELEMETRY // 实测占比',
+    padX + dmgPanelW - 14,
+    stripY + 18,
+  );
+  ctx.textAlign = 'left';
+
+  // Proportional stacked 3-color neon telemetry bar
+  const barX = padX + 15;
+  const barY = stripY + 31;
+  const barW = dmgPanelW - 30;
+  const barH = 12;
+  ctx.fillStyle = theme.css.surfaceSunk;
+  ctx.fillRect(barX, barY, barW, barH);
+
+  const pctSum = topDamage.items.reduce((acc, it) => acc + it.pct, 0) || 100;
+  let segCursor = barX;
+  for (let idx = 0; idx < topDamage.items.length; idx++) {
+    const it = topDamage.items[idx];
+    const segW =
+      idx === topDamage.items.length - 1
+        ? Math.max(4, barX + barW - segCursor)
+        : Math.max(4, Math.round((it.pct / pctSum) * barW) - 2);
+    ctx.fillStyle = it.color;
+    ctx.fillRect(segCursor, barY, segW, barH);
+    segCursor += segW + 2;
+  }
+
+  // Three labeled legend columns beneath the stacked bar
+  const colW = barW / Math.max(1, topDamage.items.length);
+  for (let idx = 0; idx < topDamage.items.length; idx++) {
+    const it = topDamage.items[idx];
+    const lx = barX + idx * colW;
+    const ly = stripY + 62;
+    drawDiamond(ctx, lx + 5, ly, 4.2, it.color);
+    ctx.font = `700 12px ${FONT_SANS}`;
+    ctx.fillStyle = theme.css.text;
+    ctx.fillText(`#${idx + 1} ${it.name}`, lx + 14, ly);
+
+    ctx.font = `800 12px ${FONT_MONO}`;
+    ctx.fillStyle = it.color;
+    const pctText =
+      it.rawValue > 0 ? `${it.pct}% (${formatNumber(Math.round(it.rawValue))})` : `${it.pct}%`;
+    ctx.fillText(pctText, lx + 14, ly + 15);
+  }
+
+  // 5b. Relics, Fusions & Curses Highlights Panel
+  drawChamferRect(ctx, hlPanelX, stripY, hlPanelW, stripH, 9, [true, false, true, false]);
+  ctx.fillStyle = theme.css.surface;
+  ctx.fill();
+  ctx.strokeStyle = theme.css.hairline;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.fillStyle = theme.css.rarityAbyssal;
+  ctx.fillRect(hlPanelX, stripY + 9, 3, stripH - 18);
+
+  ctx.font = `800 12px ${FONT_SANS}`;
+  ctx.fillStyle = theme.css.rarityAbyssal;
+  ctx.fillText('奇物与融合亮点', hlPanelX + 15, stripY + 18);
+
+  const highlightChips: { text: string; color: string; border: string }[] = [];
+  for (const f of fusionItems.slice(0, 3)) {
+    highlightChips.push({
+      text: `融合 ${f.def.name}`,
+      color: theme.css.rarityAbyssal,
+      border: theme.css.rarityAbyssal,
     });
+  }
+  for (const r of sortedRelics.slice(0, 4)) {
+    const col = getRelicColor(r.rarity, theme);
+    highlightChips.push({
+      text: `奇物 ${r.name}`,
+      color: col,
+      border: col,
+    });
+  }
+  for (const c of curses.slice(0, 2)) {
+    highlightChips.push({
+      text: `契约 ${c.name}`,
+      color: theme.css.rarityCurse,
+      border: theme.css.rarityCurse,
+    });
+  }
 
-  const fusionItems = buildItems.filter((b) => Boolean(b.def.isFusion));
-  const sortedRelics = (entry.relicIds ?? [])
-    .map((id) => getRelicDef(id))
-    .filter((r) => r !== undefined)
-    .sort((a, b) => RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity]);
-  const curses = (entry.curseIds ?? [])
-    .map((id) => getCurseDef(id))
-    .filter((c) => c !== undefined);
-
-  const hasHighlightStrip =
-    sortedRelics.length > 0 || curses.length > 0 || fusionItems.length > 0;
-
-  let buildPanelY = 334;
-  let buildPanelH = 266;
-
-  if (hasHighlightStrip) {
-    const stripY = 334;
-    const stripH = 54;
-    drawChamferRect(ctx, padX, stripY, totalW, stripH, 9, [true, false, true, false]);
-    ctx.fillStyle = theme.css.surface;
-    ctx.fill();
-    ctx.strokeStyle = theme.css.hairline;
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-
-    ctx.fillStyle = theme.css.rarityAbyssal;
-    ctx.fillRect(padX, stripY + 9, 3, stripH - 18);
-
-    ctx.font = `800 12px ${FONT_SANS}`;
-    ctx.fillStyle = theme.css.rarityAbyssal;
-    ctx.fillText('奇物与融合亮点', padX + 14, stripY + stripH * 0.5 + 0.5);
-
-    let hx = padX + 124;
-    const hy = stripY + 13;
-    const maxHx = padX + totalW - 16;
-
-    const highlightChips: { text: string; color: string; border: string }[] = [];
-    for (const f of fusionItems.slice(0, 3)) {
-      highlightChips.push({
-        text: `融合 ${f.def.name}`,
-        color: theme.css.rarityAbyssal,
-        border: theme.css.rarityAbyssal,
-      });
-    }
-    for (const r of sortedRelics.slice(0, 5)) {
-      const col = getRelicColor(r.rarity, theme);
-      highlightChips.push({
-        text: `奇物 ${r.name}`,
-        color: col,
-        border: col,
-      });
-    }
-    for (const c of curses.slice(0, 2)) {
-      highlightChips.push({
-        text: `契约 ${c.name}`,
-        color: theme.css.rarityCurse,
-        border: theme.css.rarityCurse,
-      });
-    }
-
+  const totalHighlights = fusionItems.length + sortedRelics.length + curses.length;
+  if (highlightChips.length === 0) {
+    ctx.font = `600 12px ${FONT_SANS}`;
+    ctx.fillStyle = theme.css.muted;
+    ctx.fillText('本局无额外奇物 / 融合协议，纯常规构筑作战', hlPanelX + 15, stripY + 52);
+  } else {
+    let hx = hlPanelX + 14;
+    let hy = stripY + 32;
+    const maxHx = hlPanelX + hlPanelW - 14;
     let renderedCount = 0;
-    const totalHighlights = fusionItems.length + sortedRelics.length + curses.length;
     for (const chip of highlightChips) {
-      ctx.font = `700 12px ${FONT_SANS}`;
+      ctx.font = `700 11.5px ${FONT_SANS}`;
       const estW = Math.ceil(ctx.measureText(chip.text).width + 24);
-      if (hx + estW > maxHx - 68) break;
+      if (hx > hlPanelX + 14 && hx + estW > maxHx) {
+        if (hy > stripY + 40) break;
+        hx = hlPanelX + 14;
+        hy += 30;
+      }
+      if (hx + estW > maxHx) break;
       const usedW = drawChamferTag(
         ctx,
         hx,
@@ -665,24 +1010,23 @@ export function renderSharePoster(
         chip.color,
         theme.css.surfaceElevated,
         chip.border,
-        12,
+        11.5,
       );
-      hx += usedW + 7;
+      hx += usedW + 6;
       renderedCount++;
     }
-
     const hiddenHighlights = totalHighlights - renderedCount;
     if (hiddenHighlights > 0) {
-      ctx.font = `700 11.5px ${FONT_MONO}`;
+      ctx.font = `700 11px ${FONT_MONO}`;
       ctx.fillStyle = theme.css.muted;
       ctx.textAlign = 'right';
-      ctx.fillText(`+${hiddenHighlights}`, padX + totalW - 14, stripY + stripH * 0.5 + 0.5);
+      ctx.fillText(`+${hiddenHighlights} MORE`, hlPanelX + hlPanelW - 14, stripY + 18);
       ctx.textAlign = 'left';
     }
-
-    buildPanelY = 400;
-    buildPanelH = 200;
   }
+
+  const buildPanelY = 434;
+  const buildPanelH = 168;
 
   // 6. Full Build Matrix Section (Chamfered Frame)
   drawChamferRect(ctx, padX, buildPanelY, totalW, buildPanelH, 10, [true, false, true, false]);
@@ -694,38 +1038,38 @@ export function renderSharePoster(
 
   ctx.font = `800 12.5px ${FONT_SANS}`;
   ctx.fillStyle = theme.css.accentBright;
-  ctx.fillText(`完整构筑矩阵 (${buildItems.length} 项协议)`, padX + 18, buildPanelY + 23);
+  ctx.fillText(`完整构筑矩阵 (${buildItems.length} 项协议)`, padX + 18, buildPanelY + 21);
 
   const totalLv = buildItems.reduce((acc, b) => acc + b.lv, 0);
   ctx.font = `700 11.5px ${FONT_MONO}`;
   ctx.fillStyle = theme.css.muted;
   ctx.textAlign = 'right';
-  ctx.fillText(`TOTAL LV ${totalLv}`, padX + totalW - 18, buildPanelY + 23);
+  ctx.fillText(`TOTAL LV ${totalLv}`, padX + totalW - 18, buildPanelY + 21);
   ctx.textAlign = 'left';
 
   // Section hairline divider
   ctx.strokeStyle = theme.css.hairline;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(padX + 16, buildPanelY + 37);
-  ctx.lineTo(padX + totalW - 16, buildPanelY + 37);
+  ctx.moveTo(padX + 16, buildPanelY + 34);
+  ctx.lineTo(padX + totalW - 16, buildPanelY + 34);
   ctx.stroke();
 
   if (buildItems.length === 0) {
     ctx.font = `600 13px ${FONT_SANS}`;
     ctx.fillStyle = theme.css.muted;
-    ctx.fillText('初始制式舰载武装配置', padX + 18, buildPanelY + 68);
+    ctx.fillText('初始制式舰载武装配置', padX + 18, buildPanelY + 64);
   } else {
     const cols = 5;
-    const maxRows = hasHighlightStrip ? 3 : 4;
+    const maxRows = 3;
     const maxVisible = cols * maxRows;
     const shown = buildItems.slice(0, maxVisible);
     const chipGapX = 9;
-    const chipGapY = 9;
+    const chipGapY = 8;
     const innerPad = 16;
     const chipW = (totalW - innerPad * 2 - chipGapX * (cols - 1)) / cols;
-    const chipH = hasHighlightStrip ? 41 : 44;
-    const startY = buildPanelY + 48;
+    const chipH = 34;
+    const startY = buildPanelY + 44;
 
     for (let i = 0; i < shown.length; i++) {
       const item = shown[i];
@@ -756,16 +1100,16 @@ export function renderSharePoster(
       ctx.fillRect(bx, by + 5, 3, chipH - 10);
 
       // Tiny diamond marker
-      drawDiamond(ctx, bx + 14, by + chipH * 0.5, 3.6, accentColor);
+      drawDiamond(ctx, bx + 14, by + chipH * 0.5, 3.4, accentColor);
 
       // Name (truncated cleanly)
-      ctx.font = `700 12.5px ${FONT_SANS}`;
+      ctx.font = `700 12px ${FONT_SANS}`;
       ctx.fillStyle = theme.css.text;
       const label = item.def.name.length > 6 ? item.def.shortName : item.def.name;
-      ctx.fillText(label, bx + 24, by + chipH * 0.5 + 0.5);
+      ctx.fillText(label, bx + 23, by + chipH * 0.5 + 0.5);
 
       // Level readout right-aligned in monospace
-      ctx.font = `800 11.5px ${FONT_MONO}`;
+      ctx.font = `800 11px ${FONT_MONO}`;
       ctx.fillStyle = accentColor;
       ctx.textAlign = 'right';
       ctx.fillText(isFusion ? '融合' : `LV${item.lv}`, bx + chipW - 9, by + chipH * 0.5 + 0.5);
@@ -779,7 +1123,7 @@ export function renderSharePoster(
       ctx.fillText(
         `+${buildItems.length - maxVisible} MORE`,
         padX + totalW - 122,
-        buildPanelY + 23,
+        buildPanelY + 21,
       );
       ctx.textAlign = 'left';
     }

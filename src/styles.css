@@ -38,10 +38,40 @@
   --rarity-curse: #ff3d6e;
   --boss-accent: #ff4791;
 
+  /* 7-Archetype Semantic Color Scales (Distinct in chromatic themes; gold/ivory/copper in Umbra) */
+  --arch-lightning: #7b8cff;
+  --arch-frost: #38e8ff;
+  --arch-beam: #22f2d8;
+  --arch-blast: #ff8a3d;
+  --arch-blade: #ff54a8;
+  --arch-barrage: #36f296;
+  --arch-survival: #ffd166;
+
+  /* Bipolar Phase Shift Dual Semantic Colors (Anode Warm Gold vs Cathode Ice Cyan) */
+  --pol-anode: #ffbe3b;
+  --pol-anode-bright: #ffe28a;
+  --pol-cathode: #2ee8ff;
+  --pol-cathode-bright: #96f7ff;
+
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Umbra Theme Restraint: Pure Black / Gold / Warm Copper / Ivory Palette */
+html[data-theme='umbra'] {
+  --arch-lightning: #f2c864;
+  --arch-frost: #ece2cc;
+  --arch-beam: #fff4d6;
+  --arch-blast: #de7d3b;
+  --arch-blade: #e69d5a;
+  --arch-barrage: #d8b772;
+  --arch-survival: #f5c451;
+  --pol-anode: #f5c451;
+  --pol-anode-bright: #ffe294;
+  --pol-cathode: #efe6d2;
+  --pol-cathode-bright: #ffffff;
 }
 
 *,
@@ -464,6 +494,32 @@ kbd {
   gap: 8px;
 }
 
+.loadout-plate-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.loadout-plate-mastery {
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--hairline));
+  background: var(--surface-sunk);
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.loadout-plate-mastery.is-master {
+  border-color: var(--shard);
+  background: color-mix(in srgb, var(--shard) 18%, var(--surface-sunk));
+  color: var(--shard);
+}
+
 .loadout-plate-hull {
   font-size: 13.5px;
   font-weight: 800;
@@ -506,7 +562,7 @@ kbd {
   flex-shrink: 0;
 }
 
-/* 4-Mode Chamfered Segmented Switcher */
+/* 5-Mode Chamfered Segmented Switcher */
 .mode-section {
   display: flex;
   flex-direction: column;
@@ -515,8 +571,8 @@ kbd {
 
 .mode-switcher {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
   padding: 3px;
   border: 1px solid var(--hairline);
   background: var(--surface-sunk);
@@ -530,24 +586,34 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px 4px;
+  padding: 7px 2px;
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  min-width: 0;
   transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .mode-seg-icon {
-  font-size: 15px;
+  font-size: 14px;
   display: inline-flex;
 }
 
 .mode-seg-name {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mode-seg-btn[data-mode='sandbox'].active {
+  color: var(--accent-2);
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 14%, var(--surface-sunk));
 }
 
 .mode-seg-btn:hover {
@@ -1148,12 +1214,57 @@ kbd {
   gap: 4px;
   padding: 2px 6px;
   border-radius: 2px;
-  border: 1px solid color-mix(in srgb, var(--syn-c, var(--accent)) 55%, var(--hairline));
-  border-left: 2px solid var(--syn-c, var(--accent));
-  background: color-mix(in srgb, var(--surface-sunk) 86%, transparent);
+  border: 1px solid color-mix(in srgb, var(--syn-c, var(--accent)) 58%, var(--hairline));
+  border-left: 3px solid var(--syn-c, var(--accent));
+  background: color-mix(in srgb, var(--syn-c, var(--accent)) 10%, var(--surface-sunk));
   font-size: 10.5px;
   font-weight: 800;
   color: var(--text);
+}
+
+.syn-badge[data-archetype='雷弧'],
+.draft-syn-chip[data-archetype='雷弧'],
+.draft-card[data-archetype='雷弧'] {
+  --arch-c: var(--arch-lightning);
+}
+.syn-badge[data-archetype='极寒'],
+.draft-syn-chip[data-archetype='极寒'],
+.draft-card[data-archetype='极寒'] {
+  --arch-c: var(--arch-frost);
+}
+.syn-badge[data-archetype='光束'],
+.draft-syn-chip[data-archetype='光束'],
+.draft-card[data-archetype='光束'] {
+  --arch-c: var(--arch-beam);
+}
+.syn-badge[data-archetype='爆破'],
+.draft-syn-chip[data-archetype='爆破'],
+.draft-card[data-archetype='爆破'] {
+  --arch-c: var(--arch-blast);
+}
+.syn-badge[data-archetype='刃阵'],
+.draft-syn-chip[data-archetype='刃阵'],
+.draft-card[data-archetype='刃阵'] {
+  --arch-c: var(--arch-blade);
+}
+.syn-badge[data-archetype='弹幕'],
+.draft-syn-chip[data-archetype='弹幕'],
+.draft-card[data-archetype='弹幕'] {
+  --arch-c: var(--arch-barrage);
+}
+.syn-badge[data-archetype='生存'],
+.draft-syn-chip[data-archetype='生存'],
+.draft-card[data-archetype='生存'] {
+  --arch-c: var(--arch-survival);
+}
+
+.syn-badge[data-archetype],
+.draft-syn-chip[data-archetype] {
+  --syn-c: var(--arch-c, var(--accent));
+}
+
+.draft-card[data-archetype]:not(.draft-card-fusion):not(.draft-card-infinite) {
+  --card-accent: var(--arch-c, var(--accent));
 }
 
 .syn-badge svg {
@@ -1408,7 +1519,8 @@ kbd {
 .right-top-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: nowrap;
+  gap: 18px;
 }
 
 .chain-inline {
@@ -1416,12 +1528,15 @@ kbd {
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
+  min-width: 96px;
+  flex-shrink: 0;
 }
 
 .chain-label {
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.06em;
+  white-space: nowrap;
   color: var(--accent-2);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
@@ -1438,6 +1553,8 @@ kbd {
 .kills-label {
   font-size: 14px;
   font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--text);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
@@ -1495,6 +1612,148 @@ kbd {
   font-family: var(--font-mono);
   font-size: 10px;
   opacity: 0.65;
+}
+
+.hud-btn.tactical-btn {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--hairline));
+}
+
+.hud-btn.tactical-btn:hover {
+  background: var(--accent-soft);
+}
+
+/* Sandbox Mode Quick Console Pill */
+.sandbox-hint-pill {
+  appearance: none;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent-2) 62%, var(--hairline));
+  border-left: 3px solid var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--surface-sunk));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.sandbox-hint-pill:hover {
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 22%, var(--surface-sunk));
+}
+
+.sandbox-pill-icon {
+  display: inline-flex;
+  font-size: 13px;
+  color: var(--accent-2);
+}
+
+/* Lightweight Timed Tactical Contract Card (Top-Right) */
+.hud-contract-card {
+  pointer-events: auto;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  text-align: left;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--shard) 46%, var(--hairline));
+  border-left: 2px solid var(--shard);
+  background: color-mix(in srgb, var(--surface-sunk) 88%, transparent);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.hud-contract-card.completed {
+  border-color: var(--accent-2);
+  border-left-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 16%, var(--surface-sunk));
+}
+
+.hud-contract-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.hud-contract-eyebrow {
+  color: var(--shard);
+}
+
+.hud-contract-card.completed .hud-contract-eyebrow {
+  color: var(--accent-2);
+}
+
+.hud-contract-timer {
+  color: var(--text);
+}
+
+.hud-contract-timer.urgent {
+  color: var(--danger);
+}
+
+.hud-contract-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-contract-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-contract-progress {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--accent-bright);
+}
+
+.hud-contract-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.hud-contract-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--shard);
+  transition: width 0.08s linear;
+}
+
+.hud-contract-card.completed .hud-contract-fill {
+  background: var(--accent-2);
+}
+
+.hud-contract-reward {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Full-Width Industrial Alert Slash Banner (#event-banner) */
@@ -1674,7 +1933,7 @@ kbd {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  max-width: min(820px, calc(100vw - 24px));
+  max-width: min(940px, calc(100vw - 24px));
 }
 
 /* Compact Acquired Build Micro-Strip */
@@ -1818,6 +2077,90 @@ kbd {
 
 .od-fill.active {
   background: var(--accent-2);
+}
+
+/* Bipolar Phase Shift Slot (Anode Warm Gold vs Cathode Ice Cyan) */
+.polarity-command {
+  appearance: none;
+  pointer-events: auto;
+  cursor: pointer;
+  width: 122px;
+  padding: 4px 7px 5px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--pol-c, var(--pol-anode)) 56%, var(--hairline));
+  border-left: 3px solid var(--pol-c, var(--pol-anode));
+  background: color-mix(in srgb, var(--pol-c, var(--pol-anode)) 12%, var(--surface-sunk));
+  color: var(--text);
+  text-align: left;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+}
+
+.polarity-command.polarity-anode {
+  --pol-c: var(--pol-anode);
+  --pol-bright: var(--pol-anode-bright);
+}
+
+.polarity-command.polarity-cathode {
+  --pol-c: var(--pol-cathode);
+  --pol-bright: var(--pol-cathode-bright);
+}
+
+.polarity-command:hover {
+  border-color: var(--pol-bright);
+  background: color-mix(in srgb, var(--pol-c) 20%, var(--surface-sunk));
+}
+
+.polarity-command:active {
+  transform: scale(0.97);
+}
+
+.polarity-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.polarity-pip {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  transform: rotate(45deg);
+  background: var(--pol-bright);
+  border: 1px solid var(--pol-c);
+}
+
+.polarity-label {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--pol-bright);
+  white-space: nowrap;
+}
+
+.polarity-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.polarity-absorb {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.polarity-track {
+  flex: 1;
+  height: 4px;
+}
+
+.polarity-fill {
+  width: 100%;
+  background: var(--pol-bright);
 }
 
 /* Central Hard-Edged Segmented HP Gauge + Phase Shield Diamonds */
@@ -2003,6 +2346,31 @@ kbd {
   color: var(--text);
   font-weight: 800;
   font-size: 11.5px;
+}
+
+.stat-chip.stat-atk .stat-k {
+  color: var(--arch-blast);
+  opacity: 0.95;
+}
+
+.stat-chip.stat-rof .stat-k {
+  color: var(--arch-barrage);
+  opacity: 0.95;
+}
+
+.stat-chip.stat-crit .stat-k {
+  color: var(--shard);
+  opacity: 0.95;
+}
+
+.stat-chip.stat-spd .stat-k {
+  color: var(--arch-frost);
+  opacity: 0.95;
+}
+
+.stat-chip.stat-chain .stat-k {
+  color: var(--arch-blade);
+  opacity: 0.95;
 }
 
 .stat-sep {
@@ -2889,20 +3257,111 @@ kbd {
 
 /* End Settlement Modal */
 .end-panel {
-  width: min(720px, 100%);
+  width: min(860px, 100%);
+  max-height: min(748px, calc(100dvh - 28px));
+  padding: 18px 22px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.end-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+}
+
+.end-title-row .modal-title {
+  margin: 0;
+}
+
+.end-run-title-badge {
+  --rt-c: var(--accent-bright);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--rt-c) 62%, var(--hairline));
+  border-left: 3px solid var(--rt-c);
+  background: color-mix(in srgb, var(--rt-c) 12%, var(--surface-sunk));
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  max-width: 100%;
+}
+
+.end-run-title-badge[data-tier='mythic'] {
+  border-color: var(--shard);
+  border-left-color: var(--shard);
+  background: color-mix(in srgb, var(--shard) 16%, var(--surface-sunk));
+}
+
+html[data-theme='umbra'] .end-run-title-badge {
+  --rt-c: var(--shard);
+}
+
+.end-run-title-glyph {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--rt-c) 55%, var(--hairline));
+  background: var(--surface-sunk);
+  color: var(--rt-c);
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.end-run-title-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.end-run-title-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.end-run-title-main strong {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: var(--rt-c);
+}
+
+.end-run-title-en {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.end-run-title-sub {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
 }
 
 .end-desc {
-  margin: -6px 0 14px;
-  font-size: 13.5px;
-  line-height: 1.55;
+  margin: 0 0 11px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
 .end-shards-banner {
-  margin-bottom: 14px;
-  padding: 12px 16px;
+  margin-bottom: 11px;
+  padding: 10px 14px;
   border-radius: 2px;
   background: var(--surface-sunk);
   border: 1px solid color-mix(in srgb, var(--shard) 46%, var(--hairline));
@@ -2927,7 +3386,7 @@ kbd {
 }
 
 .end-shards-value {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 900;
   color: var(--shard);
 }
@@ -2945,33 +3404,242 @@ kbd {
 
 .end-stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .end-stat-box {
-  padding: 11px 14px;
+  padding: 9px 11px;
   border-radius: 2px;
   background: var(--surface-elevated);
   border: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .end-stat-label {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .end-stat-value {
-  font-size: 18px;
+  font-size: 15.5px;
   font-weight: 800;
   color: var(--accent-2);
 }
 
+/* Post-Run Top 5 DPS Breakdown + Hull Mastery Growth */
+.end-insights-grid {
+  margin-top: 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.end-insight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-sunk);
+}
+
+.end-insight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.end-insight-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.end-insight-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.end-dps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.end-dps-row {
+  --dps-c: var(--accent-bright);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+html[data-theme='umbra'] .end-dps-row {
+  --dps-c: var(--shard);
+}
+
+html[data-theme='umbra'] .end-dps-row:nth-child(2) {
+  --dps-c: var(--accent-2);
+}
+
+html[data-theme='umbra'] .end-dps-row:nth-child(3) {
+  --dps-c: var(--contag);
+}
+
+.end-dps-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.end-dps-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.end-dps-rank {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.end-dps-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  background: var(--dps-c);
+  transform: rotate(45deg);
+}
+
+.end-dps-name {
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.end-dps-mvp {
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.end-dps-nums {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.end-dps-pct {
+  font-weight: 800;
+  color: var(--dps-c);
+}
+
+.end-dps-dmg {
+  color: var(--muted);
+}
+
+.end-dps-track {
+  height: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.end-dps-fill {
+  height: 100%;
+  background: var(--dps-c);
+}
+
+/* Hull Mastery Growth Panel */
+.end-mastery-xp-gain {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--accent-2);
+}
+
+.end-mastery-level-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.end-mastery-level {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--accent-bright);
+}
+
+.end-mastery-level.is-master {
+  color: var(--shard);
+}
+
+.end-mastery-levelup {
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--shard);
+  color: var(--ink-on-accent);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.end-mastery-track {
+  height: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.end-mastery-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent-bright);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.end-mastery-fill.is-master {
+  background: var(--shard);
+}
+
+.end-mastery-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .end-actions {
-  margin-top: 18px;
+  margin-top: 14px;
   display: flex;
   flex-wrap: wrap;
   gap: 9px;
@@ -4509,9 +5177,10 @@ kbd {
 .toast-notice {
   position: fixed;
   left: 50%;
-  bottom: 26px;
+  bottom: calc(134px + var(--safe-bottom));
   z-index: 70;
   transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
   padding: 9px 18px;
   border-radius: 2px;
   border: 1px solid var(--accent);
@@ -4555,7 +5224,7 @@ kbd {
 
 .codex-toast-stack {
   position: fixed;
-  top: calc(70px + var(--safe-top));
+  top: calc(168px + var(--safe-top));
   right: calc(18px + var(--safe-right));
   z-index: 64;
   display: flex;
@@ -4794,6 +5463,21 @@ body.touch-active .touch-layer {
   border-color: color-mix(in srgb, var(--dust) 55%, var(--hairline));
 }
 
+.touch-btn-polarity {
+  width: 54px;
+  height: 54px;
+  border-width: 2px;
+  border-color: var(--pol-anode);
+  background: color-mix(in srgb, var(--pol-anode) 18%, var(--surface));
+  color: var(--pol-anode-bright);
+}
+
+.touch-btn-polarity.polarity-cathode {
+  border-color: var(--pol-cathode);
+  background: color-mix(in srgb, var(--pol-cathode) 18%, var(--surface));
+  color: var(--pol-cathode-bright);
+}
+
 .touch-cd-mask {
   position: absolute;
   left: 0;
@@ -4913,6 +5597,16 @@ body.touch-active .touch-layer {
   .save-overview-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .end-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .end-insights-grid {
+    grid-template-columns: 1fr;
+  }
+  .hud-contract-card {
+    width: 196px;
+    padding: 5px 8px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -4950,9 +5644,17 @@ body.touch-active .touch-layer {
   .player-command-bar {
     display: none;
   }
-  #btn-autoaim {
+  #btn-autoaim,
+  #btn-tactical {
     min-height: 38px;
-    padding: 0 11px;
+    padding: 0 9px;
+  }
+  .hud-contract-card {
+    display: none;
+  }
+  .sandbox-hint-pill {
+    padding: 3px 7px;
+    font-size: 10px;
   }
   #btn-pause,
   #btn-hud-fullscreen {
@@ -5167,7 +5869,20 @@ body.touch-active .touch-layer {
     bottom: max(12px, var(--safe-bottom));
     flex-direction: row;
     align-items: flex-end;
-    gap: 10px;
+    gap: 8px;
+  }
+  .touch-btn-polarity,
+  .touch-btn-pulse {
+    width: 48px;
+    height: 48px;
+  }
+  .hud-contract-card {
+    width: 184px;
+    padding: 4px 7px;
+    gap: 2px;
+  }
+  .hud-contract-reward {
+    display: none;
   }
   .draft-cards,
   .draft-cards[data-count='4'],
