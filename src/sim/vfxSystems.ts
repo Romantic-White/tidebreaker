@@ -183,6 +183,7 @@ export interface VfxUpdateContext {
   readonly extraDroneCount?: number;
   readonly droneDamageMult?: number;
   readonly skillRadiusMult?: number;
+  readonly visibleTargetRange?: number;
   readonly forceArcCrit?: boolean;
   readonly onAegisShieldGain?: (amount: number) => void;
   readonly onOverdriveEnergyGain?: (amount: number) => void;
@@ -2694,8 +2695,9 @@ export class VfxSystemManager {
         const baseCd = Math.max(3.2, 6.4 - lv * 0.62);
         this.singularityTimer = isStellar ? Math.max(2.0, baseCd * 0.75 * fusionCd) : baseCd;
         const casts = echoChance > 0 && Math.random() < echoChance ? 2 : 1;
+        const singSearch = Math.min(760, Math.max(520, (ctx.visibleTargetRange ?? 640) * 0.85));
         for (let c = 0; c < casts; c++) {
-          const target = this.findNearestEnemy(p.x, p.y, 520, ctx.enemies, ctx.grid);
+          const target = this.findNearestEnemy(p.x, p.y, singSearch, ctx.enemies, ctx.grid);
           const launchAngle =
             (target >= 0 ? Math.atan2(ctx.enemies.y[target] - p.y, ctx.enemies.x[target] - p.x) : p.angle) +
             c * 0.75;
@@ -2935,8 +2937,9 @@ export class VfxSystemManager {
         const shells = (lv >= 6 ? 4 : lv >= 4 ? 3 : lv >= 2 ? 2 : 1) * casts;
         const blastRad = (125 + lv * 18) * blastRadMult * radMult * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (64 + lv * 28) * ctx.damageMult * blastDmgMult;
+        const mortarSearch = Math.min(820, Math.max(560, (ctx.visibleTargetRange ?? 640) * 0.92));
         for (let s = 0; s < shells; s++) {
-          const targetIdx = this.findDenseClusterEnemy(p.x, p.y, 560, ctx.enemies, s * 17);
+          const targetIdx = this.findDenseClusterEnemy(p.x, p.y, mortarSearch, ctx.enemies, s * 17);
           let tx = p.x + Math.cos(p.angle + s * 0.5) * 280;
           let ty = p.y + Math.sin(p.angle + s * 0.5) * 280;
           if (targetIdx >= 0) {
@@ -2994,8 +2997,9 @@ export class VfxSystemManager {
         const count = Math.min(8, (2 + Math.floor(lv * 0.7)) * casts);
         const rad = (108 + lv * 18) * (isStorm ? 1.35 : 1.0) * blastRadMult * radMult * Math.min(1.35, 0.9 + amp * 0.14);
         const dmg = (56 + lv * 24) * ctx.damageMult * blastDmgMult * (isStorm ? 1.45 * fusionDmg : 1.0);
+        const meteorSearch = Math.min(820, Math.max(560, (ctx.visibleTargetRange ?? 640) * 0.92));
         for (let m = 0; m < count; m++) {
-          const tIdx = this.findDenseClusterEnemy(p.x, p.y, 560, ctx.enemies, m * 31 + ((this.elapsedTime * 10) | 0));
+          const tIdx = this.findDenseClusterEnemy(p.x, p.y, meteorSearch, ctx.enemies, m * 31 + ((this.elapsedTime * 10) | 0));
           const fallbackA = p.angle + (m / count) * TWO_PI;
           const tx =
             tIdx >= 0
@@ -3163,8 +3167,9 @@ export class VfxSystemManager {
         const half = (spikes - 1) * 0.5;
         const railCol = ELEMENTAL_PALETTES.frost.primary;
 
+        const railSearch = Math.min(780, Math.max(560, (ctx.visibleTargetRange ?? 640) * 0.88));
         for (let s = 0; s < spikes; s++) {
-          const tIdx = s === 0 ? this.findNearestEnemy(p.x, p.y, 560, ctx.enemies, ctx.grid) : -1;
+          const tIdx = s === 0 ? this.findNearestEnemy(p.x, p.y, railSearch, ctx.enemies, ctx.grid) : -1;
           const aimBase =
             tIdx >= 0 ? Math.atan2(ctx.enemies.y[tIdx] - p.y, ctx.enemies.x[tIdx] - p.x) : p.angle;
           const ang = aimBase + (s - half) * 0.14;
@@ -3525,10 +3530,11 @@ export class VfxSystemManager {
       ctx.damageMult *
       droneMult *
       fusionDmg;
+    const maxPlayerDist = ctx.visibleTargetRange ?? 640;
     for (let t = 0; t < turrets.count; t++) {
       const tx = turrets.x[t];
       const ty = turrets.y[t];
-      const targetIdx = this.findNearestEnemyNearPlayer(tx, ty, 520, ctx.player.x, ctx.player.y, 640, ctx.enemies, ctx.grid);
+      const targetIdx = this.findNearestEnemyNearPlayer(tx, ty, 520, ctx.player.x, ctx.player.y, maxPlayerDist, ctx.enemies, ctx.grid);
       if (targetIdx < 0) continue;
       const ex = ctx.enemies.x[targetIdx];
       const ey = ctx.enemies.y[targetIdx];
@@ -4264,7 +4270,8 @@ export class VfxSystemManager {
 
       let tIdx = ms.targetIdx[i];
       if (tIdx < 0 || tIdx >= e.count || e.id[tIdx] !== ms.targetId[i] || e.hp[tIdx] <= 0) {
-        tIdx = this.findNearestEnemyNearPlayer(ms.x[i], ms.y[i], 500, ctx.player.x, ctx.player.y, 640, e, grid);
+        const maxPlayerDist = ctx.visibleTargetRange ?? 640;
+        tIdx = this.findNearestEnemyNearPlayer(ms.x[i], ms.y[i], Math.max(500, maxPlayerDist * 0.82), ctx.player.x, ctx.player.y, maxPlayerDist, e, grid);
         ms.targetIdx[i] = tIdx;
         ms.targetId[i] = tIdx >= 0 ? e.id[tIdx] : -1;
       }
@@ -4736,13 +4743,14 @@ export class VfxSystemManager {
 
       drones.fireTimer[i] -= dt;
       if (drones.fireTimer[i] <= 0) {
+        const maxPlayerDist = ctx.visibleTargetRange ?? 640;
         const tIdx = this.findNearestEnemyNearPlayer(
           drones.x[i],
           drones.y[i],
-          maxBeamRange,
+          Math.max(maxBeamRange, Math.min(620, maxPlayerDist * 0.78)),
           p.x,
           p.y,
-          640,
+          maxPlayerDist,
           ctx.enemies,
           ctx.grid,
         );
@@ -5384,8 +5392,9 @@ export class VfxSystemManager {
 
       turrets.fireTimer[i] -= dt;
       if (turrets.fireTimer[i] <= 0) {
-        const range = Math.min(480, (isPhase ? 460 : 410) * beamRangeMult);
-        const tIdx = this.findNearestEnemyNearPlayer(turrets.x[i], turrets.y[i], range, p.x, p.y, 640, ctx.enemies, ctx.grid);
+        const maxPlayerDist = ctx.visibleTargetRange ?? 640;
+        const range = Math.min(540, (isPhase ? 460 : 410) * beamRangeMult);
+        const tIdx = this.findNearestEnemyNearPlayer(turrets.x[i], turrets.y[i], range, p.x, p.y, maxPlayerDist, ctx.enemies, ctx.grid);
         if (tIdx >= 0) {
           const tx = ctx.enemies.x[tIdx];
           const ty = ctx.enemies.y[tIdx];
@@ -5414,6 +5423,7 @@ export class VfxSystemManager {
             this.mirrorBeams.spawn(turrets.x[i], turrets.y[i], tx, ty, 7.8 * amp, 0.16, blP[0], blP[1], blP[2]);
             // Refract 1 bounce to another enemy within 260px
             this.chainVisitedIds[0] = ctx.enemies.id[tIdx];
+            const bounceCap = (ctx.visibleTargetRange ?? 640) + 40;
             const bounceIdx = this.findNearestUnvisitedEnemy(
               tx,
               ty,
@@ -5421,7 +5431,7 @@ export class VfxSystemManager {
               260 * 260,
               p.x,
               p.y,
-              680 * 680,
+              bounceCap * bounceCap,
               ctx.enemies,
               ctx.grid,
               1,
@@ -5475,7 +5485,8 @@ export class VfxSystemManager {
       if (this.mirageFireTimer[m] <= 0) {
         const mx = this.mirageX[m];
         const my = this.mirageY[m];
-        const tIdx = this.findNearestEnemyNearPlayer(mx, my, 500, p.x, p.y, 640, ctx.enemies, ctx.grid);
+        const maxPlayerDist = ctx.visibleTargetRange ?? 640;
+        const tIdx = this.findNearestEnemyNearPlayer(mx, my, Math.max(500, maxPlayerDist * 0.78), p.x, p.y, maxPlayerDist, ctx.enemies, ctx.grid);
         if (tIdx >= 0) {
           const tx = ctx.enemies.x[tIdx];
           const ty = ctx.enemies.y[tIdx];

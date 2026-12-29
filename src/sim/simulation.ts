@@ -496,6 +496,7 @@ interface MutableVfxContext {
   extraDroneCount: number;
   droneDamageMult: number;
   skillRadiusMult: number;
+  visibleTargetRange: number;
   forceArcCrit: boolean;
   onAegisShieldGain: (amount: number) => void;
   onOverdriveEnergyGain: (amount: number) => void;
@@ -665,6 +666,9 @@ export class GameSimulation {
   shakeOffsetY = 0;
   viewHalfW = 640;
   viewHalfH = 360;
+  private spawnTmpX = 0;
+  private spawnTmpY = 0;
+  private lastNearWarpCueAt = -10;
 
   // Progression & Wave/Boss Cadence
   runSeed = 1;
@@ -1126,6 +1130,7 @@ export class GameSimulation {
       extraDroneCount: 0,
       droneDamageMult: 1,
       skillRadiusMult: 1,
+      visibleTargetRange: 640,
       forceArcCrit: false,
       onAegisShieldGain: (amount: number) => {
         this.grantTempShield(amount);
@@ -2462,6 +2467,7 @@ export class GameSimulation {
 
     this.spawnAccum = 0;
     this.wallTimer = 4.5;
+    this.lastNearWarpCueAt = -10;
     this.vampKillAccum = 0;
     this.vampHealCooldown = 0;
     this.encounteredKindsMask = 0;
@@ -2507,12 +2513,27 @@ export class GameSimulation {
 
   private seedInitialSwarm(count: number, minR: number, maxR: number): void {
     const waveCfg = this.getCachedWaveConfig(this.mode === 'title' ? 7 : this.wave);
+    const viewDiag = Math.hypot(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const outerCap = Math.min(ARENA_RADIUS - 120, Math.max(maxR, viewDiag * 1.04));
+    const innerMin = Math.max(250, Math.min(minR, outerCap - 160));
+    const midSplit = innerMin + (outerCap - innerMin) * 0.44;
+    const nearCount = Math.floor(count * 0.36);
+
     for (let i = 0; i < count; i++) {
       const a = Math.random() * TWO_PI;
-      const r = minR + Math.random() * (maxR - minR);
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      this.spawnSingleEnemy(x, y, waveCfg);
+      let r: number;
+      if (i < nearCount) {
+        // Near-to-mid ring for immediate engagement
+        r = innerMin + Math.random() * (midSplit - innerMin);
+      } else {
+        // Area-weighted distribution reaching all the way out to the live viewport corners/edges
+        const edgeMax = Math.min(outerCap, Math.max(maxR, this.getViewportEdgeDist(a) + 75));
+        const bandMin = Math.min(midSplit * 0.86, Math.max(innerMin, edgeMax - 220));
+        const t = Math.sqrt(Math.random());
+        r = bandMin + t * Math.max(60, edgeMax - bandMin);
+      }
+      this.resolveArenaSpawnPoint(a, r, 40);
+      this.spawnSingleEnemy(this.spawnTmpX, this.spawnTmpY, waveCfg);
     }
   }
 
@@ -3826,7 +3847,7 @@ export class GameSimulation {
     const p = this.player;
     const waveCfg = this.getCachedWaveConfig(Math.max(5, this.wave));
     const ringCount = 12;
-    const ringDist = 420;
+    const ringDist = Math.min(620, Math.max(400, Math.min(this.viewHalfW, this.viewHalfH) * 0.66));
     for (let k = 0; k < ringCount; k++) {
       const a = (k / ringCount) * TWO_PI + this.simTime * 0.3;
       const pol = (k & 1) === 0 ? POLARITY_SOLAR : POLARITY_ASTRAL;
@@ -3861,11 +3882,12 @@ export class GameSimulation {
 
     // Immediate readable dual-polarity inward spiral barrage (Solar gold & Astral cyan bands!)
     const orbCount = 24;
+    const orbDist = ringDist + 16;
     for (let k = 0; k < orbCount; k++) {
       const a = (k / orbCount) * TWO_PI;
       const pol = ((k / 4) | 0) % 2 === 0 ? POLARITY_SOLAR : POLARITY_ASTRAL;
-      const ox = p.x + Math.cos(a) * 430;
-      const oy = p.y + Math.sin(a) * 430;
+      const ox = p.x + Math.cos(a) * orbDist;
+      const oy = p.y + Math.sin(a) * orbDist;
       const inward = a + Math.PI + 0.14;
       this.enemyBullets.spawn(
         ox,
@@ -4313,6 +4335,10 @@ export class GameSimulation {
     ctx.extraDroneCount = this.activeHullDef.stats.baseDroneCount;
     ctx.droneDamageMult = this.activeHullDef.stats.droneDamageMult;
     ctx.skillRadiusMult = this.getSkillRadiusMult();
+    ctx.visibleTargetRange = Math.min(
+      860,
+      Math.max(640, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.76),
+    );
     ctx.forceArcCrit = this.overdriveActive && this.selectedHullId === 'tempestR';
 
     this.vfxBladesView.count = this.bladeCountActive;
@@ -5385,10 +5411,14 @@ export class GameSimulation {
     const eid = this.enemies.id;
     const kind = this.enemies.kind;
 
+    const searchRad = Math.min(
+      820,
+      Math.max(560, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.72),
+    );
+    const searchRadSq = searchRad * searchRad;
     let bestIdx = -1;
-    let bestScoreSq = 560 * 560;
+    let bestScoreSq = searchRadSq;
 
-    const searchRad = 560;
     const minCx = this.grid.cellX(px - searchRad);
     const maxCx = this.grid.cellX(px + searchRad);
     const minCy = this.grid.cellY(py - searchRad);
@@ -5409,7 +5439,7 @@ export class GameSimulation {
             const dx = ex[i] - px;
             const dy = ey[i] - py;
             const d2 = dx * dx + dy * dy;
-            if (d2 <= 560 * 560) {
+            if (d2 <= searchRadSq) {
               if (d2 < urgentDistSq) {
                 urgentDistSq = d2;
                 urgentIdx = i;
@@ -5426,6 +5456,7 @@ export class GameSimulation {
       }
     }
 
+    const bossLockRad = Math.min(980, searchRad + 180);
     if (
       urgentIdx < 0 &&
       this.activeCoreIndex >= 0 &&
@@ -5435,7 +5466,7 @@ export class GameSimulation {
     ) {
       const cdx = ex[this.activeCoreIndex] - px;
       const cdy = ey[this.activeCoreIndex] - py;
-      if (cdx * cdx + cdy * cdy <= 720 * 720) {
+      if (cdx * cdx + cdy * cdy <= bossLockRad * bossLockRad) {
         bestIdx = this.activeCoreIndex;
       }
     } else if (urgentIdx >= 0) {
@@ -5916,10 +5947,18 @@ export class GameSimulation {
       modeRules.enemyDensityMult *
       curseDensityMult *
       anomalySpawnMult;
+    // Mild FOV-area density scaling so zooming out (e.g. 60%) keeps the full screen lively without breaking balance
+    const refArea = 640 * 360;
+    const curArea = Math.max(refArea, this.viewHalfW * this.viewHalfH);
+    const fovDensityScale = Math.min(
+      1.38,
+      1 + Math.max(0, Math.sqrt(curArea / refArea) - 1) * 0.42,
+    );
+
     const bossCrowdFactor = !isDemo && this.isEffectiveBossWave(this.wave) ? 0.62 : 1.0;
     const targetCap = Math.min(
       MAX_ENEMIES - 256,
-      isDemo ? 1750 : Math.round(waveCfg.targetCount * densityBoost * bossCrowdFactor),
+      isDemo ? 1750 : Math.round(waveCfg.targetCount * densityBoost * bossCrowdFactor * fovDensityScale),
     );
 
     if (this.enemies.count < targetCap) {
@@ -5931,7 +5970,8 @@ export class GameSimulation {
             this.challengeMods.spawnRateMult *
             modeRules.enemyDensityMult *
             curseDensityMult *
-            anomalySpawnMult) * (this.overdriveActive ? 2.15 : 1.0);
+            anomalySpawnMult *
+            fovDensityScale) * (this.overdriveActive ? 2.15 : 1.0);
       this.spawnAccum += rate * dt;
       const toSpawn = Math.min(140, this.spawnAccum | 0);
       if (toSpawn > 0) {
@@ -5943,9 +5983,13 @@ export class GameSimulation {
     this.wallTimer -= dt * (this.overdriveActive ? 1.65 : 1.0);
     if (this.wallTimer <= 0) {
       this.wallTimer = isDemo ? 3.5 : waveCfg.wallInterval;
+      const wallScale = Math.min(1.28, fovDensityScale);
       const count = Math.min(
         MAX_ENEMIES - 128 - this.enemies.count,
-        Math.round((isDemo ? 210 : waveCfg.wallCount * bossCrowdFactor) * (this.overdriveActive ? 1.45 : 1.0)),
+        Math.round(
+          (isDemo ? 210 : waveCfg.wallCount * bossCrowdFactor * wallScale) *
+            (this.overdriveActive ? 1.45 : 1.0),
+        ),
       );
       if (count > 18) {
         this.spawnTidalWall(count, waveCfg);
@@ -5962,56 +6006,156 @@ export class GameSimulation {
     }
   }
 
-  private spawnEdgeCluster(count: number, waveCfg: WaveConfig): void {
-    const baseAngle = Math.random() * TWO_PI;
-    const arcSpan = 1.6;
+  /**
+   * Exact ray distance from camera/player center to the live visible viewport rectangle along `angle`.
+   * Adapts seamlessly to ultrawide, 4:3, mobile portrait, and cameraZoom (0.60 .. 1.45).
+   */
+  private getViewportEdgeDist(angle: number): number {
+    const hw = Math.max(360, this.viewHalfW);
+    const hh = Math.max(240, this.viewHalfH);
+    const absC = Math.abs(Math.cos(angle));
+    const absS = Math.abs(Math.sin(angle));
+    const dx = absC > 1e-4 ? hw / absC : 1e6;
+    const dy = absS > 1e-4 ? hh / absS : 1e6;
+    return Math.min(dx, dy, ARENA_RADIUS - 120);
+  }
 
-    for (let i = 0; i < count; i++) {
-      const a = baseAngle + (Math.random() - 0.5) * arcSpan;
-      // Tightly hug the visible viewport edge (540~680px) so waves pour on-screen in 1.5~2.5s!
-      const dirFactor = Math.abs(Math.cos(a));
-      const r = 540 + dirFactor * 75 + Math.random() * 65;
-      let sx = this.player.x + Math.cos(a) * r;
-      let sy = this.player.y + Math.sin(a) * r;
-      const d = Math.hypot(sx, sy);
-      if (d > ARENA_RADIUS - 30) {
-        const s = (ARENA_RADIUS - 30) / d;
+  /**
+   * Resolves a zero-GC spawn coordinate into `(spawnTmpX, spawnTmpY)` inside `ARENA_RADIUS - margin`.
+   * When the player hugs the arena wall, deflects out-of-bounds spawns inward toward valid arena arcs
+   * instead of stacking all enemies onto a single wall point next to the player.
+   */
+  private resolveArenaSpawnPoint(angle: number, dist: number, margin = 34): void {
+    const px = this.player.x;
+    const py = this.player.y;
+    const maxR = ARENA_RADIUS - margin;
+    const maxRSq = maxR * maxR;
+    let sx = px + Math.cos(angle) * dist;
+    let sy = py + Math.sin(angle) * dist;
+    let dSq = sx * sx + sy * sy;
+    if (dSq > maxRSq) {
+      const toCenter = Math.atan2(-py, -px);
+      const altA = toCenter + (Math.random() - 0.5) * 1.95;
+      const altDist = Math.min(dist, this.getViewportEdgeDist(altA) + 48);
+      sx = px + Math.cos(altA) * altDist;
+      sy = py + Math.sin(altA) * altDist;
+      dSq = sx * sx + sy * sy;
+      if (dSq > maxRSq) {
+        const d = Math.sqrt(dSq) || 1;
+        const s = maxR / d;
         sx *= s;
         sy *= s;
       }
-      this.spawnSingleEnemy(sx, sy, waveCfg);
+    }
+    this.spawnTmpX = sx;
+    this.spawnTmpY = sy;
+  }
+
+  /**
+   * Hybrid viewport-edge + near-player tactical spawning (zero-GC):
+   * - Outer Viewport-Edge Band (62%~85%): pours inward from all 4 live screen edges & corners at any zoom.
+   * - Near-Player Tactical Band (38% when zoomed out, 15% on close zoom): fills mid-near space (>= 390px)
+   *   so zooming out leaves zero dead empty rings around the player while keeping instant combat pressure.
+   */
+  private spawnEdgeCluster(count: number, waveCfg: WaveConfig): void {
+    const viewMinHalf = Math.min(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const viewDiag = Math.hypot(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const isWideView = viewDiag > 820;
+
+    let nearCount = 0;
+    if (isWideView) {
+      nearCount = count >= 3 ? Math.max(1, Math.round(count * 0.36)) : Math.random() < 0.36 ? count : 0;
+    } else if (count >= 6) {
+      nearCount = Math.max(1, Math.round(count * 0.15));
+    }
+    const edgeCount = count - nearCount;
+
+    // 1. Outer Viewport-Edge Tide (split across 2 sectors when zoomed out so edges fill evenly)
+    if (edgeCount > 0) {
+      const sectorCount = isWideView && edgeCount >= 6 ? 2 : 1;
+      const baseAngle0 = Math.random() * TWO_PI;
+      const baseAngle1 = baseAngle0 + Math.PI * (0.68 + Math.random() * 0.64);
+      const arcSpan = isWideView ? 1.95 : 1.65;
+      const firstHalf = sectorCount === 2 ? Math.ceil(edgeCount * 0.55) : edgeCount;
+
+      for (let i = 0; i < edgeCount; i++) {
+        const sectorBase = i < firstHalf ? baseAngle0 : baseAngle1;
+        const a = sectorBase + (Math.random() - 0.5) * arcSpan;
+        const edgeDist = this.getViewportEdgeDist(a);
+        const r = Math.max(430, edgeDist + 24 + Math.random() * (isWideView ? 115 : 85));
+        this.resolveArenaSpawnPoint(a, r, 32);
+        this.spawnSingleEnemy(this.spawnTmpX, this.spawnTmpY, waveCfg);
+      }
+    }
+
+    // 2. Near-Player Tactical Reinforcements (strictly >= 390px safe buffer from player)
+    if (nearCount > 0) {
+      const nearBaseAngle = Math.random() * TWO_PI;
+      const nearArcSpan = isWideView ? 2.15 : 1.5;
+      let cueSumX = 0;
+      let cueSumY = 0;
+
+      for (let i = 0; i < nearCount; i++) {
+        const a = nearBaseAngle + (Math.random() - 0.5) * nearArcSpan;
+        const edgeDist = this.getViewportEdgeDist(a);
+        let r: number;
+        if (isWideView) {
+          const nearMin = Math.max(390, Math.min(480, viewMinHalf * 0.54));
+          const nearMax = Math.max(nearMin + 135, Math.min(760, edgeDist * 0.8));
+          r = nearMin + Math.random() * (nearMax - nearMin);
+        } else {
+          r = Math.max(415, edgeDist * (0.86 + Math.random() * 0.1));
+        }
+        this.resolveArenaSpawnPoint(a, r, 32);
+        cueSumX += this.spawnTmpX;
+        cueSumY += this.spawnTmpY;
+        this.spawnSingleEnemy(this.spawnTmpX, this.spawnTmpY, waveCfg);
+      }
+
+      // Subtle, rate-limited phase-warp ring so near-player reinforcements read as intentional warp-ins
+      if (isWideView && nearCount >= 2 && this.simTime - this.lastNearWarpCueAt >= 0.55) {
+        this.lastNearWarpCueAt = this.simTime;
+        const cx = cueSumX / nearCount;
+        const cy = cueSumY / nearCount;
+        this.shockwaves.spawn(cx, cy, 12, 68, 4.2, 0.24, 0.36, 0.86, 1.0, 0.38);
+      }
     }
   }
 
   private spawnTidalWall(count: number, waveCfg: WaveConfig): void {
-    const dirAngle = Math.random() * TWO_PI;
-    const baseDist = 550 + Math.abs(Math.cos(dirAngle)) * 60;
-    const rows = 3;
-    const cols = Math.max(10, Math.floor(count / rows));
-    const arcWidth = 1.32;
+    const viewDiag = Math.hypot(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const isWideView = viewDiag > 920;
+    const splitOpposite = viewDiag > 1040 && count >= 36;
+    const mainCount = splitOpposite ? Math.ceil(count * 0.68) : count;
+    const flankCount = count - mainCount;
 
-    for (let r = 0; r < rows; r++) {
-      const dist = baseDist + r * 26;
-      for (let c = 0; c < cols; c++) {
-        const t = cols > 1 ? c / (cols - 1) - 0.5 : 0;
-        const a = dirAngle + t * arcWidth + (Math.random() - 0.5) * 0.025;
-        let sx = this.player.x + Math.cos(a) * dist;
-        let sy = this.player.y + Math.sin(a) * dist;
-        const d = Math.hypot(sx, sy);
-        if (d > ARENA_RADIUS - 30) {
-          const s = (ARENA_RADIUS - 30) / d;
-          sx *= s;
-          sy *= s;
+    const dirAngle = Math.random() * TWO_PI;
+    const spawnArcWall = (centerAngle: number, wallUnits: number, arcWidth: number): void => {
+      const rows = 3;
+      const cols = Math.max(8, Math.floor(wallUnits / rows));
+      for (let r = 0; r < rows; r++) {
+        const rowPad = 28 + r * 28;
+        for (let c = 0; c < cols; c++) {
+          const t = cols > 1 ? c / (cols - 1) - 0.5 : 0;
+          const a = centerAngle + t * arcWidth + (Math.random() - 0.5) * 0.025;
+          const dist = Math.max(450, this.getViewportEdgeDist(a) + rowPad);
+          this.resolveArenaSpawnPoint(a, dist, 32);
+          this.spawnSingleEnemy(this.spawnTmpX, this.spawnTmpY, waveCfg);
         }
-        this.spawnSingleEnemy(sx, sy, waveCfg);
       }
+    };
+
+    spawnArcWall(dirAngle, mainCount, isWideView ? 1.56 : 1.32);
+    if (flankCount >= 12) {
+      const oppositeAngle = dirAngle + Math.PI + (Math.random() - 0.5) * 0.7;
+      spawnArcWall(oppositeAngle, flankCount, 1.05);
     }
   }
 
   /**
-   * Zero-GC tactical squad assault formations spawned tightly at the viewport edge (540~650px):
-   * 0 = 360° Encirclement Ring (forces dash / pulse breakout)
-   * 1 = Twin-Flank Spearhead (high-speed Dart Strikers + rear Prism Snipers)
+   * Zero-GC tactical squad assault formations adapting cleanly to camera zoom:
+   * 0 = 360° Encirclement Ring (outer viewport-edge ring + inner near-player assault ring when zoomed out!)
+   * 1 = Twin-Flank Spearhead (near-mid high-speed Dart Strikers + outer-edge Prism Snipers)
    * 2 = Shielded Phalanx (Hex Bastions + Aegis Pentagons vanguard + rear polarized Elite)
    */
   private spawnTacticalSquad(waveCfg: WaveConfig): void {
@@ -6022,6 +6166,9 @@ export class GameSimulation {
     const py = this.player.y;
     const formation = (this.tacticalSquadIndex++) % 3;
     const clampR = ARENA_RADIUS - 42;
+    const viewMinHalf = Math.min(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const viewDiag = Math.hypot(Math.max(360, this.viewHalfW), Math.max(240, this.viewHalfH));
+    const isWideView = viewDiag > 880;
 
     const spawnClamped = (
       x: number,
@@ -6069,12 +6216,12 @@ export class GameSimulation {
     };
 
     if (formation === 0) {
-      // 360° Tight Encirclement Ring (545~585px) closing inward from all angles
-      const ringCount = Math.min(24, 14 + Math.floor(this.wave * 0.85));
+      // 360° Encirclement Ring along live viewport edges (+ inner near-player ring when zoomed out!)
+      const ringCount = Math.min(26, 14 + Math.floor(this.wave * 0.85) + (isWideView ? 4 : 0));
       const baseA = this.runRng.next() * TWO_PI;
       for (let k = 0; k < ringCount; k++) {
         const a = baseA + (k / ringCount) * TWO_PI;
-        const r = 545 + Math.abs(Math.cos(a)) * 45;
+        const r = Math.max(460, this.getViewportEdgeDist(a) + 22);
         const sx = px + Math.cos(a) * r;
         const sy = py + Math.sin(a) * r;
         const inward = a + Math.PI;
@@ -6086,6 +6233,31 @@ export class GameSimulation {
         const spd = baseSpd * (isFast ? 1.44 : isPulse ? 0.96 : 1.12);
         spawnClamped(sx, sy, Math.cos(inward) * 95, Math.sin(inward) * 95, sz, hp, spd, kind, inward, isFast ? 0 : 1.8);
       }
+
+      if (isWideView) {
+        const innerCount = Math.max(6, Math.floor(ringCount * 0.42));
+        const innerR = Math.max(410, Math.min(540, viewMinHalf * 0.62));
+        for (let k = 0; k < innerCount; k++) {
+          const a = baseA + ((k + 0.5) / innerCount) * TWO_PI;
+          const sx = px + Math.cos(a) * innerR;
+          const sy = py + Math.sin(a) * innerR;
+          const inward = a + Math.PI;
+          const isFast = (k & 1) === 0;
+          const kind = isFast ? ENEMY_FAST : ENEMY_STANDARD;
+          spawnClamped(
+            sx,
+            sy,
+            Math.cos(inward) * 105,
+            Math.sin(inward) * 105,
+            isFast ? 23.5 : 20,
+            baseHp * (isFast ? 0.92 : 1.02),
+            baseSpd * (isFast ? 1.4 : 1.1),
+            kind,
+            inward,
+            isFast ? 0 : 1.8,
+          );
+        }
+      }
       return;
     }
 
@@ -6096,10 +6268,16 @@ export class GameSimulation {
         : this.runRng.next() * TWO_PI;
 
     if (formation === 1) {
-      // Twin-Flank Spearhead: two V-chevrons of high-speed Dart Strikers + rear Prism Sniper line
+      // Twin-Flank Spearhead: near-mid Dart Strikers + outer-edge Prism Sniper crossfire
       for (let wing = -1; wing <= 1; wing += 2) {
         const wingA = approachA + wing * 0.58;
-        const baseR = 555 + Math.abs(Math.cos(wingA)) * 55;
+        const wingEdge = this.getViewportEdgeDist(wingA);
+        const baseR = isWideView
+          ? Math.max(450, Math.min(640, wingEdge * 0.72))
+          : Math.max(460, Math.min(620, wingEdge + 18));
+        const sniperBaseR = isWideView
+          ? Math.max(baseR + 96, Math.min(940, wingEdge * 0.95))
+          : baseR + 74;
         const ca = Math.cos(wingA);
         const sa = Math.sin(wingA);
         const perpX = -sa;
@@ -6127,11 +6305,11 @@ export class GameSimulation {
           );
         }
 
-        // 2 Rear Prism Snipers laying down crossfire sightlines
+        // 2 Rear Prism Snipers laying down long-range crossfire sightlines near screen edge
         for (let sIdx = -1; sIdx <= 1; sIdx += 2) {
-          const dist = baseR + 74;
-          const sx = px + ca * dist + perpX * (sIdx * 48);
-          const sy = py + sa * dist + perpY * (sIdx * 48);
+          const dist = sniperBaseR;
+          const sx = px + ca * dist + perpX * (sIdx * 52);
+          const sy = py + sa * dist + perpY * (sIdx * 52);
           const pol =
             this.wave >= 2
               ? ((wing > 0 ? sIdx > 0 : sIdx < 0) ? POLARITY_SOLAR : POLARITY_ASTRAL)
@@ -6154,11 +6332,38 @@ export class GameSimulation {
           );
         }
       }
+
+      // Extra outer-edge pressure spearhead on wide zoomed-out view
+      if (isWideView) {
+        const outerEdge = this.getViewportEdgeDist(approachA) + 28;
+        const ca = Math.cos(approachA);
+        const sa = Math.sin(approachA);
+        const perpX = -sa;
+        const perpY = ca;
+        const inward = approachA + Math.PI;
+        for (let k = -1.5; k <= 1.5; k += 1) {
+          spawnClamped(
+            px + ca * outerEdge + perpX * (k * 58),
+            py + sa * outerEdge + perpY * (k * 58),
+            Math.cos(inward) * 130,
+            Math.sin(inward) * 130,
+            23.5,
+            baseHp * 0.95,
+            baseSpd * 1.44,
+            ENEMY_FAST,
+            inward,
+            0,
+          );
+        }
+      }
       return;
     }
 
     // Formation 2: Shielded Phalanx — Hex Bastions + Aegis Pentagons vanguard + rear polarized Elite!
-    const baseR = 560 + Math.abs(Math.cos(approachA)) * 58;
+    const approachEdge = this.getViewportEdgeDist(approachA);
+    const baseR = isWideView
+      ? Math.max(490, Math.min(860, approachEdge * 0.85))
+      : Math.max(470, Math.min(640, approachEdge + 18));
     const ca = Math.cos(approachA);
     const sa = Math.sin(approachA);
     const perpX = -sa;
@@ -6467,7 +6672,7 @@ export class GameSimulation {
    */
   private startBossIntro(bossDef: BossDef): void {
     const a = this.runRng.next() * TWO_PI;
-    const dist = Math.min(480, Math.max(360, Math.hypot(this.viewHalfW, this.viewHalfH) * 0.62));
+    const dist = Math.min(580, Math.max(360, Math.min(this.viewHalfW, this.viewHalfH) * 0.72));
     let sx = this.player.x + Math.cos(a) * dist;
     let sy = this.player.y + Math.sin(a) * dist;
     const d = Math.hypot(sx, sy);

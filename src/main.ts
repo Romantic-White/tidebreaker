@@ -3562,6 +3562,9 @@ function main(): void {
   window.addEventListener('orientationchange', handleResize);
   window.visualViewport?.addEventListener('resize', handleResize);
   handleResize();
+  if (sim.mode === 'title' && sim.simTime === 0) {
+    sim.startTitleDemo();
+  }
 
   // Initial UI hydration
   syncThemeIndicators();
